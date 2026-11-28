@@ -4979,6 +4979,52 @@ GTK's preview using it is slice 2 (HANDOFF 179), the Mac's after it
   nothing left there, a host without flag 8192 (its `typesets` swapped),
   a host with no tectonic, skipped when this Mac has one where the host
   would look).
+- **The install (slice 3, HANDOFF 180)**: when tectonic is missing the host
+  can fetch the pinned release itself. `FsRead {"op": "typesetInstall"}`
+  (same flag 8192, an app's window only; no new bit, 8192 being
+  unreleased), answered `{"op": "typesetInstall", "ok": true, "path",
+  "version"}` or `{"error", "reason"}`, the reasons `readonly`, `busy`,
+  `nopin`, `nopath`, `nocurl`, `download`, `checksum`, `unpack`, `write`,
+  `stopped`. The pins are core (`tectonicPins()` in `SessionTypeset.h`:
+  0.17.0 for x86_64 and aarch64 Linux musl and x86_64 and aarch64 Apple
+  Darwin, the same hashes as `mac/src/Latex.mm`, which still holds its own
+  copy: change both together; GTK's `Latex.cpp` now reads the core's).
+  `installTectonic` (a worker, one at a time process-wide, the second
+  answered `busy`): that machine's `curl -fsSL --proto =https` (else
+  `wget -q --https-only`; `tectonicFetchCommand`, no shell, `nocurl` when
+  neither is there) into `.tectonic-install-XXXXXX` in the managed folder,
+  the archive's SHA-256 against the pin (`checksum`: thrown away), that
+  machine's `tar -xzf archive -C <staging> tectonic`, a plain file only,
+  chmod 0755, `rename` onto `<managed folder>/tectonic`; the staging folder
+  goes whatever happens, so nothing partial stays. For checks,
+  `MUTIBLE_TECTONIC_DOWNLOAD=file://<archive>` replaces the download and
+  `MUTIBLE_TECTONIC_DOWNLOAD_SHA256` (honoured only with it) replaces the
+  hash the stand-in is held to; any other value of the first is ignored.
+  A `missing` typeset answer now also carries `canInstall` (the host has a
+  pin for its system and a managed folder), `version` and `installPath`
+  (`TypesetReply::canInstall`, `installVersion`, `installPath`).
+  **What an app calls**: on `reply.missing && reply.canInstall`, show the
+  offer naming the machine, the version and `installPath`'s folder; on the
+  user's yes `req = client.requestTypesetInstall()` (0 means not sent); on
+  `dispatch()`, `client.typesetInstallAnswer(req, &r)` (false until it is
+  there, a minute or more on a slow network; a lost connection never
+  answers); `r.ok` then `requestTypeset` again; else show `r.error` (the
+  host's own words) and keep the offer. The existing calls are unchanged.
+  GTK: `Link::typesetInstallAsync(done)`, `RemoteHost::install`,
+  `LatexPreview::showRemoteMissing` (the log page's offer: the same words
+  as the local one, plus the machine, "tectonic 0.17.0" and the folder
+  there; the bar's button reads "Download tectonic on <host>…" and is the
+  consent, as the local "Download…" is), `downloadRemote`,
+  `finishRemoteInstall` (a typeset asked while it runs waits for it).
+  Checks: core `hosttypeset:install` (the pins, the fetch command, the
+  stand-in archive installed at the managed path with mode 0755 and found
+  by `findTectonic`, a wrong hash, an archive without tectonic, a file that
+  is no archive and a missing one each refused with nothing left, a guest
+  refused, a second request answered `busy` while a `tar` stand-in waits)
+  and `remote_ssh`'s last LaTeX block (the offer, a first press with the
+  archive gone showing the host's reason, a second installing into the
+  scratch XDG data folder and the preview typesetting with it). A real
+  download from GitHub is never made by a check.
 - **Checks**: core `hosttypeset:run` (the held text beside the file, the
   disk's untouched, the apps' arguments and the file's folder as cwd, the
   sibling there during the run and gone after, the work folder empty, the

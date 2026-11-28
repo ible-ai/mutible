@@ -290,6 +290,7 @@ static void testSessionTypeset() {
             app.client->dispatch();
             Shared::TypesetReply r = typesetAsk(net, app, 1, "v", 3);
             CHECK(!r.ok && r.missing && r.gen == 3);
+            CHECK(r.canInstall == Shared::hostTectonicPin().valid() && r.installVersion == Shared::hostTectonicPin().version);
             CHECK(r.error.find("tectonic is not installed on ") == 0 && r.error.find("MUTIBLE_TECTONIC") != std::string::npos);
             CHECK(r.error.find("PATH") != std::string::npos);
             CHECK(!typesetHasSibling(folder));
@@ -363,6 +364,141 @@ static void testSessionTypeset() {
             CHECK(std::filesystem::exists(users));                 // left: not named as a preview's copy
             CHECK(std::filesystem::exists(d4) && std::filesystem::exists(folder + "/.d.tex.1-9.mutible.tex"));   // its writer is alive
         }
+    }
+
+    GROUP("hosttypeset:install");
+    {
+        // The pins: the apps' (the same hashes as mac/src/Latex.mm and GTK's), one for this system.
+        CHECK(Shared::tectonicPins().size() == 4);
+        for (const Shared::TectonicPin& p : Shared::tectonicPins())
+            CHECK(p.version == "0.17.0" && p.sha256.size() == 64 && p.file() == "tectonic-0.17.0-" + p.arch + ".tar.gz");
+        const Shared::TectonicPin mine = Shared::hostTectonicPin();
+#if defined(__linux__) && defined(__x86_64__)
+        CHECK(mine.arch == "x86_64-unknown-linux-musl" &&
+              mine.sha256 == "8533d07f9ccbd7a65824b9e0459041bca34af1eb33daba48f59215593753a3b7");
+        CHECK(mine.url() == "https://github.com/tectonic-typesetting/tectonic/releases/download/tectonic%400.17.0/"
+                            "tectonic-0.17.0-x86_64-unknown-linux-musl.tar.gz");
+#endif
+        CHECK(mine.valid());
+
+        // Fetching: curl's fixed arguments (https only, no shell), else wget's, else nothing.
+        {
+            std::set<std::string> present;
+            Shared::ServerFs fs;
+            fs.isDir = [](const std::string& d) { return d == "/opt/bin"; };
+            fs.isExecutable = [&](const std::string& f) { return present.count(f) > 0; };
+            fs.list = [](const std::string&) { return std::vector<std::string>(); };
+            const std::vector<std::string> env = {"PATH=/opt/bin", "HOME=/nohome"};
+            CHECK(Shared::tectonicFetchCommand(mine, "/x/a.tar.gz", env, fs).empty());
+            present = {"/opt/bin/wget"};
+            std::vector<std::string> w = Shared::tectonicFetchCommand(mine, "/x/a.tar.gz", env, fs);
+            CHECK(w.size() == 6 && w[0] == "/opt/bin/wget" && w[2] == "--https-only" && w.back() == mine.url());
+            present = {"/opt/bin/wget", "/opt/bin/curl"};
+            std::vector<std::string> c = Shared::tectonicFetchCommand(mine, "/x/a.tar.gz", env, fs);
+            CHECK(c.size() >= 10 && c[0] == "/opt/bin/curl" && c.back() == mine.url());
+            CHECK(std::find(c.begin(), c.end(), "=https") != c.end() && std::find(c.begin(), c.end(), "-o") != c.end());
+        }
+
+        const std::string top = realScratch();
+        const std::string folder = top + "/proj", bin = top + "/bin", home = top + "/home", pack = top + "/pack",
+                          tmp = top + "/tmp", mark = top + "/mark";
+        for (const std::string& d : {folder, bin, home, pack, tmp, mark}) std::filesystem::create_directories(d);
+        writeScript(pack + "/tectonic", "echo STAND-IN\n");
+        const std::string archive = top + "/tectonic-stand-in.tar.gz";
+        CHECK(std::system(("tar -czf '" + archive + "' -C '" + pack + "' tectonic").c_str()) == 0);
+        const std::string sum = Shared::typesetSha256Hex(fsRead(archive));
+        // An archive without tectonic in it (made now: the PATH below has no tar).
+        const std::string bad = top + "/bad.tar.gz";
+        std::filesystem::create_directories(top + "/other");
+        fsWrite(top + "/other/readme", "x");
+        CHECK(std::system(("tar -czf '" + bad + "' -C '" + top + "/other' readme").c_str()) == 0);
+        const std::string dataHome = home + "/data";
+        TypesetEnv env;
+        env.set("HOME", home);
+        env.set("XDG_DATA_HOME", dataHome);
+        env.set("TMPDIR", tmp);
+        env.set("PATH", bin);
+        env.set("MUTIBLE_TECTONIC_DOWNLOAD", "file://" + archive);
+        env.set("MUTIBLE_TECTONIC_DOWNLOAD_SHA256", sum);
+        ::unsetenv("MUTIBLE_TECTONIC");
+        const std::string dest = Shared::managedTectonicPath({});
+        const std::string destDir = dest.substr(0, dest.rfind('/'));
+        CHECK(dest.size() > home.size() && dest.compare(0, home.size(), home) == 0);
+        // Nothing of the install is left in the folder but the file.
+        auto leftovers = [&] {
+            std::vector<std::string> n = typesetNames(destDir);
+            n.erase(std::remove(n.begin(), n.end(), "tectonic"), n.end());
+            return n;
+        };
+        auto askInstall = [&](Net& net, Net::Link& l, Shared::TypesetInstallReply* r) {
+            const std::uint64_t req = l.client->requestTypesetInstall();
+            if (!req) return false;
+            return typesetWaitFor(net, l, [&] { return l.client->typesetInstallAnswer(req, r); }, 30000);
+        };
+
+        Net net(true, true);
+        net.host.setFolder(folder);
+        Net::Link& app = net.add(Unit::Utf16, "app", 4 | 8 | 16);
+        Net::Link& guest = net.add(Unit::Utf16, "browser", 2 | 8);
+        app.client->dispatch();
+        guest.client->dispatch();
+
+        // A guest does not install.
+        Shared::TypesetInstallReply g;
+        CHECK(askInstall(net, guest, &g) && !g.ok && g.reason == "readonly");
+
+        // A wrong hash is refused and nothing is left.
+        env.set("MUTIBLE_TECTONIC_DOWNLOAD_SHA256", std::string(64, '0'));
+        Shared::TypesetInstallReply r;
+        CHECK(askInstall(net, app, &r));
+        CHECK(!r.ok && r.reason == "checksum" && r.error.find("checksum") != std::string::npos);
+        CHECK(!std::filesystem::exists(dest) && leftovers().empty());
+
+        // An archive without tectonic in it, and a file that is not an archive.
+        {
+
+            env.set("MUTIBLE_TECTONIC_DOWNLOAD", "file://" + bad);
+            env.set("MUTIBLE_TECTONIC_DOWNLOAD_SHA256", Shared::typesetSha256Hex(fsRead(bad)));
+            Shared::TypesetInstallReply u;
+            CHECK(askInstall(net, app, &u) && !u.ok && u.reason == "unpack");
+            fsWrite(top + "/junk.tar.gz", "not an archive");
+            env.set("MUTIBLE_TECTONIC_DOWNLOAD", "file://" + top + "/junk.tar.gz");
+            env.set("MUTIBLE_TECTONIC_DOWNLOAD_SHA256", Shared::typesetSha256Hex("not an archive"));
+            CHECK(askInstall(net, app, &u) && !u.ok && u.reason == "unpack");
+            env.set("MUTIBLE_TECTONIC_DOWNLOAD", "file://" + top + "/absent.tar.gz");
+            CHECK(askInstall(net, app, &u) && !u.ok && u.reason == "download");
+            CHECK(!std::filesystem::exists(dest) && leftovers().empty());
+        }
+
+        // The stand-in installs: at the managed path, mode 0755, found by findTectonic, and it runs.
+        env.set("MUTIBLE_TECTONIC_DOWNLOAD", "file://" + archive);
+        env.set("MUTIBLE_TECTONIC_DOWNLOAD_SHA256", sum);
+        CHECK(askInstall(net, app, &r));
+        CHECK(r.ok && r.path == dest && r.version == "0.17.0");
+        struct stat st;
+        CHECK(::stat(dest.c_str(), &st) == 0 && S_ISREG(st.st_mode) && (st.st_mode & 07777) == 0755);
+        CHECK(leftovers().empty() && fsRead(dest).find("STAND-IN") != std::string::npos);
+        std::string tried;
+        CHECK(Shared::findTectonic({}, &tried) == dest);
+
+        // A second request while one runs is answered busy: a tar that waits.
+        std::filesystem::remove(dest);
+        writeScript(bin + "/tar",
+                    "touch '" + mark + "/tar-running'\n"
+                    "while [ ! -e '" + mark + "/go' ]; do sleep 0.05; done\n"
+                    "exec /usr/bin/tar \"$@\"\n");
+        const std::uint64_t first = app.client->requestTypesetInstall();
+        CHECK(first != 0);
+        CHECK(typesetWaitFor(net, app, [&] { return std::filesystem::exists(mark + "/tar-running"); }));
+        Shared::TypesetInstallReply second;
+        CHECK(askInstall(net, app, &second) && !second.ok && second.reason == "busy");
+        fsWrite(mark + "/go", "");
+        Shared::TypesetInstallReply done;
+        CHECK(typesetWaitFor(net, app, [&] { return app.client->typesetInstallAnswer(first, &done); }, 30000));
+        CHECK(done.ok && std::filesystem::exists(dest) && leftovers().empty());
+        // And one runs again after it.
+        std::filesystem::remove(dest);
+        CHECK(askInstall(net, app, &r) && r.ok);
     }
 
     GROUP("hosttypeset:old");

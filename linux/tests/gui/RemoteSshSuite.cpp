@@ -1043,6 +1043,8 @@ void formatOverSsh() {
 // stand-in's disk is this machine's, so what it saw is what the host's disk
 // held: the sibling's text, the folder's listing, its working folder.
 std::string gTexFolder, gTexStub, gChapterText;
+std::string gTexData, gTexArchive, gTexArchiveBytes, gTexOldXdg;
+int gTexRunsBefore = 0;
 
 MCGuiAppWindow texWindow() {
     MCGuiAppWindow found;
@@ -1363,14 +1365,46 @@ void latexOverSsh() {
     });
     MCGuiWait("gone", 30, [] { return texWindow().window == nullptr; });
 
-    // ---- no tectonic on the host: the words, naming the host, no download
-    MCGuiStep("a host with no tectonic: its window on main.tex", [] {
+    // ---- no tectonic on the host: the words, naming the host, the offer to
+    // download it there, the download (a stand-in archive, held to its own
+    // hash) run by the host in this world's XDG data folder, then the typeset
+    MCGuiStep("a host with no tectonic, an archive to download: its window on main.tex", [] {
         EnvLock::envUnset("MUTIBLE_TECTONIC");
         // A folder of its own: the host of the first still has its tectonic.
         const std::string none = rp(MCGuiScratch()) + "/remote-tex-none";
         g_mkdir_with_parents(none.c_str(), 0700);
         gTexFolder = rp(none);
         MCGuiWriteFile(gTexFolder + "/main.tex", texFixture("main.tex"));
+        // The stand-in tectonic of the first window, packed as the release is
+        // (a tar.gz holding `tectonic`); it records its runs where the first
+        // did. The managed folder is the scratch world's, never the owner's.
+        const std::string dataHome = rp(MCGuiScratch()) + "/tex-data";
+        gTexData = dataHome;
+        std::string script = MCGuiReadFile(gTexStub + "/tectonic");
+        const std::string was = "d=$(dirname \"$0\")";
+        const size_t at = script.find(was);
+        GCHECK(at != std::string::npos);
+        if (at != std::string::npos) script.replace(at, was.size(), "d='" + gTexStub + "'");
+        const std::string pack = rp(MCGuiScratch()) + "/tex-pack";
+        g_mkdir_with_parents(pack.c_str(), 0700);
+        MCGuiWriteFile(pack + "/tectonic", script);
+        chmod((pack + "/tectonic").c_str(), 0755);
+        gTexArchive = rp(MCGuiScratch()) + "/tectonic-stand-in.tar.gz";
+        const std::string cmd = "tar -czf '" + gTexArchive + "' -C '" + pack + "' tectonic";
+        GCHECK(std::system(cmd.c_str()) == 0);
+        const std::string bytes = MCGuiReadFile(gTexArchive);
+        char* sum = g_compute_checksum_for_data(G_CHECKSUM_SHA256, reinterpret_cast<const guchar*>(bytes.data()),
+                                                bytes.size());
+        // The host's environment is this process's at its start.
+        gTexOldXdg = g_getenv("XDG_DATA_HOME") ? g_getenv("XDG_DATA_HOME") : "";
+        EnvLock::envSet("XDG_DATA_HOME", dataHome.c_str(), TRUE);
+        EnvLock::envSet("MUTIBLE_TECTONIC_DOWNLOAD", ("file://" + gTexArchive).c_str(), TRUE);
+        EnvLock::envSet("MUTIBLE_TECTONIC_DOWNLOAD_SHA256", sum, TRUE);
+        g_free(sum);
+        gTexRunsBefore = texRuns();
+        // The first press finds no archive: the host's reason is shown.
+        gTexArchiveBytes = bytes;
+        std::remove(gTexArchive.c_str());
         gErrors.clear();
         gWindowsBefore = MCGuiAppWindows().size();
         MCGuiCommandLine({"ssh://standin" + gTexFolder + "/main.tex"}, gFolder, &gErrors);
@@ -1379,19 +1413,61 @@ void latexOverSsh() {
         LatexPreview* l = texPreview();
         return l && !l->busy() && l->showingLog() && !l->logText().empty();
     });
-    MCGuiStep("it names the host and where it looked; nothing to download", [] {
+    MCGuiStep("it names the host and where it looked, and offers the download there", [] {
         const std::string text = texPreview()->logText();
         MCGuiNote("said: %s", text.c_str());
         // The host names itself (here, this machine), and where it looked.
         char me[256] = {0};
         gethostname(me, sizeof me - 1);
-        GCHECK(text.rfind(std::string("tectonic is not installed on ") + me + ". Looked for it in ", 0) == 0);
+        GCHECK(text.find(std::string("tectonic is not installed on ") + me + ". Looked for it in ") != std::string::npos);
         GCHECK(text.find("PATH and the usual folders") != std::string::npos);
-        GCHECK(text.find("Download") == std::string::npos && text.find("download") == std::string::npos);
+        GCHECK(text.find("download the official build (tectonic 0.17.0)") != std::string::npos);
+        GCHECK(text.find("onto standin, into " + gTexData + "/mutible/bin") != std::string::npos);
         GCHECK_EQ_STR(texPreview()->status(), "tectonic was not found on standin");
+        GCHECK_EQ_STR(texPreview()->buttonLabel(), "Download tectonic on standin…");
+        GCHECK(texPreview()->buttonSensitive());
+        GCHECK(texSiblings().empty());
+        texPreview()->pressButton();   // the consent; the archive is not there
+    });
+    MCGuiWait("the host's reason", 40, [] {
+        LatexPreview* l = texPreview();
+        return l && !l->busy() && l->logText().find("Could not install tectonic on standin.") == 0;
+    });
+    MCGuiStep("the reason is the host's, the offer stays, nothing was installed", [] {
+        const std::string text = texPreview()->logText();
+        GCHECK(text.find("The download could not be read.") != std::string::npos);
+        GCHECK_EQ_STR(texPreview()->buttonLabel(), "Download tectonic on standin…");
+        GCHECK(texPreview()->buttonSensitive());
+        GCHECK(!g_file_test((gTexData + "/mutible/bin/tectonic").c_str(), G_FILE_TEST_EXISTS));
+        MCGuiWriteFile(gTexArchive, gTexArchiveBytes);   // the archive is there now
+        texPreview()->pressButton();
+        GCHECK(!texPreview()->buttonSensitive());   // while it runs: the page says so
+        GCHECK(texPreview()->logText().find("Downloading tectonic on standin") == 0);
+    });
+    MCGuiWait("installed by the host, and the preview typeset with it", 60, [] {
+        LatexPreview* l = texPreview();
+        return l && !l->busy() && l->pdfView() && l->pdfView()->pageCount() == 2 && texRuns() > gTexRunsBefore;
+    });
+    MCGuiStep("tectonic is in the managed folder, runnable, with nothing else left; no sibling remains", [] {
+        const std::string bin = gTexData + "/mutible/bin";
+        struct stat st;
+        GCHECK(stat((bin + "/tectonic").c_str(), &st) == 0 && (st.st_mode & 07777) == 0755);
+        GDir* d = g_dir_open(bin.c_str(), 0, nullptr);
+        std::vector<std::string> names;
+        while (d) {
+            const char* n = g_dir_read_name(d);
+            if (!n) break;
+            names.push_back(n);
+        }
+        if (d) g_dir_close(d);
+        GCHECK(names.size() == 1 && names[0] == "tectonic");
         GCHECK(texSiblings().empty());
         MCGuiSetKeyWindow(nullptr);
         gtk_window_close(texWindow().window);
+        EnvLock::envUnset("MUTIBLE_TECTONIC_DOWNLOAD");
+        EnvLock::envUnset("MUTIBLE_TECTONIC_DOWNLOAD_SHA256");
+        if (gTexOldXdg.empty()) EnvLock::envUnset("XDG_DATA_HOME");
+        else EnvLock::envSet("XDG_DATA_HOME", gTexOldXdg.c_str(), TRUE);
     });
     MCGuiWait("gone", 30, [] { return texWindow().window == nullptr; });
 }

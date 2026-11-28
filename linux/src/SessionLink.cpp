@@ -484,6 +484,14 @@ bool Link::typesetAsync(Shared::DocId doc, const std::string& view, std::uint64_
     return true;
 }
 
+bool Link::typesetInstallAsync(TypesetInstallFn done) {
+    if (!hostTypesets()) return false;
+    const std::uint64_t req = client_->requestTypesetInstall(0);
+    if (!req) return false;
+    installs_[req] = std::move(done);
+    return true;
+}
+
 bool Link::readBytesAsync(Json request, BytesFn done) {
     if (lost()) return false;
     const std::uint64_t req = client_->requestRead(0, std::move(request));
@@ -603,6 +611,16 @@ void Link::pumpStreams() {
         byteReads_.erase(it);
         cb(true, answer, std::move(bytes));
     }
+    std::vector<std::uint64_t> installIds;
+    for (const auto& t : installs_) installIds.push_back(t.first);
+    for (std::uint64_t id : installIds) {
+        Shared::TypesetInstallReply reply;
+        auto it = installs_.find(id);
+        if (it == installs_.end() || !client_->typesetInstallAnswer(id, &reply)) continue;
+        auto cb = std::move(it->second);
+        installs_.erase(it);
+        cb(true, std::move(reply));
+    }
     std::vector<std::uint64_t> typesetIds;
     for (const auto& t : typesets_) typesetIds.push_back(t.first);
     for (std::uint64_t id : typesetIds) {
@@ -648,6 +666,9 @@ void Link::failPending() {
     auto typesets = std::move(typesets_);
     typesets_.clear();
     for (auto& t : typesets) t.second(false, Shared::TypesetReply());
+    auto installs = std::move(installs_);
+    installs_.clear();
+    for (auto& t : installs) t.second(false, Shared::TypesetInstallReply());
     auto streams = std::move(streams_);
     streams_.clear();
     for (auto& s : streams) s.second({}, true);
@@ -669,7 +690,7 @@ void Link::dispatch() {
     for (const std::string& e : client_->takeErrors())
         g_printerr("mutible: the session's host for %s: %s\n", folder_.c_str(), e.c_str());
     pumpStreams();
-    if (client_->lost() && (!reads_.empty() || !byteReads_.empty() || !typesets_.empty() || !streams_.empty()))
+    if (client_->lost() && (!reads_.empty() || !byteReads_.empty() || !typesets_.empty() || !installs_.empty() || !streams_.empty()))
         failPending();
     if (!client_->lost() || detached_ || lostTold_) return;
     lostTold_ = true;

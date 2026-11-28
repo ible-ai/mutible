@@ -1534,6 +1534,10 @@ LatexPreview* Editor::makeLatex(Document* d) {
                 const std::shared_ptr<SessionLink::Link> k = d->sessionLinkShared();
                 return k && k->typesetAsync(d->id(), view, gen, std::move(done));
             };
+            r.install = [d](std::function<void(bool, Shared::TypesetInstallReply&&)> done) {
+                const std::shared_ptr<SessionLink::Link> k = d->sessionLinkShared();
+                return k && k->typesetInstallAsync(std::move(done));
+            };
             r.stop = [d](const std::string& view) {
                 const std::shared_ptr<SessionLink::Link> k = d->sessionLinkShared();
                 if (k && k->hostTypesets()) k->client().stopTypeset(view);

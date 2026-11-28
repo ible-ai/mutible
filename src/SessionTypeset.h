@@ -47,7 +47,32 @@
 // words to show), "log" (what tectonic printed, valid UTF-8), "status"
 // (its exit status, -1 none), "scratch" (the sibling's path on the host,
 // which SyncTeX's input lines name), "stem" (the outputs' name, without an
-// extension), "pdf", "synctex", "transcript" (the bytes' sizes).
+// extension), "pdf", "synctex", "transcript" (the bytes' sizes). A "missing"
+// answer also says "canInstall" (true when the host has a pinned build for
+// its own system, and so can download one: see the install below) and
+// "version" (the pinned tectonic's) and "installPath" (where it would go).
+//
+// The install (the preview over SSH's third slice, docs/notes/session-host.md):
+//
+//   FsRead {req, window, json: {"op": "typesetInstall"}}
+//     -> FsData {req, json: {"op": "typesetInstall", "ok": true, "path",
+//                "version"}}
+//      or FsData {req, json: {"op": "typesetInstall", "error", "reason"}}
+//   reasons: "readonly" (not an app's window), "busy" (one is running),
+//   "nopin" (no official build for this system), "nopath" (no folder to put
+//   it in), "nocurl" (neither curl nor wget there), "download", "checksum"
+//   (not the release's bytes: thrown away), "unpack", "write", "stopped".
+//
+// The host downloads the pinned release of tectonic with that machine's own
+// curl (else wget), fixed arguments and no shell, checks the archive's
+// SHA-256 against the pin, unpacks it with that machine's tar into a folder
+// of its own beside the destination, and moves only the `tectonic` file,
+// mode 0755, into mutible's managed folder (where findTectonic looks first
+// after MUTIBLE_TECTONIC) with a rename. Nothing partial is left. Run on a
+// worker, never the host's thread; one at a time on a host. For the checks,
+// MUTIBLE_TECTONIC_DOWNLOAD (a file:// URL) replaces the download, held to
+// the same hash, or to MUTIBLE_TECTONIC_DOWNLOAD_SHA256 when that is set
+// with it (the real release's hash cannot match a stand-in).
 #pragma once
 
 #include <atomic>
@@ -131,6 +156,37 @@ std::string typesetBaseFolder();
 // with them a sibling their record names that is still exactly its bytes.
 void sweepTypesetFolders();
 
+// A pinned tectonic release for one system: the version, the release's
+// target name (the asset is tectonic-<version>-<arch>.tar.gz) and the
+// SHA-256 GitHub publishes for it. The Linux builds are the static musl
+// ones. The same pins as the Mac app's (mac/src/Latex.mm) and the GTK app's.
+struct TectonicPin {
+    std::string version, arch, sha256;
+    bool valid() const { return !arch.empty(); }
+    std::string file() const { return "tectonic-" + version + "-" + arch + ".tar.gz"; }
+    std::string url() const {
+        return "https://github.com/tectonic-typesetting/tectonic/releases/download/tectonic%40" + version + "/" + file();
+    }
+};
+// Every pin, and this machine's (invalid where there is no official build).
+const std::vector<TectonicPin>& tectonicPins();
+TectonicPin hostTectonicPin();
+
+// The managed copy's path for `env` (where the install puts it), "" when
+// there is no home to put it in.
+std::string managedTectonicPath(const std::vector<std::string>& env);
+
+// The command that fetches the pin's archive into `archive`: the host's curl
+// (else wget), fixed arguments, https only; empty when neither is there.
+// `fs` is the host's disk (realServerFs), for the checks.
+struct ServerFs;
+std::vector<std::string> tectonicFetchCommand(const TectonicPin& pin, const std::string& archive,
+                                              const std::vector<std::string>& env, const ServerFs& fs);
+
+// Downloads, checks, unpacks and installs the pinned tectonic on this
+// machine (the install above). Blocks; `cancel` stops it.
+TypesetAnswer installTectonic(const std::vector<std::string>& env, const std::atomic<bool>& cancel);
+
 // The SHA-256 of `bytes`, lowercase hex (LatexScratch's records hold it).
 std::string typesetSha256Hex(const std::string& bytes);
 
@@ -143,6 +199,9 @@ struct TypesetReply {
     std::uint64_t gen = 0;
     std::string view;
     std::string pdf, synctex, transcript;   // the bytes
+    bool canInstall = false;      // missing: the host can download one (Client::requestTypesetInstall)
+    std::string installVersion;   // missing: the version it would download
+    std::string installPath;      // missing: where on the host it would put it
 };
 TypesetReply typesetReplyFrom(const Json& answer, std::string&& bytes);
 
@@ -156,6 +215,13 @@ struct TypesetFiles {
 };
 bool writeTypesetFiles(const TypesetReply& r, const std::string& folder, bool withTranscript,
                        TypesetFiles* out, std::string* error);
+
+// The answer to an install request, read.
+struct TypesetInstallReply {
+    bool ok = false;
+    std::string error, reason, path, version;
+};
+TypesetInstallReply typesetInstallReplyFrom(const Json& answer);
 
 // Words for a window whose host cannot typeset or is gone.
 std::string typesetTooOldText(const std::string& host);
