@@ -11,6 +11,7 @@
 #import "EditorController+Private.h"
 #import "EditorTab.h"
 #import "Latex.h"
+#import "SessionLink.h"
 
 @implementation EditorController (LatexInputs)
 
@@ -45,7 +46,12 @@
     MCTab *t = [self tabForPath:path];
     if (t && t.loaded) return (t.showingMessage || !t.sourceText) ? nil : t;
     if (t.restoredBackup) return nil;   // shown once, it settles against the disk
-    MCDiskText *disk = MCReadDiskText(path, 16ull << 20);
+    // Over SSH the file is the host's, read through it.
+    const BOOL remote = [self sessionIsRemote];
+    MCSessionLinkRef *link = remote ? [self sessionRemoteLink] : nil;
+    if (remote && (!link.link || link.link->lost())) return nil;
+    MCDiskText *disk = remote ? link.link->readText(path.fileSystemRepresentation ?: "")
+                              : MCReadDiskText(path, 16ull << 20);
     if (!disk.text) return nil;
     const BOOL fresh = t == nil;
     if (fresh) {
@@ -68,6 +74,9 @@
     t.dirty = NO;
     [self recordStamp:disk.stamp ofTab:t];
     if (fresh) [self insertTab:t];
+    // A window over SSH's tab has its document on the host from its first
+    // text; a fresh tab's text was set before it was the window's.
+    if (remote && !t.session) t.sourceText = disk.text;
     return t;
 }
 

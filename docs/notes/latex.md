@@ -69,6 +69,40 @@ found through that list.
   document's id changes with the host, so the calls look the link and id up
   each time). The preview sends `stopTypeset` when it closes, its tab or
   window closes, or it is switched off during a run.
+  **The Mac's window over SSH uses it** (2026-11-28, slice 2's Mac half;
+  `MCLatexHost` in Latex.h, made by the controller's `latexHost:forTab:`
+  in `EditorController+Remote.mm` and given to `LatexView`'s
+  `initWithPath:source:host:`, since init typesets): `compileNow` goes to
+  `compileOnHost`, on the same debounce and generation count, one run at
+  a time (a change during a run queues one more); the request is
+  `Link::typeset` (answers pumped in `Link::dispatch` with git's, a lost
+  link or a let-go link answering `answered == false`). The reply's PDF
+  and SyncTeX go into the preview's own local work folder
+  (`writeTypesetFiles`) and are shown as a local typeset's; the problems
+  come from `reply.log` and `reply.transcript`, a file known by the
+  SyncTeX inputs or an open tab, never this Mac's disk. SyncTeX names
+  the host's sibling (`reply.scratch`, kept as `_hostScratch`, which
+  `syncedSibling` gives `mainTag` and forward search), so the document is
+  found by that name as locally; other inputs are the host's paths,
+  compared by spelling (`MCSpelledPath`, `tagForFile` with no canonical
+  function), a part of the document told from a package by its
+  extension (`.tex`, `.ltx`, `.latex`). An `\input` file's text for a
+  click is its tab's, else `MCLatexHost::read` (`Link::readText`); its
+  edit's background tab is read through the host too (`latexInputTab:`).
+  Out of sight (`viewDidHide`, `viewDidMoveToWindow` to none, asked on
+  the next turn since a layout can hide and show it in one pass), a run
+  is stopped (`stopHostRun`: `stopTypeset`, the generation bumped) and
+  owed: shown again, it typesets. `stopPreview` and dealloc stop too.
+  Missing tectonic shows `reply.error` in the log's place with Recompile
+  (no download, slice 3), an old host `typesetTooOldText`, a lost link
+  `typesetLostText`; `remoteWorkspaceMovedToLink` (Reconnect) calls
+  `hostReconnected`. A local window's preview is unchanged. The
+  session's page in a browser shows a remote LaTeX document's pages only
+  while its tab previews it (no background preview over SSH).
+  **Trap**: never `stringByStandardizingPath` a host's path: it asks this
+  Mac's disk whether to drop `/private`, so `/private/tmp/x` there would
+  come back `/tmp/x` whenever this Mac has a `/tmp/x`, and no longer match
+  the tab's path.
 - **Unknown commands are looked through, not skipped**: `LatexDoc` skips only
   known machinery (`\label`, `\includegraphics`, `\setlength`, ...) and enters
   the first braced argument `looksLikeProse` accepts (not `{0.5em}`, `{l}`,
@@ -292,3 +326,4 @@ text is in place in its section.
 - LaTeX preview (read before touching it): **Trap** (round 10's documents defect 8): an edit on the side page pushed a snapshot, and Cmd+Z in the full preview after typing in the source put that snapshot back, dropping the typing.
 - LaTeX preview (read before touching it): **Trap** (round 10's documents defect 4): the input was parsed from its buffer, so SyncTeX's lines (the disk's) matched against a chapter with unsaved lines above the click picked another paragraph, and Return edited it.
 - LaTeX preview (read before touching it): Trap: init typesets before the caller can set `onTypeset`, so the maker says the state itself afterwards.
+- LaTeX preview (read before touching it): **Trap**: never `stringByStandardizingPath` a host's path: it asks this Mac's disk whether to drop `/private`, so `/private/tmp/x` there would come back `/tmp/x` whenever this Mac has a `/tmp/x`, and no longer match the tab's path.

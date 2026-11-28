@@ -274,6 +274,12 @@ static BOOL MCSessionBrowserEditableChoice(void) {
         [b typesetOf:path view:tab.latex];
         return;
     }
+    // Over SSH the file is the other machine's: only a tab's preview, which
+    // its host typesets, has its pages; never a tectonic of this Mac's.
+    if ([self sessionIsRemote]) {
+        [b typesetOf:path pdf:nil error:@"Its pages show here while its tab in the window previews it."];
+        return;
+    }
     NSString *text = tab ? tab.sourceText
                          : [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:nil];
     if (!text) {

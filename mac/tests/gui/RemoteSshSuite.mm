@@ -144,6 +144,22 @@
 //     stand-in's variable), with format.shell's arguments; format on save
 //     formats there and the host saves; a format.shell naming a program
 //     outside the formatter table is refused by the host, nothing run.
+//   - The LaTeX preview over SSH (Welcome flag 8192): a window on a folder
+//     of its own there, MUTIBLE_TECTONIC in its host's environment a
+//     stand-in that records what it saw. main.tex's preview is typeset by
+//     the host (the real tectonic is never run): on a sibling beside the
+//     file with the apps' arguments, in its folder, nothing left there
+//     after, no sibling of this Mac's, the PDF in the preview's own folder
+//     here; forward search to the document's line and the chapter's; a
+//     double-click on the chapter's text reads it through the host, on the
+//     document's edits main.tex; typing typesets the unsaved text; a
+//     failing run lists its error on line 3; the preview switched off
+//     during a slow run stops it there (its process, sibling and work
+//     folder gone), and on again typesets; a host without flag 8192 says
+//     it is too old, asking nothing; closing the tab during a run leaves
+//     nothing there; a host with no tectonic names itself and where it
+//     looked, with no download (skipped when this Mac has a tectonic
+//     where the host would look).
 //   - The connection drops (the stand-in's process group killed: the relay
 //     only), with the stand-in refusing to connect for a while: the window
 //     says it is reconnecting (its title, no Reconnect button), the text
@@ -198,6 +214,13 @@
 
 // A drag of the tree's own rows, as validateDrop: and acceptDrop: read it
 // (its source; a drag from the tree reads no pasteboard).
+// The LaTeX preview's own steps, as a double-click and Esc drive them
+// (docs/notes/latex.md, "Headless").
+@interface LatexView (RemoteSshSuite)
+- (void)openEditorForPage:(PDFPage *)page point:(NSPoint)pagePoint;
+- (void)cancelEdit:(id)sender;
+@end
+
 @interface MCRemoteTreeDrag : NSObject
 @property(nonatomic, weak) id draggingSource;
 @end
@@ -501,6 +524,356 @@ NSString *KeptObjectIn(NSString *said) {
     NSRange r = [said rangeOfString:@"git object "];
     if (r.location == NSNotFound || NSMaxRange(r) + 12 > said.length) return nil;
     return [said substringWithRange:NSMakeRange(NSMaxRange(r), 12)];
+}
+
+// ---- the LaTeX preview over SSH (Welcome flag 8192, docs/notes/
+// session-host.md, "LaTeX typeset by the host"): the host typesets a .tex
+// file of its own with its tectonic, a stand-in script here (the real one
+// is never run). The stand-in's disk is this Mac's, so what it saw is what
+// the host's disk held: the sibling's text, the folder's listing, its
+// working folder, its arguments.
+NSString *gTexFolder, *gTexStub;
+EditorController *gTexC;
+NSUInteger gTexRunsBefore;
+unsigned long long gTexWaitsBefore;
+
+NSString *TexFixture(NSString *name) {
+    return Read([[MCGuiBuildDir().stringByDeletingLastPathComponent
+        stringByAppendingPathComponent:@"tests/latex/fixtures"] stringByAppendingPathComponent:name]);
+}
+NSString *TexMain() { return [gTexFolder stringByAppendingPathComponent:@"main.tex"]; }
+MCTab *TexTab() { return gTexC ? TabFor(gTexC, TexMain()) : nil; }
+LatexView *TexView() { return TexTab().latex; }
+NSUInteger TexRuns() { return Read([gTexStub stringByAppendingPathComponent:@"runs.txt"]).length; }   // a byte a run
+NSString *TexSeen(NSString *what, NSUInteger run) {
+    return Read([gTexStub stringByAppendingPathComponent:[NSString stringWithFormat:@"%@-%lu.txt", what,
+                                                                                    (unsigned long)run]]);
+}
+pid_t TexPid() { return (pid_t)Read([gTexStub stringByAppendingPathComponent:@"pid.txt"]).intValue; }
+NSString *TexStatus(LatexView *v) { return [v valueForKeyPath:@"statusLabel.stringValue"] ?: @""; }
+NSString *TexLog(LatexView *v) { return [v valueForKeyPath:@"logView.string"] ?: @""; }
+// The preview shows `pages` pages, its typeset ended.
+BOOL TexShowing(NSUInteger pages) {
+    LatexView *v = TexView();
+    return v && !v.typesetting && [v latexPDFView].document.pageCount == pages && ![v latexPDFView].isHidden;
+}
+// The hidden siblings beside the file on the "remote" disk, and the host's
+// work folders.
+NSArray<NSString *> *TexSiblings() {
+    NSMutableArray<NSString *> *out = [NSMutableArray array];
+    for (NSString *n in [NSFileManager.defaultManager contentsOfDirectoryAtPath:gTexFolder error:nil])
+        if ([n containsString:@".mutible.tex"]) [out addObject:n];
+    return out;
+}
+NSArray<NSString *> *TexWorkFolders() {
+    const std::string base = Shared::typesetBaseFolder();
+    if (base.empty()) return @[];
+    return [NSFileManager.defaultManager contentsOfDirectoryAtPath:@(base.c_str()) error:nil] ?: @[];
+}
+// Where `word` is on the preview's pages (once), in page space.
+BOOL TexWordAt(LatexView *v, NSString *word, PDFPage **page, NSPoint *mid) {
+    NSArray<PDFSelection *> *hits = [[v latexPDFView].document findString:word withOptions:0];
+    if (hits.count != 1) return NO;
+    *page = hits[0].pages.firstObject;
+    const NSRect box = [hits[0] boundsForPage:*page];
+    *mid = NSMakePoint(NSMidX(box), NSMidY(box));
+    return *page != nil;
+}
+// The tab's text with `line` added at its end, as typing would leave it
+// (one undo step, the preview's debounce).
+void TexType(NSString *line) {
+    MCTab *t = TexTab();
+    if (t) [gTexC putBackText:[t.sourceText ?: @"" stringByAppendingString:line] inTab:t actionName:@"Typing"];
+}
+
+void LatexOverSsh() {
+    MCGuiStep(@"LaTeX over SSH: a folder there, a stand-in tectonic in its host's environment", ^{
+        NSFileManager *fm = NSFileManager.defaultManager;
+        NSString *made = [MCGuiScratch() stringByAppendingPathComponent:@"remote-tex"];
+        NSString *stub = [MCGuiScratch() stringByAppendingPathComponent:@"tex-stub"];
+        [fm createDirectoryAtPath:made withIntermediateDirectories:YES attributes:nil error:nil];
+        [fm createDirectoryAtPath:stub withIntermediateDirectories:YES attributes:nil error:nil];
+        gTexFolder = RealPath(made);
+        gTexStub = RealPath(stub);
+        for (NSString *n in @[ @"main.tex", @"chapter.tex", @"appendix.tex" ]) {
+            GCHECK(TexFixture(n).length > 0);
+            MCGuiWriteFile([gTexFolder stringByAppendingPathComponent:n], TexFixture(n));
+        }
+        MCGuiWriteFile([gTexStub stringByAppendingPathComponent:@"main.synctex"], TexFixture(@"main.synctex"));
+        [fm copyItemAtPath:[[MCGuiBuildDir().stringByDeletingLastPathComponent
+                               stringByAppendingPathComponent:@"tests/latex/fixtures"]
+                               stringByAppendingPathComponent:@"main.pdf"]
+                    toPath:[gTexStub stringByAppendingPathComponent:@"main.pdf"]
+                     error:nil];
+        MCGuiWriteFile([gTexStub stringByAppendingPathComponent:@"fail.out"],
+                       @"error: @SIB@:3: Undefined control sequence\n"
+                       @"error: something bad happened inside XeTeX; its output follows:\n\n"
+                       @"! Undefined control sequence.\nl.3 \\foo\n"
+                       @"error: the XeTeX engine had an unrecoverable error\n");
+        // What it saw of the host's disk is recorded, then it answers as
+        // the fixtures say. A file "slow" makes it wait (a run to stop).
+        NSString *tool = [gTexStub stringByAppendingPathComponent:@"tectonic"];
+        MCGuiWriteFile(tool,
+            @"#!/bin/sh\n"
+            @"args=\"$*\"\n"
+            @"while [ $# -gt 1 ]; do case \"$1\" in --outdir) out=$2; shift;; esac; shift; done\n"
+            @"file=$1; case $file in /*) ;; *) file=$PWD/$file;; esac\n"
+            @"sib=$(basename \"$file\"); stem=${sib%.tex}\n"
+            @"d=$(dirname \"$0\")\n"
+            @"printf x >> \"$d/runs.txt\"; n=$(wc -c < \"$d/runs.txt\" | tr -d ' ')\n"
+            @"cp \"$file\" \"$d/seen-$n.txt\"\n"
+            @"ls -a \"$(dirname \"$file\")\" > \"$d/ls-$n.txt\"\n"
+            @"pwd -P > \"$d/cwd-$n.txt\"\n"
+            @"echo \"$args\" > \"$d/args-$n.txt\"\n"
+            @"echo \"$out\" > \"$d/out-$n.txt\"\n"
+            @"echo $$ > \"$d/pid.txt\"\n"
+            @"[ -e \"$d/slow\" ] && sleep 30\n"
+            @"if grep -q FAILME \"$file\"; then sed \"s/@SIB@/$sib/g\" \"$d/fail.out\"; exit 1; fi\n"
+            @"cp \"$d/main.pdf\" \"$out/$stem.pdf\"\n"
+            @"sed -e \"s#@DIR@/.main.mutible.tex#$file#\" -e \"s#@DIR@#$(dirname \"$file\")#g\" "
+            @"\"$d/main.synctex\" | gzip -c > \"$out/$stem.synctex.gz\"\n");
+        chmod(tool.fileSystemRepresentation, 0755);
+        // The folder's own lasting host starts with it in its environment
+        // (the stand-in's, which is this process's).
+        MCSetEnv("MUTIBLE_TECTONIC", tool.fileSystemRepresentation);
+        NSURL *url = [NSURL URLWithString:[NSString stringWithFormat:@"ssh://standin%@/main.tex", gTexFolder]];
+        [(id<NSApplicationDelegate>)NSApp.delegate application:NSApp openURLs:@[ url ]];
+    });
+    MCGuiWait(@"connected, main.tex shown in its preview, typeset by the host", 40, ^BOOL {
+        gTexC = RemoteWindowOn(gTexFolder);
+        return MCRemoteConnect.pending.count == 0 && gTexC && TexShowing(2);
+    });
+    MCGuiStep(@"the host ran its tectonic on a sibling beside the file, in its folder, as the apps run it", ^{
+        if (!gTexC) return;
+        LatexView *v = TexView();
+        GCHECK([gTexC sessionRemoteLink].link->client().hostTypesets());
+        GCHECK(v.overSsh);
+        GCHECK(TexRuns() == 1);
+        GCHECK_EQ_STR(TexSeen(@"seen", 1), TexFixture(@"main.tex"));
+        NSString *ls = TexSeen(@"ls", 1);
+        MCGuiNote(@"the folder during the run: %@", [ls stringByReplacingOccurrencesOfString:@"\n" withString:@" "]);
+        GCHECK([ls containsString:@".main."] && [ls containsString:@".mutible.tex"]);
+        GCHECK_EQ_STR(TexSeen(@"cwd", 1), ([gTexFolder stringByAppendingString:@"\n"]));
+        GCHECK([TexSeen(@"args", 1) hasPrefix:@"--untrusted --synctex --keep-logs --chatter minimal --color never --outdir "]);
+        // The host's work folder, under its TMPDIR, not this Mac's preview's.
+        GCHECK([TexSeen(@"out", 1) containsString:@"mutible-host-latex-"]);
+        // Nothing stays there after the run, and this Mac wrote no sibling
+        // of its own.
+        GCHECK(TexSiblings().count == 0);
+        GCHECK(TexWorkFolders().count == 0);
+        GCHECK(!Exists(v.siblingPath));
+        // The PDF and SyncTeX came back into the preview's own folder here.
+        BOOL pdfHere = NO;
+        for (NSString *n in [NSFileManager.defaultManager contentsOfDirectoryAtPath:v.workFolder error:nil])
+            pdfHere |= [n hasSuffix:@".pdf"];
+        GCHECK(pdfHere);
+        GCHECK([TexStatus(v) hasPrefix:@"2 pages"]);
+        // Its SyncTeX names the host's sibling, which is this tab's text;
+        // the inputs are the host's paths.
+        NSString *chapter = [gTexFolder stringByAppendingPathComponent:@"chapter.tex"];
+        NSString *appendix = [gTexFolder stringByAppendingPathComponent:@"appendix.tex"];
+        GCHECK([v typesetReadFile:chapter]);
+        GCHECK(![v typesetReadFile:[gTexFolder stringByAppendingPathComponent:@"other.tex"]]);
+        NSArray<NSString *> *inputs = [v inputFiles];
+        MCGuiNote(@"inputs: %@", inputs);
+        GCHECK(inputs.count == 2 && [inputs containsObject:chapter] && [inputs containsObject:appendix]);
+        // SyncTeX to the page: the document's line 3.
+        [v revealSourceLine:3];
+        MCGuiNote(@"forward search: %@", TexStatus(v));
+        GCHECK([TexStatus(v) hasPrefix:@"Line 3 is on page 1"]);
+        // And the chapter's line 5, through its input tag.
+        [v revealSourceLine:5 inFile:chapter];
+        MCGuiNote(@"from the chapter: %@", TexStatus(v));
+        GCHECK([TexStatus(v) hasPrefix:@"chapter.tex, line 5 is on page"]);
+        GCHECK(TexRuns() == 1);   // no new run for either
+    });
+    MCGuiStep(@"a double-click on the chapter's lemur opens the chapter's text, read through the host", ^{
+        if (!gTexC) return;
+        LatexView *v = TexView();
+        NSString *chapter = [gTexFolder stringByAppendingPathComponent:@"chapter.tex"];
+        GCHECK(TabFor(gTexC, chapter) == nil);   // no tab has it: read there
+        PDFPage *page = nil;
+        NSPoint mid = NSZeroPoint;
+        GCHECK(TexWordAt(v, @"lemur", &page, &mid));
+        if (!page) return;
+        gTexWaitsBefore = HostWaits(gTexC);
+        [v openEditorForPage:page point:mid];
+        NSTextView *box = [v valueForKey:@"editText"];
+        GCHECK(box != nil);
+        MCGuiNote(@"the span: %@", box.string);
+        GCHECK([box.string containsString:@"lemur"]);
+        GCHECK([TexFixture(@"chapter.tex") containsString:box.string]);
+        GCHECK_EQ_STR([v valueForKey:@"editingFile"], chapter);
+        GCHECK(HostWaits(gTexC) > gTexWaitsBefore);
+        [v cancelEdit:nil];
+        // The document's own walrus edits main.tex itself.
+        GCHECK(TexWordAt(v, @"walrus", &page, &mid));
+        if (!page) return;
+        [v openEditorForPage:page point:mid];
+        box = [v valueForKey:@"editText"];
+        GCHECK([box.string containsString:@"walrus"]);
+        GCHECK([v valueForKey:@"editingFile"] == nil);
+        [v cancelEdit:nil];
+        // Typing typesets the new text, on the preview's debounce.
+        TexType(@"% typed over ssh\n");
+    });
+    MCGuiWait(@"the host typeset it again", 40, ^BOOL { return !gTexC || (TexRuns() >= 2 && TexShowing(2)); });
+    MCGuiStep(@"the tab's text, unsaved, was on the host's disk beside the file, and is gone", ^{
+        if (!gTexC) return;
+        NSString *seen = TexSeen(@"seen", TexRuns());
+        GCHECK([seen containsString:@"% typed over ssh"]);
+        GCHECK_EQ_STR(seen, TexTab().sourceText);
+        GCHECK(TexTab().dirty);
+        GCHECK_EQ_STR(Read(TexMain()), TexFixture(@"main.tex"));   // nothing was saved
+        GCHECK(TexSiblings().count == 0);
+        // A run that fails: tectonic's log, the problem on its line.
+        TexType(@"\\foo FAILME\n");
+    });
+    MCGuiWait(@"the preview shows the log, with the problem listed", 40, ^BOOL {
+        LatexView *v = TexView();
+        return !gTexC || (v && !v.typesetting && v.problems.count > 0 && [v latexPDFView].isHidden);
+    });
+    MCGuiStep(@"the error on line 3 of the document, from what the host's tectonic printed", ^{
+        if (!gTexC) return;
+        LatexView *v = TexView();
+        MCLatexProblem *p = v.problems.firstObject;
+        MCGuiNote(@"problem: %@:%ld %@; status: %@", p.path, (long)p.line, p.message, TexStatus(v));
+        GCHECK_EQ_STR(p.path, TexMain());
+        GCHECK(p.line == 3 && p.severity == 1);
+        GCHECK([TexLog(v) containsString:@"Undefined control sequence"]);
+        GCHECK([TexStatus(v) hasPrefix:@"Did not typeset: Line 3: Undefined control sequence"]);
+        GCHECK(TexSiblings().count == 0);
+        // Mended.
+        MCTab *t = TexTab();
+        [gTexC putBackText:[t.sourceText stringByReplacingOccurrencesOfString:@"\\foo FAILME\n" withString:@""]
+                     inTab:t
+                actionName:@"Typing"];
+    });
+    MCGuiWait(@"typeset again", 40, ^BOOL { return !gTexC || TexShowing(2); });
+
+    // ---- the preview switched off while a run goes on: the host stops it
+    MCGuiStep(@"a slow run on the host", ^{
+        if (!gTexC) return;
+        MCGuiWriteFile([gTexStub stringByAppendingPathComponent:@"slow"], @"x");
+        MCGuiWriteFile([gTexStub stringByAppendingPathComponent:@"pid.txt"], @"");
+        TexType(@"% slow\n");
+    });
+    MCGuiWait(@"the run is on the host, its sibling beside the file", 40, ^BOOL {
+        return !gTexC || (TexView().typesetting && TexSiblings().count > 0 && TexPid() > 0);
+    });
+    MCGuiStep(@"the preview switched off (the source shown)", ^{
+        if (!gTexC) return;
+        GCHECK(gTexC.previewMode);
+        [gTexC togglePreview:nil];
+        GCHECK(!gTexC.previewMode);
+    });
+    MCGuiWait(@"the host stopped its tectonic and took the sibling and its work folder away", 20, ^BOOL {
+        return !gTexC || (TexSiblings().count == 0 && Gone(TexPid()) && !TexView().typesetting &&
+                          TexWorkFolders().count == 0);
+    });
+    MCGuiStep(@"the preview on again: it typesets the text as it is", ^{
+        if (!gTexC) return;
+        [NSFileManager.defaultManager removeItemAtPath:[gTexStub stringByAppendingPathComponent:@"slow"] error:nil];
+        gTexRunsBefore = TexRuns();
+        [gTexC togglePreview:nil];
+        GCHECK(gTexC.previewMode);
+    });
+    MCGuiWait(@"shown again", 40, ^BOOL { return !gTexC || (TexRuns() > gTexRunsBefore && TexShowing(2)); });
+    MCGuiStep(@"with the line typed before; a host without flag 8192 says it is too old, asking nothing", ^{
+        if (!gTexC) return;
+        GCHECK([TexSeen(@"seen", TexRuns()) containsString:@"% slow"]);
+        LatexView *v = TexView();
+        const MCLatexHost real = [v latexHost];
+        MCLatexHost old = real;
+        old.typesets = [] { return false; };   // as Client::hostTypesets answers for an older host
+        [v setLatexHost:old];
+        gTexRunsBefore = TexRuns();
+        [v compileNow];
+        MCGuiNote(@"said: %@ (%@)", TexLog(v), TexStatus(v));
+        GCHECK_EQ_STR(TexLog(v), @(Shared::typesetTooOldText("standin").c_str()));
+        GCHECK_EQ_STR(TexStatus(v), @"Cannot typeset on standin");
+        GCHECK(!v.typesetting && [v latexPDFView].isHidden);
+        GCHECK(TexRuns() == gTexRunsBefore);
+        [v setLatexHost:real];
+        [v compileNow];
+    });
+    MCGuiWait(@"the real host's typeset again", 40, ^BOOL {
+        return !gTexC || (TexRuns() > gTexRunsBefore && TexShowing(2));
+    });
+
+    // ---- the tab closed while a run goes on: no sibling, no folder there
+    MCGuiStep(@"a slow run again, then the tab closes", ^{
+        if (!gTexC) return;
+        MCGuiWriteFile([gTexStub stringByAppendingPathComponent:@"slow"], @"x");
+        MCGuiWriteFile([gTexStub stringByAppendingPathComponent:@"pid.txt"], @"");
+        TexType(@"% closing\n");
+    });
+    MCGuiWait(@"the run is on the host", 40, ^BOOL {
+        return !gTexC || (TexSiblings().count > 0 && TexPid() > 0);
+    });
+    MCGuiStep(@"close the tab", ^{
+        if (!gTexC) return;
+        GCHECK([gTexC closeTab:TexTab() prompt:NO]);
+    });
+    MCGuiWait(@"the host's tectonic gone with its sibling and work folder", 30, ^BOOL {
+        return !gTexC || (TexSiblings().count == 0 && Gone(TexPid()) && TexWorkFolders().count == 0);
+    });
+    MCGuiStep(@"its window closes", ^{
+        [NSFileManager.defaultManager removeItemAtPath:[gTexStub stringByAppendingPathComponent:@"slow"] error:nil];
+        GCHECK_EQ_STR(Read(TexMain()), TexFixture(@"main.tex"));   // never saved
+        if (gTexC) [gTexC.window performClose:nil];
+        gTexC = nil;
+    });
+    MCGuiWait(@"gone", 10, ^BOOL { return RemoteWindowOn(gTexFolder) == nil; });
+
+    // ---- no tectonic on the host: the words, naming it, and no download
+    // (slice 3). Skipped when this Mac (the stand-in's machine) has one
+    // where the host would look, which would then be run.
+    MCGuiStep(@"a host with no tectonic: a folder of its own there, its window on main.tex", ^{
+        MCSetEnv("MUTIBLE_TECTONIC", nullptr);
+        std::vector<std::string> env;
+        for (NSString *k in @[ @"PATH", @"HOME", @"XDG_DATA_HOME" ])
+            if (NSString *val = NSProcessInfo.processInfo.environment[k])
+                env.push_back(std::string(k.UTF8String) + "=" + val.UTF8String);
+        std::string tried;
+        const std::string found = Shared::findTectonic(env, &tried);
+        if (!found.empty()) {
+            MCGuiNote(@"a tectonic is at %s here, which the host would run: the missing check is skipped",
+                      found.c_str());
+            gTexFolder = nil;
+            return;
+        }
+        NSString *made = [MCGuiScratch() stringByAppendingPathComponent:@"remote-tex-none"];
+        [NSFileManager.defaultManager createDirectoryAtPath:made withIntermediateDirectories:YES attributes:nil error:nil];
+        gTexFolder = RealPath(made);
+        MCGuiWriteFile(TexMain(), TexFixture(@"main.tex"));
+        NSURL *url = [NSURL URLWithString:[NSString stringWithFormat:@"ssh://standin%@/main.tex", gTexFolder]];
+        [(id<NSApplicationDelegate>)NSApp.delegate application:NSApp openURLs:@[ url ]];
+    });
+    MCGuiWait(@"the preview's words", 40, ^BOOL {
+        if (!gTexFolder) return YES;
+        gTexC = RemoteWindowOn(gTexFolder);
+        LatexView *v = TexView();
+        return v && !v.typesetting && TexLog(v).length > 0 && [v latexPDFView].isHidden;
+    });
+    MCGuiStep(@"it names the host and where it looked; nothing to download", ^{
+        if (!gTexFolder || !gTexC) return;
+        LatexView *v = TexView();
+        NSString *said = TexLog(v);
+        MCGuiNote(@"said: %@ (%@)", said, TexStatus(v));
+        char me[256] = {0};
+        gethostname(me, sizeof me - 1);
+        NSString *opening = [NSString stringWithFormat:@"tectonic is not installed on %s. Looked for it in ", me];
+        GCHECK([said hasPrefix:opening]);
+        GCHECK([said containsString:@"PATH and the usual folders"]);
+        GCHECK(![said.lowercaseString containsString:@"download"]);
+        GCHECK_EQ_STR(TexStatus(v), @"tectonic was not found on standin");
+        GCHECK_EQ_STR([[v valueForKey:@"actionButton"] title], @"Recompile");
+        GCHECK(TexSiblings().count == 0);
+        [gTexC.window performClose:nil];
+        gTexC = nil;
+    });
+    MCGuiWait(@"gone", 10, ^BOOL { return !gTexFolder || RemoteWindowOn(gTexFolder) == nil; });
 }
 
 // git run on this Mac in the stand-in's folder (which is this Mac's): what
@@ -2581,6 +2954,7 @@ MC_GUI_SUITE(remote_ssh) {
         gFmtC = nil;
     });
     MCGuiWait(@"gone", 10, ^BOOL { return RemoteWindowOn(gFmtFolder) == nil; });
+    LatexOverSsh();
     MCGuiStep(@"nothing left", ^{
         // The suite's own, by their recorded pids.
         if (gHostB > 0 && !Gone(gHostB)) kill(-gHostB, SIGKILL);
@@ -2591,5 +2965,6 @@ MC_GUI_SUITE(remote_ssh) {
         [NSFileManager.defaultManager removeItemAtPath:gBlock error:nil];
         MCSetEnv("MUTIBLE_SSH", nullptr);
         MCSetEnv("MUTIBLE_HOST_IDLE_MINUTES", nullptr);
+        MCSetEnv("MUTIBLE_TECTONIC", nullptr);
     });
 }

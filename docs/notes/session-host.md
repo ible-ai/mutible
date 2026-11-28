@@ -4872,7 +4872,8 @@ docs/notes/lsp.md, "Over SSH".
 A window over SSH previews a .tex file that is on the host's disk, so the
 host typesets it there with its own tectonic and the window gets the PDF and
 the SyncTeX file back. `SessionTypeset.{h,cpp}`; core only (2026-11-28):
-GTK's preview using it is slice 2, the Mac's after (HANDOFF 178).
+GTK's preview using it is slice 2 (HANDOFF 179), the Mac's after it
+("The Mac's side" below); the managed download there is slice 3.
 
 - **The request** (the style of FsRead's "format"): `FsRead {window, json:
   {"op": "typeset", "doc", "view", "gen", "timeout"}}` -> `FsData {json:
@@ -4958,6 +4959,26 @@ GTK's preview using it is slice 2, the Mac's after (HANDOFF 178).
   listing and its working folder; typing, a failing run, a slow run
   stopped by switching the preview off and by closing the tab, the link
   dropped and reconnected, a host with no tectonic).
+- **The Mac's side** (2026-11-28; GTK's is HANDOFF 179): `Link::typeset(doc,
+  view, gen, done)` and `stopTypeset(view)` (mac/src/SessionLink.h), the
+  answers pumped in `dispatch()` beside git's and every one still waiting
+  answered with `answered == false` once the host is gone or the link is
+  let go of; `Link::typesets()` is `hostTypesets()` on a live link.
+  `latexHost:forTab:` (EditorController+Remote.mm) gives the tab's
+  `LatexView` an `MCLatexHost` (Latex.h): `connected`, `typesets`,
+  `typeset`, `stop`, `read`, each looking the tab's document and its link
+  up when called (Reconnect changes both). The view is the preview's
+  number (`LatexScratch::Owner`'s). The preview's side is in
+  docs/notes/latex.md ("Over SSH the host typesets"). Check:
+  `remote_ssh`'s LaTeX block (a stand-in tectonic in the host's
+  environment that records the sibling's text, the folder's listing, its
+  working folder, its arguments and its output folder; the PDF shown,
+  forward search to the document and to an input, an input's click read
+  through the host, typing, a failing run's error on its line, a slow run
+  stopped by switching the preview off and by closing the tab with
+  nothing left there, a host without flag 8192 (its `typesets` swapped),
+  a host with no tectonic, skipped when this Mac has one where the host
+  would look).
 - **Checks**: core `hosttypeset:run` (the held text beside the file, the
   disk's untouched, the apps' arguments and the file's folder as cwd, the
   sibling there during the run and gone after, the work folder empty, the
@@ -4984,13 +5005,13 @@ GTK's preview using it is slice 2, the Mac's after (HANDOFF 178).
   sizes, dates and the execute bit for the tree's columns and icons;
   connecting off the main thread with a progress line; the GTK port asking
   for the remote's integration (the host side is in, "The remote's own
-  integration"); an HTML page and the LaTeX
-  preview over SSH (the host's half of the preview is in, "LaTeX typeset by the host"; viewers for pictures, PDFs, media, SQLite and Quick
+  integration"); an HTML page over SSH (the LaTeX
+  preview is in, "LaTeX typeset by the host", but for the download of a missing tectonic there; viewers for pictures, PDFs, media, SQLite and Quick
   Look are in, "Viewers over SSH"); a new window over SSH taking up what a crashed
   app, or a window closed while disconnected, left on the lasting host
   (closing a connected window closes what it had there, but those leave it
   until the idle time, or for good while it is unsaved or running); the first connection and Reconnect off the main
-  thread too (only the automatic tries are); then the rest of stage 9 (git with fetch, pull and push, language servers, formatters, the review pages and line history are in: "Git over SSH", "Fetch, pull and push over SSH", "Formatters over SSH", "Language servers over SSH" and "The review pages over SSH" above; agents, LaTeX)
+  thread too (only the automatic tries are); then the rest of stage 9 (git with fetch, pull and push, language servers, formatters, the review pages and line history are in: "Git over SSH", "Fetch, pull and push over SSH", "Formatters over SSH", "Language servers over SSH" and "The review pages over SSH" above; agents)
   and the parts left out above (ports for the browser pane, Finder drags,
   Quick Look).
 - **Stage 7, after the watching, the Mac's and GTK's saves, Quick Open and

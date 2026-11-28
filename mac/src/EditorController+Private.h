@@ -870,6 +870,10 @@ extern NSUInteger MCDirtyFromHostMarks;
 // A file's text from its disk for the language servers' edits across files
 // (LspSession diskText): the host's in a window over SSH.
 - (NSString *)languageServerDiskText:(NSString *)path;
+// The LaTeX preview of `tab` typeset by the window's host (Welcome flag
+// 8192, docs/notes/latex.md): the calls it is made with, NO in a window
+// on this Mac (its preview runs tectonic here).
+- (BOOL)latexHost:(MCLatexHost *)host forTab:(MCTab *)tab;
 // The window's language servers become its host's (once; a window on this
 // Mac, or a session not made yet, does nothing).
 - (void)giveLanguageServersTheHost;
