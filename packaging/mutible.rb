@@ -8,8 +8,8 @@
 # mutible was called mutible until 1.6.0: packaging/mutible.rb is the old
 # cask, deprecated, in the old tap.
 cask "mutible" do
-  version "1.6.27"
-  sha256 "06730a7e346725de8001e9ebeae2cc3a6d12c473c0f36da773296409720ad0b2"
+  version "1.6.28"
+  sha256 "add07d7fa912ad09df1a1d567c8b626e9164dd50776f07cfef2779606552d43e"
 
   url "https://github.com/ible-ai/mutible/releases/download/v#{version}/Mutible.zip"
   name "Mutible"
