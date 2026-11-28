@@ -5,6 +5,9 @@
 #import "PalettePanel.h"
 #import "RecentFolders.h"
 
+#include "FileDetails.h"
+#include "SessionServer.h"
+
 @implementation EditorController (Tree)
 
 // The tree's Sort By items, targeting no one (the main menu's View > Sort
@@ -42,12 +45,19 @@
     NSMenuItem *wtLine = [NSMenuItem separatorItem];
     wtLine.tag = kWorktreeMenuTag;
     [m addItem:wtLine];
+    // A file's or folder's row in a window of its own (a worktree's row
+    // has its own item above, so never two).
+    [m addItemWithTitle:@"Open in New Window" action:@selector(openTreeRowInNewWindow:)
+          keyEquivalent:@""].tag = kRowNewWindowMenuTag;
     // A folder's bookmarks as browser tabs, and a bookmark file as its
     // text (+Bookmarks); each shown only on its kind of row.
     [m addItemWithTitle:@"Open All in Browser Tabs" action:@selector(openBookmarksInTabs:)
           keyEquivalent:@""].tag = kBookmarkFolderMenuTag;
     [m addItemWithTitle:@"Open as Text" action:@selector(openBookmarkAsText:)
           keyEquivalent:@""].tag = kBookmarkFileMenuTag;
+    NSMenuItem *openLine = [NSMenuItem separatorItem];
+    openLine.tag = kOpenItemsLineMenuTag;
+    [m addItem:openLine];
     [m addItemWithTitle:@"New File…" action:@selector(newFile:) keyEquivalent:@""];
     [m addItemWithTitle:@"New Folder…" action:@selector(newFolder:) keyEquivalent:@""];
     [m addItem:[NSMenuItem separatorItem]];
@@ -842,6 +852,48 @@ static void FSCallback(ConstFSEventStreamRef stream, void *info, size_t n,
     if (it) [_agents openFolderInNewWindow:it.path];
 }
 
+// What Open in New Window on `it` opens (TreeNewWindow::target): nothing
+// on a worktree's row or the Worktrees node, the window's own folder (its
+// root's row, a file at its top) or no row.
+- (BOOL)treeNewWindowTargetFor:(FileItem *)it folder:(NSString **)folder file:(NSString **)file {
+    if (!it.path.length || !self.rootPath.length || [self isWorktreeRowOrNode:it]) return NO;
+    TreeNewWindow::Target t;
+    if (!TreeNewWindow::target(self.rootPath.UTF8String, it.path.UTF8String, it.isDir, &t)) return NO;
+    if (folder) *folder = @(t.folder.c_str());
+    if (file) *file = t.file.empty() ? nil : @(t.file.c_str());
+    return YES;
+}
+
+// The tree's right click, Open in New Window, on the clicked row (else the
+// selected one, as the menu's other items): a window on a folder, or on a
+// file's folder with the file in a tab. Through the app's own ways in, so a
+// window already on exactly that folder comes forward instead: the folder
+// and the file go to application:openURLs: together, which takes the
+// folder first and gives the file to the innermost window holding it,
+// that folder's; over SSH the address of the folder or the file on the
+// window's machine goes to openRemoteAddress:, held to a window on exactly
+// that folder (the current window's holds the file too).
+- (void)openTreeRowInNewWindow:(id)sender {
+    (void)sender;
+    NSString *folder = nil, *file = nil;
+    if (![self treeNewWindowTargetFor:[self clickedOrSelectedItem] folder:&folder file:&file]) return;
+    id delegate = NSApp.delegate;
+    if ([self sessionIsRemote]) {
+        const std::string address = Shared::sshUrlOnMachineOf(
+            self.sessionRemoteAddress.UTF8String ?: "", (file ?: folder).UTF8String);
+        if (address.empty() || ![delegate respondsToSelector:@selector(controlOpenRemoteAddressInOwnWindow:)]) {
+            NSBeep();
+            return;
+        }
+        [(id<MCControlAppHost>)delegate controlOpenRemoteAddressInOwnWindow:@(address.c_str())];
+        return;
+    }
+    NSMutableArray<NSURL *> *urls = [NSMutableArray arrayWithObject:[NSURL fileURLWithPath:folder isDirectory:YES]];
+    if (file) [urls addObject:[NSURL fileURLWithPath:file isDirectory:NO]];
+    if ([delegate respondsToSelector:@selector(application:openURLs:)])
+        [(id<NSApplicationDelegate>)delegate application:NSApp openURLs:urls];
+}
+
 // Only a worktree's right click offers its two items.
 - (void)menuNeedsUpdate:(NSMenu *)menu {
     if (menu != self.outline.menu) return;
@@ -850,8 +902,12 @@ static void FSCallback(ConstFSEventStreamRef stream, void *info, size_t n,
     const BOOL keep = [self isWorktreeRowOrNode:clicked];
     const BOOL folderRow = clicked.isDir && !keep;   // Focus on Folder's
     const BOOL focused = self.treeFocus.length > 0;  // Show Whole Folder in Tree's
+    const BOOL rowNewWindow = [self treeNewWindowTargetFor:clicked folder:nil file:nil];
+    const BOOL openItems = rowNewWindow || self.canOpenBookmarksInTabs || self.canOpenBookmarkAsText;
     for (NSMenuItem *item in menu.itemArray) {
         if (item.tag == kWorktreeMenuTag) item.hidden = !wt;
+        if (item.tag == kRowNewWindowMenuTag) item.hidden = !rowNewWindow;
+        if (item.tag == kOpenItemsLineMenuTag) item.hidden = !openItems;
         if (item.tag == kNotOnWorktreeMenuTag) item.hidden = keep;
         if (item.tag == kBookmarkFolderMenuTag) item.hidden = !self.canOpenBookmarksInTabs;
         if (item.tag == kBookmarkFileMenuTag) item.hidden = !self.canOpenBookmarkAsText;

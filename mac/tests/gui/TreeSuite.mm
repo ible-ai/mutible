@@ -15,7 +15,10 @@
 // a save and its git color move no name's font or frame, no row height,
 // scroll or sidebar width, and redraw no other row differently;
 // 5,000 rows of many types are made and drawn page by page, each with its
-// type's one image, in about the time 5,000 plain text rows take.
+// type's one image, in about the time 5,000 plain text rows take; Open in
+// New Window on a folder's row opens a window on it, on a file's row a
+// window on its folder with the file, and again brings that window
+// forward with no third; the root's row and a top file have no such item.
 #import "Harness.h"
 #import "EditorController.h"
 #import "EditorController+Private.h"
@@ -730,6 +733,103 @@ MC_GUI_SUITE(tree) {
         const double typed = drawAll(many);
         GCHECK_TIME(typed, 1.25 * text + 250, @"making and drawing every page of a 5,000-row tree");
     });
+
+    // --- Open in New Window on a row (2026-11-28): a folder's row opens a
+    // window on it, a file's row a window on its folder with the file in a
+    // tab; again, the window already on that folder comes forward and no
+    // third opens. Not on the window's own folder: its root, a top file.
+    __block EditorController *srcWindow = nil, *docsWindow = nil;
+    __block NSUInteger windowsBefore = 0;
+    auto select = ^(NSString *path) {
+        const NSInteger row = RowOf(c, path);
+        if (row < 0) MCGuiNote(@"no row for %@", path);
+        else [c.outline selectRowIndexes:[NSIndexSet indexSetWithIndex:(NSUInteger)row] byExtendingSelection:NO];
+    };
+    auto newWindowItem = ^NSMenuItem *() {
+        NSMenu *m = c.outline.menu;
+        [c menuNeedsUpdate:m];
+        NSMenuItem *found = nil;
+        NSUInteger count = 0;
+        for (NSMenuItem *it in m.itemArray)
+            if ([it.title isEqualToString:@"Open in New Window"] && !it.hidden) { found = it; count++; }
+        GCHECK(count <= 1);   // never two on one row
+        return found.action == @selector(openTreeRowInNewWindow:) ? found : nil;
+    };
+    auto rootedAt = ^EditorController *(NSString *folder) {
+        EditorController *found = nil;
+        for (EditorController *x in MCGuiControllers())
+            if ([x.rootPath.stringByResolvingSymlinksInPath isEqualToString:folder.stringByResolvingSymlinksInPath]) {
+                GCHECK(found == nil);   // one window on it
+                found = x;
+            }
+        return found;
+    };
+    MCGuiStep(@"Open in New Window: on a folder and a file below the top, not the root or a top file", ^{
+        [c.outline expandItem:ItemAt(c, src)];
+        [c.outline expandItem:ItemAt(c, docs)];
+        GCHECK(![c treeNewWindowTargetFor:[c treeTop] folder:nil file:nil]);   // the root's row
+        select(file(@"small.txt"));
+        GCHECK(newWindowItem() == nil);
+        select(src);
+        GCHECK(newWindowItem() != nil);
+        select(file(@"docs/README.md"));
+        GCHECK(newWindowItem() != nil);
+        // The open items come before New File…, with a line after them.
+        NSMenu *m = c.outline.menu;
+        const NSInteger open = [m indexOfItemWithTarget:c andAction:@selector(openTreeRowInNewWindow:)];
+        const NSInteger newFile = [m indexOfItemWithTarget:c andAction:@selector(newFile:)];
+        GCHECK(open >= 0 && newFile > open && m.itemArray[(NSUInteger)newFile - 1].isSeparatorItem);
+        GCHECK(!m.itemArray[(NSUInteger)newFile - 1].hidden);
+    });
+    MCGuiStep(@"src's row: a second window, on src", ^{
+        windowsBefore = MCGuiControllers().count;
+        MCGuiSetKeyWindow(c.window);
+        select(src);
+        [c openTreeRowInNewWindow:newWindowItem()];
+        GCHECK(MCGuiControllers().count == windowsBefore + 1);
+        srcWindow = rootedAt(src);
+        GCHECK(srcWindow != nil && srcWindow != c);
+        GCHECK(srcWindow && MCGuiWindowMadeKey() == srcWindow.window);
+        GCHECK_EQ_STR(c.rootPath.stringByResolvingSymlinksInPath, repo.stringByResolvingSymlinksInPath);
+    });
+    MCGuiStep(@"src's row again: that window comes forward, no third", ^{
+        MCGuiSetKeyWindow(c.window);
+        select(src);
+        [c openTreeRowInNewWindow:nil];
+        GCHECK(MCGuiControllers().count == windowsBefore + 1);
+        GCHECK(rootedAt(src) == srcWindow);
+        GCHECK(srcWindow && MCGuiWindowMadeKey() == srcWindow.window);
+    });
+    MCGuiStep(@"docs/README.md's row: a window on docs, the file in a tab", ^{
+        MCGuiSetKeyWindow(c.window);
+        NSString *cBefore = c.currentPath;
+        select(file(@"docs/README.md"));
+        [c openTreeRowInNewWindow:nil];
+        GCHECK(MCGuiControllers().count == windowsBefore + 2);
+        docsWindow = rootedAt(docs);
+        GCHECK(docsWindow != nil && docsWindow != c && docsWindow != srcWindow);
+        GCHECK(docsWindow && MCGuiWindowMadeKey() == docsWindow.window);
+        GCHECK_EQ_STR(docsWindow.currentPath.lastPathComponent, @"README.md");
+        GCHECK_EQ_STR(docsWindow.currentPath.stringByResolvingSymlinksInPath,
+                      file(@"docs/README.md").stringByResolvingSymlinksInPath);
+        GCHECK(c.currentPath == cBefore || [c.currentPath isEqualToString:cBefore]);   // not opened here
+    });
+    MCGuiStep(@"docs/tool.py's row: in the docs window, brought forward, no other", ^{
+        MCGuiSetKeyWindow(c.window);
+        select(file(@"docs/tool.py"));
+        [c openTreeRowInNewWindow:nil];
+        GCHECK(MCGuiControllers().count == windowsBefore + 2);
+        GCHECK(rootedAt(docs) == docsWindow);
+        GCHECK(docsWindow && MCGuiWindowMadeKey() == docsWindow.window);
+        GCHECK_EQ_STR(docsWindow.currentPath.lastPathComponent, @"tool.py");
+        GCHECK(![c.currentPath.lastPathComponent isEqualToString:@"tool.py"]);
+    });
+    MCGuiStep(@"close the two windows", ^{
+        [srcWindow.window performClose:nil];
+        [docsWindow.window performClose:nil];
+        srcWindow = docsWindow = nil;
+    });
+    MCGuiWait(@"they are gone", 10, ^BOOL { return MCGuiControllers().count == windowsBefore; });
 
     MCGuiStep(@"close the window", ^{
         [c.window performClose:nil];

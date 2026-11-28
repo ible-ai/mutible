@@ -1249,6 +1249,46 @@ std::string sshMachineKey(const SshTarget& t) {
            (t.port ? ":" + std::to_string(t.port) : "");
 }
 
+namespace {
+
+// %XX for every byte but the unreserved ones (and `keep`).
+std::string percentEncode(const std::string& in, const char* keep) {
+    static const char* hex = "0123456789ABCDEF";
+    std::string out;
+    for (char ch : in) {
+        const unsigned char c = (unsigned char)ch;
+        if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' ||
+            c == '.' || c == '_' || c == '~' || (c && std::strchr(keep, (char)c))) {
+            out += (char)c;
+        } else {
+            out += '%';
+            out += hex[c >> 4];
+            out += hex[c & 15];
+        }
+    }
+    return out;
+}
+
+}  // namespace
+
+std::string sshUrl(const SshTarget& t) {
+    if (t.host.empty() || t.path.empty() || t.path == "/") return "";
+    std::string path;
+    if (t.path == "~" || t.path.compare(0, 2, "~/") == 0) path = "/" + t.path;
+    else if (t.path[0] == '/') path = t.path;
+    else return "";
+    std::string host = t.host.find(':') != std::string::npos ? "[" + t.host + "]" : t.host;
+    return "ssh://" + (t.user.empty() ? "" : percentEncode(t.user, "") + "@") + host +
+           (t.port ? ":" + std::to_string(t.port) : "") + percentEncode(path, "/");
+}
+
+std::string sshUrlOnMachineOf(const std::string& address, const std::string& path) {
+    SshTarget t;
+    if (!parseSshUrl(address, &t, nullptr)) return "";
+    t.path = path;
+    return sshUrl(t);
+}
+
 std::string shellQuote(const std::string& s) {
     std::string out = "'";
     for (char c : s) {

@@ -1325,6 +1325,29 @@ static void testSessionServer() {
         CHECK(Shared::parseSshUrl("ssh://[fe80::1%25en0]:22/x", &t, &why));
         CHECK(t.host == "fe80::1%25en0" && t.port == 22 && t.path == "/x");
         CHECK(Shared::sshMachineKey(t) == "ssh://[fe80::1%25en0]:22");
+        // Written back (the tree's Open in New Window over SSH): what
+        // parseSshUrl reads as the same machine, account and path.
+        for (const char* url : {"ssh://thinkpad/~/proj", "ssh://eric@pi.local:2222/srv/www",
+                                "ssh://box/my%20notes/a%27b.txt", "ssh://[fe80::1%25en0]:22/x",
+                                "ssh://box/~", "ssh://us%2Ber@box/a%23b%3Fc%25d"}) {
+            Shared::SshTarget a, b;
+            CHECK(Shared::parseSshUrl(url, &a, &why));
+            const std::string back = Shared::sshUrl(a);
+            CHECK(Shared::parseSshUrl(back, &b, &why));
+            if (b.user != a.user || b.host != a.host || b.port != a.port || b.path != a.path)
+                std::printf("  %s came back as %s\n", url, back.c_str());
+            CHECK(b.user == a.user && b.host == a.host && b.port == a.port && b.path == a.path);
+        }
+        CHECK(Shared::sshUrlOnMachineOf("ssh://eric@pi:2222/~/proj", "/home/eric/proj/src") ==
+              "ssh://eric@pi:2222/home/eric/proj/src");
+        CHECK(Shared::sshUrlOnMachineOf("ssh://pi/srv", "/srv/my notes/a#1.txt") ==
+              "ssh://pi/srv/my%20notes/a%231.txt");
+        CHECK(Shared::sshUrlOnMachineOf("ssh://pi", "~/x") == "ssh://pi/~/x");
+        CHECK(Shared::sshUrlOnMachineOf("ssh://[::1]:22/x", "/y") == "ssh://[::1]:22/y");
+        CHECK(Shared::sshUrlOnMachineOf("ssh://pi/srv", "/").empty());   // would read as ~
+        CHECK(Shared::sshUrlOnMachineOf("ssh://pi/srv", "").empty());
+        CHECK(Shared::sshUrlOnMachineOf("ssh://pi/srv", "relative").empty());
+        CHECK(Shared::sshUrlOnMachineOf("http://pi/srv", "/srv/x").empty());
         // Refused: not ssh, no host, an option in disguise, a bad port, a
         // host name with what no host name holds, a line break in the path.
         for (const char* bad :

@@ -1086,3 +1086,25 @@ std::string Follower::treeShown() {
 }
 
 }  // namespace TreeReveal
+
+namespace TreeNewWindow {
+
+bool target(const std::string &windowFolder, const std::string &row, bool isDir, Target *out) {
+    std::string rel;
+    if (row.empty() || !TreeFocus::relative(windowFolder, row, &rel) || rel.empty()) return false;
+    Target t;
+    if (isDir) {
+        t.folder = row;
+    } else {
+        // A file at the top is in the window's own folder.
+        if (TreeFocus::parent(rel).empty()) return false;
+        const size_t slash = row.rfind('/');
+        t.folder = row.substr(0, slash);
+        t.file = row;
+    }
+    while (t.folder.size() > 1 && t.folder.back() == '/') t.folder.pop_back();
+    if (out) *out = t;
+    return true;
+}
+
+}  // namespace TreeNewWindow
