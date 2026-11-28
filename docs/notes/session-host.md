@@ -5849,3 +5849,14 @@ window's tabs as a local file deleted on disk does (HANDOFF 176).
   with the file's as its saved text, Cmd+S then writes without asking, and
   that save brings no notice in the 3 s after it. Not run locally (another
   agent had the screen); CI runs it.
+- **Trap** (2026-11-28, a FLAKY remote_ssh on #386): the host looks at
+  the file when the window's DocOpen reaches it (`appHadFile`,
+  `appStamp`), not when the window read it. `showFile:` returns once the
+  text is read through the host, before the host has taken the open, so
+  the check's `unlink` in the same step sometimes came first: the host
+  saw no file at open, took it for one not made yet, and never told the
+  deletion (the Keep Mine step's rewrite had the same race, with the
+  stamp taken after it). The checks now wait for `HostTookOpen` (the
+  client's `unconfirmed(doc)` is 0) before they change the disk. The same
+  race exists for a user only when a file is deleted between its read and
+  the open, milliseconds; it then is not marked "(deleted)".

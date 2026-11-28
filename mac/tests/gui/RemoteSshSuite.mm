@@ -427,6 +427,17 @@ BOOL IsDir(NSString *path) {
     return [NSFileManager.defaultManager fileExistsAtPath:path isDirectory:&dir] && dir;
 }
 BOOL Exists(NSString *path) { return [NSFileManager.defaultManager fileExistsAtPath:path]; }
+// The host has taken the tab's DocOpen (and what the tab sent about it
+// since). It looks at the file when it opens the document: whether it is
+// there (only a file there at open counts as deleted later) and its stamp
+// (what a change is measured from). showFile: returns once the text is
+// read, before the host has the open, so a change to the disk made before
+// this is true may be one the host never tells.
+BOOL HostTookOpen(EditorController *c, NSString *path) {
+    MCSessionDoc *d = TabFor(c, path).session;
+    if (!d.open || !d.link.link) return NO;
+    return d.link.link->client().unconfirmed(d.docId) == 0;
+}
 NSString *Op(NSString *name) { return [gOps stringByAppendingPathComponent:name]; }
 
 // The tree's row for `path` selected, as a click leaves it.
@@ -1579,8 +1590,9 @@ MC_GUI_SUITE(remote_ssh) {
         MCTab *t = TabFor(gC, Op(@"follow.txt"));
         GCHECK(t != nil && !t.dirty && !t.gone);
         GCHECK_EQ_STR(t.currentText, @"one\n");
-        unlink(Op(@"follow.txt").fileSystemRepresentation);
     });
+    MCGuiWait(@"the host has opened it, with its file there", 10, ^BOOL { return HostTookOpen(gC, Op(@"follow.txt")); });
+    MCGuiStep(@"removed there (rm)", ^{ unlink(Op(@"follow.txt").fileSystemRepresentation); });
     MCGuiWait(@"marked deleted by the host's notice", 15, ^BOOL { return TabFor(gC, Op(@"follow.txt")).gone; });
     MCGuiStep(@"its text kept, unsaved, the title saying so; Cmd+S makes the file again", ^{
         MCTab *t = TabFor(gC, Op(@"follow.txt"));
@@ -1636,6 +1648,9 @@ MC_GUI_SUITE(remote_ssh) {
         MCTab *t = TabFor(gC, Op(@"mine.txt"));
         TypeAtEnd(gC, @"typed\n");
         GCHECK(t.dirty);
+    });
+    MCGuiWait(@"the host has opened it, and has the typing", 10, ^BOOL { return HostTookOpen(gC, Op(@"mine.txt")); });
+    MCGuiStep(@"its file rewritten there", ^{
         MCGuiSetKeyWindow(gC.window);
         gAlertsAt = MCGuiAlertsShown().count;
         MCGuiAnswerAlerts(@[ @(NSAlertFirstButtonReturn) ]);   // Keep Mine
