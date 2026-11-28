@@ -236,6 +236,19 @@ MC_GUI_SUITE(line_history) {
     MCGuiWait("a line of the first commit again", 5, [] {
         return History()->popupLine() == 9 && BoxHas("Ann Lee") && BoxHas("First version");
     });
+    // What the box and line 9's row were when that wait ended: CI failed it
+    // twice (#383, after remote_ssh) where this machine never did.
+    MCGuiStep("(the box and line 9's row, said)", [] {
+        const graphene_rect_t r = Gut()->rectOfLine(9);
+        const std::string t = History()->popupText();
+        GtkAdjustment* v = gtk_scrollable_get_vadjustment(GTK_SCROLLABLE(Ed()->textView()));
+        MCGuiNote("box %s for line %ld: %s; line 9's row at %.0f+%.0f, the gutter %d high, the view %d "
+                  "high, scrolled to %.0f",
+                  History()->popupVisible() ? "shown" : "not shown", (long)History()->popupLine(),
+                  t.substr(0, t.find('\n')).c_str(), r.origin.y, r.size.height,
+                  gtk_widget_get_height(Gut()->widget()), gtk_widget_get_height(Ed()->textView()),
+                  v ? gtk_adjustment_get_value(v) : -1.0);
+    });
     MCGuiStep("a line typed by hand", [] { RestOn(10); });
     MCGuiWait("is not committed", 5, [] {
         return History()->popupLine() == 10 && History()->popupText().rfind("Not committed\n", 0) == 0;
