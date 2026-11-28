@@ -96,6 +96,56 @@ static char kRemoteWorkspaceKey;
     return link.link->readText(path.fileSystemRepresentation ?: "").text;
 }
 
+// The LaTeX preview over SSH (docs/notes/session-host.md, "LaTeX typeset
+// by the host"): the tab's document typeset by the window's host. Its link
+// and id are looked up at each call, since Reconnect gives the document
+// both anew; the machine's name is the address's.
+- (BOOL)latexHost:(MCLatexHost *)host forTab:(MCTab *)tab {
+    MCSessionLinkRef *link = [self sessionRemoteLink];
+    if (!link.link || !tab) return NO;
+    std::string name = link.link->target().host;
+    if (name.empty()) name = link.link->label();
+    if (name.empty()) name = "the other machine";
+    __weak MCTab *weakTab = tab;
+    __weak EditorController *weakSelf = self;
+    // The tab's document's link, else the window's.
+    auto linkOf = [weakTab, weakSelf]() -> std::shared_ptr<MCSession::Link> {
+        MCTab *t = weakTab;
+        if (t.session.link.link) return t.session.link.link;
+        return [weakSelf sessionRemoteLink].link;
+    };
+    MCLatexHost h;
+    h.name = name;
+    h.connected = [linkOf]() {
+        std::shared_ptr<MCSession::Link> l = linkOf();
+        return l && !l->lost();
+    };
+    h.typesets = [linkOf]() {
+        std::shared_ptr<MCSession::Link> l = linkOf();
+        return l && l->typesets();
+    };
+    h.typeset = [linkOf, weakTab](const std::string &view, std::uint64_t gen,
+                                  std::function<void(bool, Shared::TypesetReply &&)> done) {
+        MCTab *t = weakTab;
+        std::shared_ptr<MCSession::Link> l = linkOf();
+        if (!t.session.open || !l) return false;
+        return l->typeset(t.session.docId, view, gen, std::move(done)) != 0;
+    };
+    h.stop = [linkOf](const std::string &view) {
+        if (std::shared_ptr<MCSession::Link> l = linkOf()) l->stopTypeset(view);
+    };
+    h.read = [linkOf](const std::string &path, std::string *text) {
+        std::shared_ptr<MCSession::Link> l = linkOf();
+        if (!l || l->lost()) return false;
+        MCDiskText *d = l->readText(path);
+        if (!d.text) return false;
+        *text = d.text.UTF8String ?: "";
+        return true;
+    };
+    *host = std::move(h);
+    return YES;
+}
+
 - (MCGitRunner)hostGitRunner {
     return [self remoteWorkspace].gitRunner;
 }
@@ -132,6 +182,8 @@ static char kRemoteWorkspaceKey;
     // The language servers the drop ended start again there.
     [self.lsp.remoteHost attachLink:link];
     [self.lsp remoteHostReconnected];
+    // A LaTeX preview typesets again, on the new host.
+    for (MCTab *t in [self tabs]) [t.latex hostReconnected];
 }
 
 - (void)remoteTreeFoldersChanged {

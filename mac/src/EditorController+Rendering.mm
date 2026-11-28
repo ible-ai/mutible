@@ -639,15 +639,8 @@ static void MCTextSplice(NSString *a, NSString *b, NSRange *inA, NSRange *inB) {
                       [ext isEqualToString:@"markdown"];
     self.isLatex = [ext isEqualToString:@"tex"] || [ext isEqualToString:@"ltx"] ||
                    [ext isEqualToString:@"latex"];
-    // Over SSH the LaTeX preview is not offered yet: it typesets beside the
-    // file (its scratch copy and output), which is on the other machine.
-    // The source opens as text, and the status bar says why.
-    if (remote && self.isLatex) {
-        self.isLatex = NO;
-        [self flashStatus:[NSString stringWithFormat:@"The LaTeX preview does not work in a window over SSH yet: it "
-                                                     @"typesets beside the file, which is on %@.",
-                                                     self.sessionRemoteLabel]];
-    }
+    // Over SSH the preview is typeset by the host, beside the file there
+    // (makeLatexPreview, latexHost:forTab:).
     // Markdown and LaTeX both open in their preview, unless the file is
     // empty: a blank preview of a new file looks like nothing opened.
     BOOL blank = [(held ?: content) stringByTrimmingCharactersInSet:
@@ -816,8 +809,11 @@ static void MCTextSplice(NSString *a, NSString *b, NSRange *inA, NSRange *inB) {
 // The active tab's preview, made: edits made in it come back as typing,
 // and its problems go to the gutter and, clicked, to their lines.
 - (void)makeLatexPreview {
-    LatexView *view = [[LatexView alloc] initWithPath:self.currentPath
-                                               source:self.sourceText ?: @""];
+    // Over SSH its host typesets it, from the first typeset (in init) on.
+    MCLatexHost host;
+    LatexView *view = [self latexHost:&host forTab:_activeTab]
+        ? [[LatexView alloc] initWithPath:self.currentPath source:self.sourceText ?: @"" host:std::move(host)]
+        : [[LatexView alloc] initWithPath:self.currentPath source:self.sourceText ?: @""];
     self.latex = view;
     MCTab *tab = _activeTab;
     __weak EditorController *weakSelf = self;
@@ -949,6 +945,12 @@ static void MCTextSplice(NSString *a, NSString *b, NSRange *inA, NSRange *inB) {
     const std::string written = LatexLog::rootComment(text.UTF8String ?: "");
     if (!written.empty()) {
         NSString *root = @(LatexLog::resolveRoot(path.UTF8String, written).c_str());
+        // Over SSH both are the other machine's: named, never looked for
+        // on this Mac's disk (opening it asks the host).
+        if ([self sessionIsRemote]) {
+            if (!root.pathExtension.length) root = [root stringByAppendingPathExtension:@"tex"];
+            return [root isEqualToString:path] ? nil : root;
+        }
         BOOL dir = NO;
         if (![fm fileExistsAtPath:root isDirectory:&dir] || dir) {
             NSString *withTex = [root stringByAppendingPathExtension:@"tex"];

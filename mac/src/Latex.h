@@ -184,8 +184,51 @@ void MCLatexRemoveStaleSiblings(void (^done)(NSUInteger removed));
 
 #ifdef __cplusplus
 #import <Quartz/Quartz.h>
+#include <cstdint>
 #include <functional>
+#include <string>
 #include <vector>
+#include "SessionTypeset.h"
+
+// A window over SSH (docs/notes/session-host.md, "LaTeX typeset by the
+// host"): the preview asks the host to typeset the document with that
+// machine's tectonic instead of running one on this Mac, and the files the
+// document reads are that machine's. The window gives the calls; each
+// looks the tab's link and document up when called, as Reconnect changes
+// both.
+struct MCLatexHost {
+    std::string name;   // the machine, for the words ("thinkpad")
+    // The link is there and connected; else typesetLostText.
+    std::function<bool()> connected;
+    // Its host typesets (Welcome flag 8192); else typesetTooOldText.
+    std::function<bool()> typesets;
+    // One typeset of the tab's text as the host holds it: `done(got,
+    // reply)` on the main queue, got false when the link went first. False,
+    // calling nothing, when it was not sent.
+    std::function<bool(const std::string &view, std::uint64_t gen,
+                       std::function<void(bool got, Shared::TypesetReply &&reply)> done)>
+        typeset;
+    // The preview is closed or out of sight: the host stops its run and
+    // takes its sibling and folder away (Client::stopTypeset).
+    std::function<void(const std::string &view)> stop;
+    // A file's text on the host (Link::readText), for an \input file no
+    // tab holds.
+    std::function<bool(const std::string &path, std::string *text)> read;
+};
+
+@interface LatexView (OverSsh)
+// A preview that typesets through `host` from the start (its first typeset
+// is in init).
+- (instancetype)initWithPath:(NSString *)texPath source:(NSString *)source host:(MCLatexHost)host;
+@property(nonatomic, readonly) BOOL overSsh;
+// For the checks: the calls it was given, and given others.
+- (const MCLatexHost &)latexHost;
+- (void)setLatexHost:(MCLatexHost)host;
+// The window is connected again (Reconnect): a preview on show typesets
+// anew on the new host, one out of sight when it shows.
+- (void)hostReconnected;
+@end
+
 struct LatexDoc;
 struct LatexSpan;
 class SyncTexIndex;
