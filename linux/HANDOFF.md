@@ -24,20 +24,12 @@ Read these first:
 
 ## Unreleased on main (for the next release)
 
-The last release is v1.6.27 (94b61ab, 2026-11-28), which carried #378 to
-#380. Each Linux PR merged since adds its line here; the next Mac session
-releases what is listed and clears it.
+The last release is v1.6.28 (db8e6a4, 2026-11-28), which carried #381 to
+#386 (the LaTeX preview over SSH on both systems, and the host's tectonic
+download). Each Linux PR merged since adds its line here; the next Mac
+session releases what is listed and clears it.
 
-- Core only: the session host typesets LaTeX for a window over SSH (flag
-  8192, `SessionTypeset.{h,cpp}`, item 178). GTK's preview uses it in the
-  next slice, the Mac after; nothing user-visible yet.
-- GTK: the LaTeX preview works in a window over SSH, typeset by the host
-  with its own tectonic (item 179; the Mac's after, the managed download
-  there after that).
-- Core and GTK: a missing tectonic on the host is offered for download there,
-  run by the host (curl or wget, the pinned SHA-256, tar, a rename into its
-  managed folder; `Client::requestTypesetInstall`, item 180). The Mac session
-  wires its side from `docs/notes/session-host.md`, "The install".
+(none yet)
 
 ## Where it stands
 
@@ -9708,3 +9700,10 @@ Linux Makefile and meson.build are as they were. Checks: core
 archive held to its own hash through `MUTIBLE_TECTONIC_DOWNLOAD(_SHA256)`).
 What needs a person: a real download from GitHub on a real machine, how the
 offer looks.
+
+### 181. tree_focus's window that would not close, and a failed suite's windows (November 2026)
+
+- **What.** CI's GTK job (#386's run 46182512295) failed tree_focus's "gone" after "src deleted on disk", then 92 checks of test_gutter, latin1_files and window_title with it. src/core.cpp was open in a tab; since item 175 a tab whose file is deleted on disk stays, marked deleted and unsaved, so the window's close asked Save changes? and the window stayed. A race with the disk watch: here the close usually came first. The step now closes the window's tabs before deleting src (checks only).
+- **The harness** (`checkWhatSuiteLeft`): an app window a suite left (already a LEAK) is now closed after it, its tabs closed first without asking and its terminals' question off, so a failed suite's window is not every later suite's.
+- **Checks.** A control (the old step, waiting for the tab to be marked deleted before the close) failed "gone" every time, and with the harness's closing test_gutter, latin1_files and window_title after it passed (they had cascaded in CI); with the fix tree_focus, test_gutter, latin1_files and window_title passed in order three times; sessions, session_browser, host_reattach, tabs, tree_edits and remote_ssh passed (853).
+

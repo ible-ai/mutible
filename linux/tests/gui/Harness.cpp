@@ -847,6 +847,7 @@ void noteState() {
 // putting anything back.
 struct World {
     size_t windows = 0;
+    std::vector<GtkWindow*> windowList;   // the app's windows, to close what a suite left
     int terminals = 0;
     bool closeAsks = true;   // every window asks before closing a busy terminal
     bool otherOnTop = false;
@@ -865,6 +866,7 @@ World lookAtWorld() {
     World w;
     const std::vector<MCGuiAppWindow> all = MCGuiAppWindows();
     w.windows = all.size();
+    for (const MCGuiAppWindow& a : all) w.windowList.push_back(a.window);
 #ifdef MUTIBLE_ENABLE_TERMINAL
     for (const MCGuiAppWindow& a : all)
         if (a.termDock) {
@@ -980,6 +982,22 @@ void checkWhatSuiteLeft() {
             gtk_window_close(top);
             MCGuiFocusKeyWindow();
         }
+    }
+    // The app's windows a suite left (a LEAK above) closed too, their tabs
+    // first without asking, so a failed suite's window (one asking Save
+    // changes?, say) is not every later suite's: tree_focus's took 92 checks
+    // of four suites after it with it (#386's run 46182512295).
+    if (putBack && now.windows > was.windows) {
+        for (const MCGuiAppWindow& a : MCGuiAppWindows()) {
+            if (std::find(was.windowList.begin(), was.windowList.end(), a.window) != was.windowList.end())
+                continue;
+            if (a.editor) a.editor->closeAllTabs();
+#ifdef MUTIBLE_ENABLE_TERMINAL
+            if (a.termDock) a.termDock->confirmClose = nullptr;
+#endif
+            gtk_window_close(a.window);
+        }
+        MCGuiFocusKeyWindow();
     }
     // A suite may turn the question off while it closes terminals, but must
     // put it back: terminal_ids did not, and a busy terminal closed unasked in
