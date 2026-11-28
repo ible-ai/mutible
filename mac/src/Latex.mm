@@ -29,6 +29,11 @@
 //     the box opened on is found again in it (MarkdownEdit::rebaseSpan),
 //     and the edit is refused, its text put on the clipboard, when that
 //     span itself changed meanwhile (an agent's rewrite, a reload).
+//   * In a window over SSH (MCLatexHost) the host typesets the tab's text
+//     with that machine's tectonic, beside the file there, and sends the
+//     PDF, SyncTeX and transcript back; its paths are compared by
+//     spelling, an \input file is read through it, and a run is stopped
+//     there once the preview is out of sight.
 #import "Latex.h"
 #import "Environment.h"
 #import "PageZoom.h"
@@ -46,8 +51,10 @@
 #include <sys/stat.h>
 #include <sys/sysctl.h>
 #include <zlib.h>
+#include <functional>
 #include <map>
 #include <string>
+#include <vector>
 
 // tectonic is pinned so the download is reproducible; any tectonic already on
 // the machine is preferred over ours. The checksums are the ones GitHub
@@ -208,6 +215,30 @@ static std::string MCRealPath(const std::string &path) {
     return realpath(path.c_str(), resolved) ? std::string(resolved) : path;
 }
 
+// A path of another machine's (a window over SSH), read against `dir` when
+// relative, its "." and ".." steps taken and doubled slashes dropped: only
+// its spelling, since this Mac's disk knows nothing of it (not realpath,
+// not stringByStandardizingPath, which asks this disk about /private).
+static std::string MCSpelledPath(const std::string &path, const std::string &dir) {
+    const std::string full = !path.empty() && path[0] == '/' ? path : dir + "/" + path;
+    std::vector<std::string> parts;
+    size_t i = 0;
+    while (i <= full.size()) {
+        size_t j = full.find('/', i);
+        if (j == std::string::npos) j = full.size();
+        const std::string part = full.substr(i, j - i);
+        if (part == "..") {
+            if (!parts.empty()) parts.pop_back();
+        } else if (!part.empty() && part != ".") {
+            parts.push_back(part);
+        }
+        i = j + 1;
+    }
+    std::string out;
+    for (const std::string &p : parts) out += "/" + p;
+    return out.empty() ? "/" : out;
+}
+
 // The folders the live previews of this process use, counted, so one closing
 // never removes a folder another preview of the same file still has.
 static NSCountedSet<NSString *> *gLatexFoldersInUse;
@@ -278,15 +309,19 @@ static NSString *const kProblemLink = @"mutible-latex-problem:";
 
 // tectonic's output and TeX's transcript as problems in the user's files:
 // the hidden sibling's lines are the document's. Any thread (it asks the
-// disk what exists).
-static NSArray<MCLatexProblem *> *MCLatexProblemsFromLog(NSString *log, NSString *transcript,
-                                                         NSString *texPath, NSString *sibling) {
+// disk what exists, unless `known` says instead: a window over SSH, whose
+// files are the other machine's).
+static NSArray<MCLatexProblem *> *MCLatexProblemsFromLog(
+    NSString *log, NSString *transcript, NSString *texPath, NSString *sibling,
+    const std::function<bool(const std::string &)> &known = nullptr) {
     NSMutableArray<MCLatexProblem *> *out = [NSMutableArray array];
     NSFileManager *fm = [NSFileManager defaultManager];
-    auto exists = [fm](const std::string &p) {
-        BOOL dir = NO;
-        return [fm fileExistsAtPath:NsStr(p) isDirectory:&dir] && !dir;
-    };
+    std::function<bool(const std::string &)> exists = known;
+    if (!exists)
+        exists = [fm](const std::string &p) {
+            BOOL dir = NO;
+            return [fm fileExistsAtPath:NsStr(p) isDirectory:&dir] && !dir;
+        };
     for (const LatexLog::Problem &p :
          LatexLog::collect(Utf8(log ?: @""), Utf8(transcript ?: @""))) {
         MCLatexProblem *m = [MCLatexProblem new];
@@ -448,6 +483,14 @@ static NSString *MCDescribeProblem(MCLatexProblem *p, NSString *texPath, NSStrin
     BOOL _forwardPlaced;         // a forward search placed this document's page
     NSString *_typesetFailure;   // why the last typeset failed (nil: it worked, or none ended)
     BOOL _compileDue;            // a typeset is scheduled (the typing debounce)
+    // Over SSH (MCLatexHost): the host typesets, and SyncTeX names its
+    // sibling, which is this tab's text.
+    MCLatexHost _host;
+    BOOL _hasHost;
+    BOOL _hostRun;               // a typeset asked of the host is out
+    BOOL _hostOwed;              // one was stopped out of sight, or refused: due when shown
+    BOOL _sightCheckQueued;      // whether it is still out of sight is asked next turn
+    std::string _hostScratch;    // the host's sibling the last typeset's SyncTeX names
 }
 
 // Enough history for a working session without holding a whole file's worth of
@@ -457,7 +500,21 @@ static const size_t kMaxUndo = 50;
 static const CGFloat kStatusHeight = 26;
 
 - (instancetype)initWithPath:(NSString *)texPath source:(NSString *)source {
+    return [self initWithPath:texPath source:source givenHost:nullptr];
+}
+
+- (instancetype)initWithPath:(NSString *)texPath source:(NSString *)source host:(MCLatexHost)host {
+    return [self initWithPath:texPath source:source givenHost:&host];
+}
+
+- (instancetype)initWithPath:(NSString *)texPath
+                      source:(NSString *)source
+                   givenHost:(const MCLatexHost *)host {
     if (!(self = [super initWithFrame:NSMakeRect(0, 0, 600, 400)])) return nil;
+    if (host && host->typeset) {
+        _host = *host;
+        _hasHost = YES;
+    }
     self.wantsLayer = YES;
     _texPath = [texPath copy];
     _src = Utf8(source ?: @"");
@@ -532,6 +589,7 @@ static const CGFloat kStatusHeight = 26;
 
 - (void)dealloc {
     [_task terminate];
+    [self stopHostRun];
     [self letGoOfFolder];
 }
 
@@ -751,6 +809,7 @@ static const CGFloat kStatusHeight = 26;
     _stopped = YES;
     [NSObject cancelPreviousPerformRequestsWithTarget:self];
     [self.task terminate];
+    [self stopHostRun];
     [self.popover performClose:nil];
     [self letGoOfFolder];
 }
@@ -761,6 +820,10 @@ static const CGFloat kStatusHeight = 26;
                                                object:nil];
     _compileDue = NO;
     if (_stopped) return;
+    if (_hasHost) {
+        [self compileOnHost];
+        return;
+    }
     NSString *tool = MCTectonicPath();
     if (!tool) {
         [self showTectonicMissing];
@@ -903,6 +966,214 @@ static const CGFloat kStatusHeight = 26;
                                              "The preview shows tectonic's log."];
         });
     });
+}
+
+// ---------------------------------------------------------------- over SSH
+// docs/notes/session-host.md, "LaTeX typeset by the host": the host writes
+// the sibling beside the file there, runs its tectonic, and sends back the
+// PDF, the SyncTeX file and TeX's transcript, which go into this preview's
+// own work folder here and are shown as a local typeset's are.
+
+- (BOOL)overSsh { return _hasHost; }
+- (const MCLatexHost &)latexHost { return _host; }
+- (void)setLatexHost:(MCLatexHost)host {
+    _host = host;
+    _hasHost = (bool)_host.typeset;
+}
+
+// This preview's key on the host (the local sibling's <view>).
+- (std::string)hostView { return std::to_string(_owner.view); }
+
+// The run asked of the host is let go of: its answer, when it comes, is
+// stale, and the host stops it and takes its copy away.
+- (void)stopHostRun {
+    if (!_hasHost || !_hostRun) return;
+    _hostRun = NO;
+    self.generation++;
+    self.compiling = NO;
+    if (_host.stop) _host.stop([self hostView]);
+}
+
+- (void)compileOnHost {
+    std::string why;
+    if (_host.connected && !_host.connected()) why = Shared::typesetLostText(_host.name);
+    else if (_host.typesets && !_host.typesets()) why = Shared::typesetTooOldText(_host.name);
+    if (!why.empty()) {
+        [self refuseOnHost:NsStr(why)];
+        return;
+    }
+    if (self.compiling) { self.compileQueued = YES; return; }
+    self.compiling = YES;
+    self.compileQueued = NO;
+    _hostRun = YES;
+    _hostOwed = NO;
+    const NSUInteger gen = ++self.generation;
+    const std::string compiledSrc = _src;
+    __weak LatexView *weakSelf = self;
+    const BOOL sent = _host.typeset([self hostView], gen,
+                                    [weakSelf, gen, compiledSrc](bool got, Shared::TypesetReply &&reply) {
+        LatexView *me = weakSelf;
+        if (!me || me->_stopped || gen != me.generation) return;   // stopped, or a newer ask
+        [me finishOnHost:got reply:reply source:compiledSrc];
+    });
+    if (!sent) {
+        _hostRun = NO;
+        self.compiling = NO;
+        [self refuseOnHost:NsStr(Shared::typesetLostText(_host.name))];
+        return;
+    }
+    [self setStatus:[NSString stringWithFormat:@"Typesetting on %@…", NsStr(_host.name)] busy:YES];
+    [self announceTypeset:nil error:nil];
+}
+
+// What the host cannot do, or did not: the words in the log's place, the
+// bar saying why, and nothing to download (the machine that needs
+// tectonic is the host, and there is no offer for it yet).
+- (void)showHostProblem:(NSString *)text status:(NSString *)status {
+    [self setProblems:@[] fromSource:_src];
+    _showingWarnings = NO;
+    _forwardLine = 0;   // no page to show it on
+    self.warningsButton.hidden = YES;
+    AppSettings *cfg = [AppSettings shared];
+    [self.logView.textStorage setAttributedString:[[NSAttributedString alloc]
+        initWithString:text ?: @""
+            attributes:@{NSFontAttributeName: [NSFont systemFontOfSize:13],
+                         NSForegroundColorAttributeName: [cfg text:Surface::Editor]}]];
+    self.logScroll.hidden = NO;
+    self.pdf.hidden = YES;
+    [self setStatus:status busy:NO];
+    self.actionButton.title = @"Recompile";
+}
+
+- (void)refuseOnHost:(NSString *)text {
+    _hostOwed = YES;   // Reconnect, or the preview shown again, asks again
+    self.compileQueued = NO;
+    [self showHostProblem:text status:[NSString stringWithFormat:@"Cannot typeset on %@", NsStr(_host.name)]];
+    [self announceTypeset:nil error:text];
+    [self answerPdfWaiters:text];
+}
+
+- (void)finishOnHost:(bool)got reply:(Shared::TypesetReply &)reply source:(const std::string &)compiledSrc {
+    _hostRun = NO;
+    self.compiling = NO;
+    NSString *host = NsStr(_host.name);
+    if (!got) {   // the link went first: Reconnect typesets again
+        NSString *text = NsStr(Shared::typesetLostText(_host.name));
+        _hostOwed = YES;
+        self.compileQueued = NO;
+        [self showHostProblem:text status:[NSString stringWithFormat:@"Disconnected from %@", host]];
+        [self announceTypeset:nil error:text];
+        [self answerPdfWaiters:text];
+        return;
+    }
+    if (reply.superseded || reply.stopped) {
+        if (self.compileQueued) [self compileNow];
+        else [self answerPdfWaiters:@"The typeset was stopped."];
+        return;
+    }
+    if (reply.missing) {
+        NSString *text = NsStr(reply.error);
+        self.compileQueued = NO;
+        [self showHostProblem:text status:[NSString stringWithFormat:@"tectonic was not found on %@", host]];
+        [self announceTypeset:nil error:text];
+        [self answerPdfWaiters:text];
+        return;
+    }
+
+    // Written where a local typeset leaves them, read as its files are.
+    Shared::TypesetFiles files;
+    std::string err;
+    NSData *pdfData = nil;
+    PDFDocument *doc = nil;
+    std::string sync;
+    if (reply.ok && Shared::writeTypesetFiles(reply, Utf8([self workDir]), false, &files, &err)) {
+        pdfData = [NSData dataWithBytes:reply.pdf.data() length:reply.pdf.size()];
+        doc = [[PDFDocument alloc] initWithData:pdfData];
+        if (!files.synctex.empty()) sync = ReadGzip(NsStr(files.synctex));
+    }
+    // Problems name the host's files: one is known when TeX read it (its
+    // SyncTeX names it) or a tab has it, never by this Mac's disk.
+    const SyncTexIndex index = SyncTexIndex::parse(sync);
+    const std::string dir = Utf8(self.texPath.stringByDeletingLastPathComponent);
+    NSString *(^tabText)(NSString *) = self.inputText;
+    auto known = [&index, dir, tabText](const std::string &f) {
+        if (index.valid() && index.tagForFile(f, dir) != 0) return true;
+        return tabText && tabText(NsStr(f)) != nil;
+    };
+    NSString *transcript = reply.transcript.empty() ? @""
+        : ([[NSString alloc] initWithBytes:reply.transcript.data() length:reply.transcript.size()
+                                  encoding:NSUTF8StringEncoding]
+               ?: [[NSString alloc] initWithBytes:reply.transcript.data() length:reply.transcript.size()
+                                         encoding:NSISOLatin1StringEncoding]);
+    NSString *log = NsStr(reply.log);
+    NSArray<MCLatexProblem *> *problems =
+        MCLatexProblemsFromLog(log, transcript, self.texPath, NsStr(reply.scratch), known);
+    [self setProblems:problems fromSource:compiledSrc];
+    const BOOL ok = reply.ok && err.empty() && doc;
+    if (ok) {
+        _hostScratch = reply.scratch;   // the host's sibling beside the file: this tab's text
+        [self keepPdf:pdfData source:compiledSrc];
+        [self showDocument:doc syncTex:sync];
+        [self announceTypeset:pdfData error:nil];
+    } else {
+        NSString *why = reply.ok && !err.empty()
+            ? [NSString stringWithFormat:@"The PDF could not be kept here: %@", NsStr(err)]
+            : reply.ok ? @"The PDF the host sent could not be read."
+            : log.length ? log : NsStr(reply.error);
+        _forwardLine = 0;
+        [self showFailure:why problems:problems];
+        [self announceTypeset:nil error:why];
+    }
+    if (self.compileQueued) [self compileNow];
+    else [self answerPdfWaiters:ok ? nil : @"The document did not typeset. The preview shows tectonic's log."];
+}
+
+// Out of sight (another tab, the source on show, the tab or window
+// closing): a run on the host is stopped, so its sibling leaves the
+// folder there at once. Asked on the next turn, since a layout can hide
+// the view and show it again in one pass.
+- (void)viewDidHide {
+    [super viewDidHide];
+    [self queueSightCheck];
+}
+- (void)viewDidUnhide {
+    [super viewDidUnhide];
+    [self queueSightCheck];
+}
+- (void)viewDidMoveToWindow {
+    [super viewDidMoveToWindow];
+    [self queueSightCheck];
+}
+- (void)queueSightCheck {
+    if (!_hasHost || _sightCheckQueued || _stopped) return;
+    _sightCheckQueued = YES;
+    [self performSelector:@selector(checkSight) withObject:nil afterDelay:0];
+}
+- (void)checkSight {
+    _sightCheckQueued = NO;
+    if (!_hasHost || _stopped) return;
+    const BOOL unseen = !self.window || self.hiddenOrHasHiddenAncestor;
+    if (unseen) {
+        if (_pdfWaiters.count) return;   // an export waits for it
+        if (_hostRun || _compileDue) {
+            [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(compileNow) object:nil];
+            _compileDue = NO;
+            self.compileQueued = NO;
+            [self stopHostRun];
+            _hostOwed = YES;
+            if (self.pdf.document && self.logScroll.isHidden) [self showPagesStatus];
+            else [self setStatus:@"" busy:NO];
+        }
+        return;
+    }
+    if (_hostOwed && !self.compiling) [self compileNow];
+}
+
+- (void)hostReconnected {
+    if (!_hasHost || _stopped) return;
+    [self stopHostRun];   // an answer the lost link still owes is stale
+    _hostOwed = YES;
+    if (self.window && !self.hiddenOrHasHiddenAncestor) [self compileNow];
 }
 
 - (void)showDocument:(PDFDocument *)doc syncTex:(const std::string &)sync {
@@ -1068,7 +1339,7 @@ static const CGFloat kStatusHeight = 26;
     _forwardFile = nil;
     // The file's name before its lines, when it is not the document itself.
     NSString *named = file ? [file.lastPathComponent stringByAppendingString:@", line"] : @"Line";
-    const int tag = file ? [self inputTagForFile:file] : _synctex.tagForPath(Utf8([self scratchTexPath]));
+    const int tag = file ? [self inputTagForFile:file] : _synctex.tagForPath([self syncedSibling]);
     if (tag == 0) {
         [self setStatus:[NSString stringWithFormat:@"%@ is not part of %@'s last typeset",
                                                    file.lastPathComponent ?: @"That file",
@@ -1149,7 +1420,13 @@ static const CGFloat kStatusHeight = 26;
 }
 
 - (int)mainTag {
-    return _synctex.valid() ? _synctex.tagForPath(Utf8([self scratchTexPath])) : 0;
+    return _synctex.valid() ? _synctex.tagForPath([self syncedSibling]) : 0;
+}
+
+// The file SyncTeX's lines for the document name: the hidden sibling the
+// last typeset read (over SSH the host's, which is this tab's text).
+- (std::string)syncedSibling {
+    return _hasHost ? _hostScratch : Utf8([self scratchTexPath]);
 }
 
 - (NSInteger)sourceLineOnScreen {
@@ -1193,10 +1470,11 @@ static const CGFloat kStatusHeight = 26;
 // the document's folder (where tectonic ran), 0 for none or the document.
 - (int)inputTagForFile:(NSString *)path {
     if (!path.length || !_synctex.valid()) return 0;
+    // Over SSH both are the other machine's paths, compared by spelling.
     const int tag = _synctex.tagForFile(Utf8(path),
                                         Utf8(self.texPath.stringByDeletingLastPathComponent),
-                                        MCRealPath);
-    return tag == _synctex.tagForPath(Utf8([self scratchTexPath])) ? 0 : tag;
+                                        _hasHost ? nullptr : MCRealPath);
+    return tag == _synctex.tagForPath([self syncedSibling]) ? 0 : tag;
 }
 
 - (BOOL)typesetReadFile:(NSString *)path {
@@ -1212,6 +1490,21 @@ static const CGFloat kStatusHeight = 26;
     const std::string written = _synctex.pathForTag(tag);
     if (written.empty()) return nil;
     NSString *dir = self.texPath.stringByDeletingLastPathComponent;
+    if (_hasHost) {
+        // On the host's disk, which is not looked at here: a file TeX read
+        // as a part of the document (a package or a class is not), as the
+        // document's folder spells it.
+        const std::string real = MCSpelledPath(written, Utf8(dir));
+        const std::string here = MCSpelledPath(Utf8(self.texPath), "/");
+        if (real == here || real == MCSpelledPath(_hostScratch, "/")) return nil;
+        NSString *p = NsStr(real);
+        NSString *ext = p.pathExtension.lowercaseString;
+        if (ext.length && ![ext isEqualToString:@"tex"] && ![ext isEqualToString:@"ltx"] &&
+            ![ext isEqualToString:@"latex"])
+            return nil;
+        if (!p.lastPathComponent.length || [p.lastPathComponent hasPrefix:@"."]) return nil;
+        return p;
+    }
     NSString *path = NsStr(written);
     if (!path.isAbsolutePath) path = [dir stringByAppendingPathComponent:path];
     path = path.stringByStandardizingPath;
@@ -1219,8 +1512,7 @@ static const CGFloat kStatusHeight = 26;
     if (![[NSFileManager defaultManager] fileExistsAtPath:path isDirectory:&isDir] || isDir)
         return nil;
     const std::string real = MCRealPath(Utf8(path));
-    if (real == MCRealPath(Utf8(self.texPath)) || real == MCRealPath(Utf8([self scratchTexPath])))
-        return nil;
+    if (real == MCRealPath(Utf8(self.texPath)) || real == MCRealPath([self syncedSibling])) return nil;
     // tectonic writes the kernel's spelling (/private/tmp); the tab and the
     // tree have the document folder's (/tmp).
     const std::string realDir = MCRealPath(Utf8(dir)) + "/";
@@ -1240,9 +1532,18 @@ static const CGFloat kStatusHeight = 26;
 // An \input file's text as the user has it: its tab's buffer, else the disk.
 - (NSString *)textOfInputFile:(NSString *)path {
     NSString *text = self.inputText ? self.inputText(path) : nil;
-    if (!text) text = [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding
-                                                   error:nil];
+    if (!text) text = [self diskTextOf:path];
     return text;
+}
+
+// A file's text on its disk: over SSH the host's, read through it.
+- (NSString *)diskTextOf:(NSString *)path {
+    if (!_hasHost)
+        return [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:nil];
+    std::string text;
+    if (!_host.read || !_host.read(Utf8(path), &text)) return nil;
+    return [[NSString alloc] initWithBytes:text.data() length:text.size()
+                                  encoding:NSUTF8StringEncoding];
 }
 
 // The \input file's source as the typeset read it, parsed; nullptr when it
@@ -1253,8 +1554,7 @@ static const CGFloat kStatusHeight = 26;
 // matched another paragraph (round 10's documents defect 4). Parsed again
 // only when its text changed.
 - (const LatexDoc *)docOfInputFile:(NSString *)path source:(std::string *)srcOut {
-    NSString *text = [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding
-                                                  error:nil];
+    NSString *text = [self diskTextOf:path];
     if (!text) return nullptr;
     const std::string src = Utf8(text);
     auto &slot = _inputDocs[Utf8(path)];
@@ -1311,7 +1611,7 @@ static const CGFloat kStatusHeight = 26;
         done(_pdfData, nil);
         return;
     }
-    if (!MCTectonicPath()) {
+    if (!_hasHost && !MCTectonicPath()) {
         done(nil, @"tectonic is not installed. The LaTeX preview offers to "
                   "download it.");
         return;
@@ -1415,7 +1715,7 @@ static const CGFloat kStatusHeight = 26;
 }
 
 - (void)actionPressed:(id)sender {
-    if (MCTectonicPath()) [self compileNow];
+    if (_hasHost || MCTectonicPath()) [self compileNow];
     else [self downloadTectonic];
 }
 

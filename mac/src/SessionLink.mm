@@ -313,6 +313,9 @@ Link::~Link() {
     auto gits = std::move(gits_);
     for (auto &[req, done] : gits)
         if (done) done(false, Json(), std::string());
+    auto typesets = std::move(typesets_);
+    for (auto &[req, done] : typesets)
+        if (done) done(false, Shared::TypesetReply());
 }
 
 void Link::detach() {
@@ -342,6 +345,7 @@ void Link::dispatch() {
     pumpStreams();
     pumpFetches();
     pumpGits();
+    pumpTypesets();
     if (!client_) return;
     for (const std::string &e : client_->takeErrors())
         os_log_error(SessionLog(), "the session's host%{public}s%{public}s: %{public}s",
@@ -423,6 +427,37 @@ std::uint64_t Link::format(Json request, std::string text,
     const std::uint64_t req = client_->requestFormat(0, std::move(request), std::move(text));
     if (req) gits_[req] = std::move(done);   // answered as git's are (pumpGits)
     return req;
+}
+
+std::uint64_t Link::typeset(Shared::DocId doc, const std::string &view, std::uint64_t gen,
+                            std::function<void(bool, Shared::TypesetReply &&)> done) {
+    if (!typesets()) return 0;
+    const std::uint64_t req = client_->requestTypeset(doc, 0, view, gen);
+    if (req) typesets_[req] = std::move(done);
+    return req;
+}
+
+void Link::stopTypeset(const std::string &view) {
+    if (typesets()) client_->stopTypeset(view);
+}
+
+// Each typeset's answer that came, to its `done` (taken out first); every
+// one still waiting once the host is gone, without an answer.
+void Link::pumpTypesets() {
+    if (typesets_.empty() || !client_) return;
+    const bool gone = client_->lost();
+    std::vector<std::uint64_t> reqs;
+    for (const auto &[req, f] : typesets_) reqs.push_back(req);
+    for (std::uint64_t req : reqs) {
+        auto it = typesets_.find(req);
+        if (it == typesets_.end()) continue;
+        Shared::TypesetReply reply;
+        const bool answered = client_->typesetAnswer(req, &reply);
+        if (!answered && !gone) continue;
+        auto done = std::move(it->second);
+        typesets_.erase(it);
+        if (done) done(answered, std::move(reply));
+    }
 }
 
 // Each git (or format) answer that came, to its `done` (taken out first); every one

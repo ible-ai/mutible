@@ -269,6 +269,18 @@ public:
     bool runsFormatters() const { return client_ && !lost() && client_->hostFormats(); }
     std::uint64_t format(Json request, std::string text,
                          std::function<void(bool answered, Json &&answer, std::string &&out)> done);
+    // A document's LaTeX typeset by the host with that machine's tectonic
+    // (Welcome flag 8192, SessionTypeset.h: Client::requestTypeset): `doc`
+    // the tab's document here, `view` the preview's key, `gen` echoed in
+    // the reply. `done` once, on the main queue inside dispatch(), with the
+    // reply (`answered`) or without one (the host went first, or the link
+    // was let go of). 0, calling nothing, when the host is gone or too old
+    // to typeset. stopTypeset tells the host the preview is closed (its run
+    // stopped, its sibling and folder removed); nothing answers it.
+    bool typesets() const { return client_ && !lost() && client_->hostTypesets(); }
+    std::uint64_t typeset(Shared::DocId doc, const std::string &view, std::uint64_t gen,
+                          std::function<void(bool answered, Shared::TypesetReply &&reply)> done);
+    void stopTypeset(const std::string &view);
 
     // Told once, on the main queue, when the host goes; the number takes it
     // off again.
@@ -351,6 +363,9 @@ private:
     // git()'s and format()'s requests under way, by their req.
     std::map<std::uint64_t, std::function<void(bool, Json &&, std::string &&)>> gits_;
     void pumpGits();
+    // typeset()'s requests under way, by their req.
+    std::map<std::uint64_t, std::function<void(bool, Shared::TypesetReply &&)>> typesets_;
+    void pumpTypesets();
     // fetchBytes's reads under way, by their own number.
     struct Fetch {
         std::string rel;
