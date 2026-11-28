@@ -197,6 +197,15 @@ public:
     // link is lost or the host does not format (runsFormatters).
     bool runsFormatters() const;
     bool formatAsync(Json request, std::string text, BytesFn done);
+    // A document's LaTeX typeset by the host (Welcome flag 8192,
+    // SessionTypeset.h: Client::requestTypeset): `doc` its id here, `view`
+    // the preview's key, `gen` echoed in the reply. `done(true, reply)` runs
+    // from dispatch() when the answer is in, `done(false, {})` when the link
+    // is lost first. False, calling nothing, when the link is lost or the host
+    // does not typeset (Client::hostTypesets: an older mutible there).
+    using TypesetFn = std::function<void(bool got, Shared::TypesetReply&& reply)>;
+    bool typesetAsync(Shared::DocId doc, const std::string& view, std::uint64_t gen, TypesetFn done);
+    bool hostTypesets() const { return !lost() && client_->hostTypesets(); }
     // A tree's file operation on the host (Client::requestFileOp: rename,
     // move, delete, newFile, newFolder): `done(ok, answer)` as readAsync's,
     // the answer {"ok": true, ...} or {"error", "reason"}. False, calling
@@ -241,7 +250,7 @@ public:
     // SessionLsp.h): never for a link that is lost.
     bool runsServers() const { return !lost() && client_->hostRunsServers(); }
     // Reads and streams still waiting (checks).
-    std::size_t pending() const { return reads_.size() + byteReads_.size() + streams_.size(); }
+    std::size_t pending() const { return reads_.size() + byteReads_.size() + typesets_.size() + streams_.size(); }
 
     // For checks: the in-process host, null on a headless one
     // (SessionHost::diskWatchSettled).
@@ -377,6 +386,7 @@ private:
     void flushDisk();
     std::map<std::uint64_t, std::function<void(bool, const Json&)>> reads_;
     std::map<std::uint64_t, BytesFn> byteReads_;
+    std::map<std::uint64_t, TypesetFn> typesets_;
     std::map<std::uint64_t, StreamFn> streams_;
     std::map<int, DiskFn> diskListeners_;
     std::map<int, FilesFn> filesListeners_;

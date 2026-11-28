@@ -41,6 +41,7 @@
 
 #include "LatexDoc.h"
 #include "LatexLog.h"
+#include "SessionTypeset.h"
 #include "SyncTex.h"
 
 class PdfView;
@@ -90,11 +91,38 @@ public:
     // why the last typeset failed ("" when it did not), and whether one runs.
     GBytes* typesetPdf() const { return pdfBytes_; }
     const std::string& typesetFailure() const { return failure_; }
-    bool typesetting() const { return proc_ != nullptr; }
+    bool typesetting() const { return running(); }
     const std::string& path() const { return path_; }
 
     // Where tectonic is, or empty: MUTIBLE_TECTONIC, then the copy the app
     // downloads into ~/.local/share/mutible/bin, then PATH.
+    // A window over SSH (docs/notes/session-host.md, "LaTeX typeset by the
+    // host"): the preview asks the host to typeset the document, with that
+    // machine's tectonic, instead of running one here. The window gives the
+    // calls; they look the link and the document's id up when called, as a
+    // Reconnect changes both.
+    struct RemoteHost {
+        std::string host;   // its name, for the words
+        // "" when the host can typeset now, else why not (an older mutible
+        // there: typesetTooOldText; the link lost: typesetLostText).
+        std::function<std::string()> unavailable;
+        // Sends one typeset; `done(got, reply)` runs on the main loop, got
+        // false when the link was lost first. False when it was not sent.
+        std::function<bool(const std::string& view, std::uint64_t gen,
+                           std::function<void(bool got, Shared::TypesetReply&&)> done)> typeset;
+        // The preview or its tab is closed (Client::stopTypeset).
+        std::function<void(const std::string& view)> stop;
+        // A file's text on the host (Link::readText), for an \input file.
+        std::function<bool(const std::string& path, std::string* text)> read;
+    };
+    void setRemoteHost(RemoteHost host) { remote_ = std::move(host); }
+    bool overSsh() const { return (bool)remote_.typeset; }
+    // The window connected again (Editor::rehost): a preview on show typesets
+    // anew, on the new host.
+    void reconnected();
+    // Stops asking for a typeset (the host removes its sibling and folder).
+    void stopHost();
+
     static std::string tectonicPath();
     static std::string managedTectonicPath();
     // Download the pinned tectonic without a preview (the Markdown math's
@@ -175,7 +203,7 @@ public:
 
     // State, for tests and the status line.
     PdfView* pdfView() const { return pdf_; }
-    bool busy() const { return proc_ != nullptr || debounce_ != 0; }
+    bool busy() const { return running() || debounce_ != 0; }
     const std::string& pdfSource() const { return pdfSrc_; }
     std::string status() const;
     bool showingLog() const;
@@ -186,6 +214,11 @@ private:
     struct Download;
 
     std::string bufferText() const;
+    bool running() const { return proc_ != nullptr || remoteRun_; }
+    void compileRemote();
+    void finishRemote(bool got, Shared::TypesetReply&& reply, const std::string& src);
+    void showRemoteProblem(const std::string& text, const std::string& status);
+    std::string canon(const std::string& p) const;   // the spelling two names of one file share
     std::string scratchPath() const;   // the hidden sibling
     std::string outDir() const;        // where tectonic writes, per document
     void scheduleCompile();
@@ -198,7 +231,8 @@ private:
     void setStatus(const std::string& text, bool busy);
     void setButton(const char* label, bool sensitive);
     void setProblems(const std::string& output, const std::string& transcript, const std::string& src,
-                     const std::string& sibling, bool ok);
+                     const std::string& sibling, bool ok,
+                     const std::function<bool(const std::string&)>& exists = nullptr);
     void fillRows(GtkWidget* box, bool warnings);
     void markLines(const std::string& src);
     void clearMarks();
@@ -275,6 +309,8 @@ private:
     // The run in progress, if any. generation_ counts runs; a result whose
     // generation is not the latest is dropped.
     GSubprocess* proc_ = nullptr;
+    RemoteHost remote_;
+    bool remoteRun_ = false;        // a typeset asked of the host is out
     std::string runSrc_;      // the text it is typesetting
     std::string runScratch_;
     std::string runRecord_;   // the output folder's sibling.record

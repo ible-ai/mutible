@@ -417,6 +417,10 @@ void Editor::rehost(std::shared_ptr<SessionLink::Link> link, const std::set<uint
         if (held.count(d->id()) && d->reattach(link)) continue;
         d->rehost(link);
     }
+#ifdef MUTIBLE_ENABLE_PDF
+    for (Document* d : documents())   // a preview on the host's typeset asks the new host
+        if (d->latexPreview()) d->latexPreview()->reconnected();
+#endif
     setSessionLink(std::move(link));
     notifyDocument();   // a new id (unless the host held it): a new document to a language server
 }

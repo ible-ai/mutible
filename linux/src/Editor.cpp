@@ -1515,6 +1515,39 @@ LatexPreview* Editor::makeLatex(Document* d) {
                 Document* t = documentFor(path);
                 return t && t->dirty();
             }});
+        // Over SSH the host typesets, with its own tectonic, and the input
+        // files are its too. The link and the document's id are looked up at
+        // each call: Reconnect gives the document both anew.
+        if (remote()) {
+            LatexPreview::RemoteHost r;
+            r.host = link_->target().host.empty() ? link_->label() : link_->target().host;
+            if (r.host.empty()) r.host = "the other machine";
+            const std::string host = r.host;
+            r.unavailable = [d, host]() -> std::string {
+                const std::shared_ptr<SessionLink::Link>& k = d->sessionLinkShared();
+                if (!k || k->lost()) return Shared::typesetLostText(host);
+                if (!k->hostTypesets()) return Shared::typesetTooOldText(host);
+                return "";
+            };
+            r.typeset = [d](const std::string& view, std::uint64_t gen,
+                            std::function<void(bool, Shared::TypesetReply&&)> done) {
+                const std::shared_ptr<SessionLink::Link> k = d->sessionLinkShared();
+                return k && k->typesetAsync(d->id(), view, gen, std::move(done));
+            };
+            r.stop = [d](const std::string& view) {
+                const std::shared_ptr<SessionLink::Link> k = d->sessionLinkShared();
+                if (k && k->hostTypesets()) k->client().stopTypeset(view);
+            };
+            r.read = [d](const std::string& path, std::string* text) {
+                const std::shared_ptr<SessionLink::Link> k = d->sessionLinkShared();
+                if (!k || k->lost()) return false;
+                SessionLink::Link::RemoteText t = k->readText(path);
+                if (!t.ok) return false;
+                *text = std::move(t.text);
+                return true;
+            };
+            l->setRemoteHost(std::move(r));
+        }
         gtk_stack_add_child(GTK_STACK(slot_), l->widget());
         d->setLatexPreview(l);
     }

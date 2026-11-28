@@ -49,6 +49,26 @@ found through that list.
   through `Client::requestTypeset`. **Trap**: a preview's sibling has one
   name for every run, so a newer run must wait for the older one's
   cleanup, or the old run deletes the new input.
+  **The GTK window over SSH uses it** (HANDOFF 179, `LatexPreview::
+  RemoteHost`, set by `Editor::makeLatex` when the window is remote): the
+  same debounce and generation counting, the request through
+  `Link::typesetAsync` (answers pumped by `Link::dispatch`, a lost link
+  answering `got == false`), the PDF and SyncTeX written into the preview's
+  own local work folder (`writeTypesetFiles`) and loaded as a local one is.
+  SyncTeX's input lines name the host's sibling (`reply.scratch`), which
+  `syncScratch_` is, so the main document is found by that name as locally;
+  other inputs are the host's paths, compared by spelling only
+  (`g_canonicalize_filename`, never this machine's `realpath` or disk), and
+  a package or class is told from a part of the document by its extension
+  (`.tex`, `.ltx`, `.latex` only), since the host's disk is not looked at
+  per click. An `\input` file's text for a click comes from its tab, else
+  `Link::readText`. Problems name files by what SyncTeX read. Missing tectonic
+  shows `reply.error` in the log page (no download, slice 3), an old host
+  `typesetTooOldText`, a lost link `typesetLostText`; `Editor::rehost` calls
+  `LatexPreview::reconnected`, which typesets again on the new host (the
+  document's id changes with the host, so the calls look the link and id up
+  each time). The preview sends `stopTypeset` when it closes, its tab or
+  window closes, or it is switched off during a run.
   **The Mac's window over SSH uses it** (2026-11-28, slice 2's Mac half;
   `MCLatexHost` in Latex.h, made by the controller's `latexHost:forTab:`
   in `EditorController+Remote.mm` and given to `LatexView`'s

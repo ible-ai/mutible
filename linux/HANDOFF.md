@@ -31,6 +31,9 @@ releases what is listed and clears it.
 - Core only: the session host typesets LaTeX for a window over SSH (flag
   8192, `SessionTypeset.{h,cpp}`, item 178). GTK's preview uses it in the
   next slice, the Mac after; nothing user-visible yet.
+- GTK: the LaTeX preview works in a window over SSH, typeset by the host
+  with its own tectonic (item 179; the Mac's after, the managed download
+  there after that).
 
 ## Where it stands
 
@@ -9663,3 +9666,20 @@ an app calls (`requestTypeset`, `typesetAnswer`, `writeTypesetFiles`,
 Makefile, linux/Makefile and meson.build lists. Checks: core
 `hosttypeset:*` with a stand-in tectonic. GTK's preview using it is slice 2,
 the Mac's after; the managed download there is slice 3.
+
+### 179. The LaTeX preview over SSH on GTK (November 2026)
+
+Slice 2: a remote window's `LatexPreview` typesets through the host instead
+of running a tectonic here (`LatexPreview::RemoteHost`, `compileRemote` and
+`finishRemote` in `linux/src/Latex.cpp`; `Link::typesetAsync`; the wiring in
+`Editor::makeLatex` and `Editor::rehost`). Everything after the typeset is
+the local path's: the PDF and SyncTeX file are written into the preview's
+own work folder and loaded, LatexLog reads the log and transcript, clicks
+and forward search use the SyncTeX index. SyncTeX names the host's sibling,
+so `syncScratch_` is `reply.scratch` and the main document is found by it;
+other inputs are the host's paths (spelling compared only, no disk), and an
+`\input` file's text for a click is the tab's or `Link::readText`'s. Missing
+tectonic, an old host and a lost link show their words in the log page; no
+download offer (slice 3). After a Reconnect the preview typesets again.
+Check: `remote_ssh`'s LaTeX block. What needs a person: how it looks, real
+ssh, a real tectonic there.
