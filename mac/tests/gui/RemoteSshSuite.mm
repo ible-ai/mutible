@@ -158,7 +158,14 @@
 //     folder gone), and on again typesets; a host without flag 8192 says
 //     it is too old, asking nothing; closing the tab during a run leaves
 //     nothing there; a host with no tectonic names itself and where it
-//     looked, with no download (skipped when this Mac has a tectonic
+//     looked, and offers its download there (the version, the folder in
+//     the remote's own HOME): typing, not the button, asks nothing of the
+//     host; a press with the stand-in archive gone shows the host's
+//     reason and keeps the offer; a second says it is downloading, the
+//     host installs the stand-in (MUTIBLE_TECTONIC_DOWNLOAD, a file://
+//     URL, never GitHub) into its managed folder at 0755 with nothing
+//     else there, and the preview typesets with it; this Mac's own
+//     managed folder untouched (skipped when this Mac has a tectonic
 //     where the host would look).
 //   - The connection drops (the stand-in's process group killed: the relay
 //     only), with the stand-in refusing to connect for a while: the window
@@ -244,6 +251,7 @@ NSString *gShellPid;         // that shell's pid, as it said it
 unsigned long long gTermId;  // the terminal's id on the host
 NSUInteger gTriesBefore;
 NSString *gShellFile;        // names the stand-in's login shell when not empty (zsh when none)
+NSString *gHomeFile;         // names the remote's HOME when not empty (this Mac's when none)
 NSString *gBash;             // a bash 4.4 or later on this Mac, nil when none
 NSString *gBashFolder;       // the folder its window is on
 EditorController *gBashC;
@@ -419,6 +427,17 @@ BOOL IsDir(NSString *path) {
     return [NSFileManager.defaultManager fileExistsAtPath:path isDirectory:&dir] && dir;
 }
 BOOL Exists(NSString *path) { return [NSFileManager.defaultManager fileExistsAtPath:path]; }
+// The host has taken the tab's DocOpen (and what the tab sent about it
+// since). It looks at the file when it opens the document: whether it is
+// there (only a file there at open counts as deleted later) and its stamp
+// (what a change is measured from). showFile: returns once the text is
+// read, before the host has the open, so a change to the disk made before
+// this is true may be one the host never tells.
+BOOL HostTookOpen(EditorController *c, NSString *path) {
+    MCSessionDoc *d = TabFor(c, path).session;
+    if (!d.open || !d.link.link) return NO;
+    return d.link.link->client().unconfirmed(d.docId) == 0;
+}
 NSString *Op(NSString *name) { return [gOps stringByAppendingPathComponent:name]; }
 
 // The tree's row for `path` selected, as a click leaves it.
@@ -535,6 +554,9 @@ NSString *KeptObjectIn(NSString *said) {
 NSString *gTexFolder, *gTexStub;
 EditorController *gTexC;
 NSUInteger gTexRunsBefore;
+NSString *gTexHome, *gTexArchive;   // the remote's own HOME, the stand-in release archive
+NSData *gTexArchiveBytes;
+int gTexInstalls, gTexAnswers;   // asks of the install, typesets answered (the counted host's)
 unsigned long long gTexWaitsBefore;
 
 NSString *TexFixture(NSString *name) {
@@ -826,15 +848,22 @@ void LatexOverSsh() {
     });
     MCGuiWait(@"gone", 10, ^BOOL { return RemoteWindowOn(gTexFolder) == nil; });
 
-    // ---- no tectonic on the host: the words, naming it, and no download
-    // (slice 3). Skipped when this Mac (the stand-in's machine) has one
-    // where the host would look, which would then be run.
-    MCGuiStep(@"a host with no tectonic: a folder of its own there, its window on main.tex", ^{
+    // ---- no tectonic on the host: the words, naming it, and the offer to
+    // download it there (slice 3). The remote has a HOME of its own (the
+    // stand-in's home file), so its managed folder is not this Mac's; the
+    // download is a stand-in archive (MUTIBLE_TECTONIC_DOWNLOAD, a file://
+    // URL held to its own hash), never GitHub's. Skipped when this Mac
+    // (the stand-in's machine) has a tectonic where the host would look,
+    // which would then be run.
+    MCGuiStep(@"a host with no tectonic, an archive to download: a folder of its own there, its window on main.tex", ^{
         MCSetEnv("MUTIBLE_TECTONIC", nullptr);
-        std::vector<std::string> env;
-        for (NSString *k in @[ @"PATH", @"HOME", @"XDG_DATA_HOME" ])
-            if (NSString *val = NSProcessInfo.processInfo.environment[k])
-                env.push_back(std::string(k.UTF8String) + "=" + val.UTF8String);
+        NSFileManager *fm = NSFileManager.defaultManager;
+        NSString *home = [MCGuiScratch() stringByAppendingPathComponent:@"remote-home"];
+        [fm createDirectoryAtPath:home withIntermediateDirectories:YES attributes:nil error:nil];
+        gTexHome = RealPath(home);
+        std::vector<std::string> env = {std::string("HOME=") + gTexHome.UTF8String};
+        if (NSString *path = NSProcessInfo.processInfo.environment[@"PATH"])
+            env.push_back(std::string("PATH=") + path.UTF8String);
         std::string tried;
         const std::string found = Shared::findTectonic(env, &tried);
         if (!found.empty()) {
@@ -844,9 +873,34 @@ void LatexOverSsh() {
             return;
         }
         NSString *made = [MCGuiScratch() stringByAppendingPathComponent:@"remote-tex-none"];
-        [NSFileManager.defaultManager createDirectoryAtPath:made withIntermediateDirectories:YES attributes:nil error:nil];
+        [fm createDirectoryAtPath:made withIntermediateDirectories:YES attributes:nil error:nil];
         gTexFolder = RealPath(made);
         MCGuiWriteFile(TexMain(), TexFixture(@"main.tex"));
+        // The first window's stand-in tectonic, packed as the release is (a
+        // tar.gz holding `tectonic`), recording its runs where that one did.
+        NSString *script = Read([gTexStub stringByAppendingPathComponent:@"tectonic"]);
+        NSString *was = @"d=$(dirname \"$0\")";
+        GCHECK([script containsString:was]);
+        script = [script stringByReplacingOccurrencesOfString:was
+                                                   withString:[NSString stringWithFormat:@"d='%@'", gTexStub]];
+        NSString *pack = [MCGuiScratch() stringByAppendingPathComponent:@"tex-pack"];
+        [fm createDirectoryAtPath:pack withIntermediateDirectories:YES attributes:nil error:nil];
+        MCGuiWriteFile([pack stringByAppendingPathComponent:@"tectonic"], script);
+        chmod([pack stringByAppendingPathComponent:@"tectonic"].fileSystemRepresentation, 0755);
+        gTexArchive = [RealPath(MCGuiScratch()) stringByAppendingPathComponent:@"tectonic-stand-in.tar.gz"];
+        NSString *cmd = [NSString stringWithFormat:@"/usr/bin/tar -czf '%@' -C '%@' tectonic", gTexArchive, pack];
+        GCHECK(std::system(cmd.UTF8String) == 0);
+        gTexArchiveBytes = [NSData dataWithContentsOfFile:gTexArchive];
+        GCHECK(gTexArchiveBytes.length > 0);
+        const std::string bytes((const char *)gTexArchiveBytes.bytes, gTexArchiveBytes.length);
+        // The host's environment is the stand-in's, which is this process's
+        // when it starts, with HOME the home file's.
+        MCSetEnv("MUTIBLE_TECTONIC_DOWNLOAD", [NSURL fileURLWithPath:gTexArchive].absoluteString.UTF8String);
+        MCSetEnv("MUTIBLE_TECTONIC_DOWNLOAD_SHA256", Shared::typesetSha256Hex(bytes).c_str());
+        MCGuiWriteFile(gHomeFile, [gTexHome stringByAppendingString:@"\n"]);
+        // The first press finds no archive: the host's reason is shown.
+        [fm removeItemAtPath:gTexArchive error:nil];
+        gTexRunsBefore = TexRuns();
         NSURL *url = [NSURL URLWithString:[NSString stringWithFormat:@"ssh://standin%@/main.tex", gTexFolder]];
         [(id<NSApplicationDelegate>)NSApp.delegate application:NSApp openURLs:@[ url ]];
     });
@@ -856,7 +910,7 @@ void LatexOverSsh() {
         LatexView *v = TexView();
         return v && !v.typesetting && TexLog(v).length > 0 && [v latexPDFView].isHidden;
     });
-    MCGuiStep(@"it names the host and where it looked; nothing to download", ^{
+    MCGuiStep(@"it names the host and where it looked, and offers the download there: the version and the folder", ^{
         if (!gTexFolder || !gTexC) return;
         LatexView *v = TexView();
         NSString *said = TexLog(v);
@@ -864,14 +918,120 @@ void LatexOverSsh() {
         char me[256] = {0};
         gethostname(me, sizeof me - 1);
         NSString *opening = [NSString stringWithFormat:@"tectonic is not installed on %s. Looked for it in ", me];
-        GCHECK([said hasPrefix:opening]);
+        GCHECK([said containsString:opening]);
         GCHECK([said containsString:@"PATH and the usual folders"]);
-        GCHECK(![said.lowercaseString containsString:@"download"]);
+        GCHECK([said containsString:@"download the official build (tectonic 0.17.0) onto standin"]);
+        NSString *into = [NSString stringWithFormat:@"onto standin, into %@/Library/Application Support/Mutible/bin.",
+                                                    gTexHome];
+        GCHECK([said containsString:into]);
+        GCHECK([said containsString:@"The download runs on standin, with its own curl."]);
         GCHECK_EQ_STR(TexStatus(v), @"tectonic was not found on standin");
-        GCHECK_EQ_STR([[v valueForKey:@"actionButton"] title], @"Recompile");
+        NSButton *button = [v valueForKey:@"actionButton"];
+        GCHECK_EQ_STR(button.title, @"Download tectonic on standin…");
+        GCHECK(button.enabled);
         GCHECK(TexSiblings().count == 0);
-        [gTexC.window performClose:nil];
+        // The install is counted from here: every ask of it goes through.
+        gTexInstalls = 0;
+        MCLatexHost counted = [v latexHost];
+        auto real = counted.install;
+        GCHECK((bool)real);
+        counted.install = [real](std::function<void(bool, Shared::TypesetInstallReply &&)> done) {
+            gTexInstalls++;
+            return real(std::move(done));
+        };
+        // And the typesets' answers, to know the next one came.
+        gTexAnswers = 0;
+        auto typeset = counted.typeset;
+        counted.typeset = [typeset](const std::string &view, std::uint64_t gen,
+                                    std::function<void(bool, Shared::TypesetReply &&)> done) {
+            return typeset(view, gen, [done](bool got, Shared::TypesetReply &&reply) {
+                gTexAnswers++;
+                done(got, std::move(reply));
+            });
+        };
+        [v setLatexHost:counted];
+        // Not pressed: typing typesets again, missing again, and asks the
+        // host for nothing more.
+        TexType(@"% declined\n");
+    });
+    MCGuiWait(@"typeset again on the host, missing again", 40, ^BOOL {
+        if (!gTexFolder || !gTexC) return YES;
+        LatexView *v = TexView();
+        return gTexAnswers > 0 && v && !v.typesetting &&
+               [TexStatus(v) isEqualToString:@"tectonic was not found on standin"] &&
+               [[[v valueForKey:@"actionButton"] title] isEqualToString:@"Download tectonic on standin…"];
+    });
+    MCGuiStep(@"declined: nothing was asked of the host, nothing is in its managed folder", ^{
+        if (!gTexFolder || !gTexC) return;
+        GCHECK(gTexInstalls == 0);
+        NSString *bin = [gTexHome stringByAppendingPathComponent:@"Library/Application Support/Mutible/bin"];
+        NSArray *left = [NSFileManager.defaultManager contentsOfDirectoryAtPath:bin error:nil];
+        GCHECK(left.count == 0);
+        if (left.count) MCGuiNote(@"in the managed folder: %@", left);
+        // The consent; the archive is not there.
+        [[TexView() valueForKey:@"actionButton"] performClick:nil];
+        GCHECK(gTexInstalls == 1);
+    });
+    MCGuiWait(@"the host's reason", 40, ^BOOL {
+        if (!gTexFolder || !gTexC) return YES;
+        LatexView *v = TexView();
+        return v && [TexLog(v) hasPrefix:@"Could not install tectonic on standin."] &&
+               [[v valueForKey:@"actionButton"] isEnabled];
+    });
+    MCGuiStep(@"the reason is the host's, the offer stays, nothing was installed", ^{
+        if (!gTexFolder || !gTexC) return;
+        LatexView *v = TexView();
+        NSString *said = TexLog(v);
+        MCGuiNote(@"said: %@ (%@)", said, TexStatus(v));
+        GCHECK([said containsString:@"The download could not be read."]);
+        GCHECK_EQ_STR(TexStatus(v), @"Could not install tectonic on standin");
+        NSButton *button = [v valueForKey:@"actionButton"];
+        GCHECK_EQ_STR(button.title, @"Download tectonic on standin…");
+        NSString *bin = [gTexHome stringByAppendingPathComponent:@"Library/Application Support/Mutible/bin"];
+        GCHECK(![NSFileManager.defaultManager fileExistsAtPath:[bin stringByAppendingPathComponent:@"tectonic"]]);
+        NSArray *left = [NSFileManager.defaultManager contentsOfDirectoryAtPath:bin error:nil];
+        GCHECK(left.count == 0);   // no staging folder stays
+        // The archive is there now; pressed again, the page says it is
+        // downloading until the answer.
+        GCHECK([gTexArchiveBytes writeToFile:gTexArchive atomically:YES]);
+        [button performClick:nil];
+        GCHECK(gTexInstalls == 2);
+        GCHECK(!button.enabled);
+        GCHECK([TexLog(v) hasPrefix:@"Downloading tectonic on standin…"]);
+        GCHECK_EQ_STR(TexStatus(v), @"Downloading tectonic on standin…");
+        GCHECK(![[v valueForKey:@"spinner"] isHidden]);
+    });
+    MCGuiWait(@"installed by the host, and the preview typeset with it", 60, ^BOOL {
+        if (!gTexFolder || !gTexC) return YES;
+        return TexRuns() > gTexRunsBefore && TexShowing(2);
+    });
+    MCGuiStep(@"tectonic is in the remote's managed folder, runnable, nothing else there; no sibling stays", ^{
+        if (!gTexFolder || !gTexC) return;
+        NSString *bin = [gTexHome stringByAppendingPathComponent:@"Library/Application Support/Mutible/bin"];
+        struct stat st;
+        GCHECK(stat([bin stringByAppendingPathComponent:@"tectonic"].fileSystemRepresentation, &st) == 0 &&
+               (st.st_mode & 07777) == 0755);
+        NSArray *left = [NSFileManager.defaultManager contentsOfDirectoryAtPath:bin error:nil];
+        GCHECK_EQ_STR([left componentsJoinedByString:@","], @"tectonic");
+        // The host ran the tectonic it installed, on the tab's text.
+        GCHECK([TexSeen(@"seen", TexRuns()) containsString:@"% declined"]);
+        GCHECK_EQ_STR([[TexView() valueForKey:@"actionButton"] title], @"Recompile");
+        GCHECK(gTexInstalls == 2);
+        // This Mac's own managed folder was never touched.
+        NSString *mine = [NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, YES)
+                              .firstObject stringByAppendingPathComponent:@"Mutible/bin/tectonic"];
+        GCHECK(![NSFileManager.defaultManager fileExistsAtPath:mine]);
+        GCHECK(TexSiblings().count == 0);
+    });
+    MCGuiStep(@"its window closes", ^{
+        if (gTexC) {
+            if (MCTab *t = TexTab()) GCHECK([gTexC closeTab:t prompt:NO]);
+            [gTexC.window performClose:nil];
+        }
         gTexC = nil;
+        MCSetEnv("MUTIBLE_TECTONIC_DOWNLOAD", nullptr);
+        MCSetEnv("MUTIBLE_TECTONIC_DOWNLOAD_SHA256", nullptr);
+        [NSFileManager.defaultManager removeItemAtPath:gHomeFile error:nil];   // this Mac's HOME again
     });
     MCGuiWait(@"gone", 10, ^BOOL { return !gTexFolder || RemoteWindowOn(gTexFolder) == nil; });
 }
@@ -924,6 +1084,7 @@ MC_GUI_SUITE(remote_ssh) {
         gSlow = [scratch stringByAppendingPathComponent:@"ssh-slow"];
         gSsh = [scratch stringByAppendingPathComponent:@"ssh-stand-in"];
         gShellFile = [scratch stringByAppendingPathComponent:@"ssh-shell"];
+        gHomeFile = [scratch stringByAppendingPathComponent:@"ssh-home"];
         NSString *script = [NSString stringWithFormat:
             @"#!/bin/sh\n"
             @"# A stand-in for ssh (RemoteSshSuite.mm): its arguments recorded,\n"
@@ -951,10 +1112,12 @@ MC_GUI_SUITE(remote_ssh) {
             @"# sets up from its own scripts (build/'s copies).\n"
             @"if [ -s '%@' ]; then SHELL=\"$(cat '%@')\"; else SHELL=/bin/zsh; fi\n"
             @"export SHELL\n"
+            @"# The remote's own HOME, while the suite's home file names one.\n"
+            @"if [ -s '%@' ]; then HOME=\"$(cat '%@')\"; export HOME; fi\n"
             @"PATH='%@':'%@':$PATH\n"
             @"export PATH\n"
             @"exec /bin/sh -c \"$*\"\n",
-            gArgs, gBlock, gTries, gPidFile, gSlow, gSlow, gShellFile, gShellFile, bin,
+            gArgs, gBlock, gTries, gPidFile, gSlow, gSlow, gShellFile, gShellFile, gHomeFile, gHomeFile, bin,
             (MCGitExecutable() ?: @"/usr/bin/git").stringByDeletingLastPathComponent];
         MCGuiWriteFile(gSsh, script);
         chmod(gSsh.fileSystemRepresentation, 0755);
@@ -1427,8 +1590,9 @@ MC_GUI_SUITE(remote_ssh) {
         MCTab *t = TabFor(gC, Op(@"follow.txt"));
         GCHECK(t != nil && !t.dirty && !t.gone);
         GCHECK_EQ_STR(t.currentText, @"one\n");
-        unlink(Op(@"follow.txt").fileSystemRepresentation);
     });
+    MCGuiWait(@"the host has opened it, with its file there", 10, ^BOOL { return HostTookOpen(gC, Op(@"follow.txt")); });
+    MCGuiStep(@"removed there (rm)", ^{ unlink(Op(@"follow.txt").fileSystemRepresentation); });
     MCGuiWait(@"marked deleted by the host's notice", 15, ^BOOL { return TabFor(gC, Op(@"follow.txt")).gone; });
     MCGuiStep(@"its text kept, unsaved, the title saying so; Cmd+S makes the file again", ^{
         MCTab *t = TabFor(gC, Op(@"follow.txt"));
@@ -1484,6 +1648,9 @@ MC_GUI_SUITE(remote_ssh) {
         MCTab *t = TabFor(gC, Op(@"mine.txt"));
         TypeAtEnd(gC, @"typed\n");
         GCHECK(t.dirty);
+    });
+    MCGuiWait(@"the host has opened it, and has the typing", 10, ^BOOL { return HostTookOpen(gC, Op(@"mine.txt")); });
+    MCGuiStep(@"its file rewritten there", ^{
         MCGuiSetKeyWindow(gC.window);
         gAlertsAt = MCGuiAlertsShown().count;
         MCGuiAnswerAlerts(@[ @(NSAlertFirstButtonReturn) ]);   // Keep Mine

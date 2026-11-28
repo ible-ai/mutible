@@ -159,7 +159,8 @@ void sweepTypesetFolders();
 // A pinned tectonic release for one system: the version, the release's
 // target name (the asset is tectonic-<version>-<arch>.tar.gz) and the
 // SHA-256 GitHub publishes for it. The Linux builds are the static musl
-// ones. The same pins as the Mac app's (mac/src/Latex.mm) and the GTK app's.
+// ones. The one table: the Mac app's and the GTK app's own downloads read it
+// too (hostTectonicPin).
 struct TectonicPin {
     std::string version, arch, sha256;
     bool valid() const { return !arch.empty(); }

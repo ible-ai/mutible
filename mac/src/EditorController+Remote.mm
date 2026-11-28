@@ -134,6 +134,11 @@ static char kRemoteWorkspaceKey;
     h.stop = [linkOf](const std::string &view) {
         if (std::shared_ptr<MCSession::Link> l = linkOf()) l->stopTypeset(view);
     };
+    // Only on the user's press of the preview's offer (a missing tectonic).
+    h.install = [linkOf](std::function<void(bool, Shared::TypesetInstallReply &&)> done) {
+        std::shared_ptr<MCSession::Link> l = linkOf();
+        return l && l->typesetInstall(std::move(done)) != 0;
+    };
     h.read = [linkOf](const std::string &path, std::string *text) {
         std::shared_ptr<MCSession::Link> l = linkOf();
         if (!l || l->lost()) return false;

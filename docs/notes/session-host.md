@@ -4987,8 +4987,9 @@ GTK's preview using it is slice 2 (HANDOFF 179), the Mac's after it
   `nopin`, `nopath`, `nocurl`, `download`, `checksum`, `unpack`, `write`,
   `stopped`. The pins are core (`tectonicPins()` in `SessionTypeset.h`:
   0.17.0 for x86_64 and aarch64 Linux musl and x86_64 and aarch64 Apple
-  Darwin, the same hashes as `mac/src/Latex.mm`, which still holds its own
-  copy: change both together; GTK's `Latex.cpp` now reads the core's).
+  Darwin; GTK's `Latex.cpp` reads the core's, and since 2026-11-28 so does
+  the Mac's `Latex.mm` (`hostTectonicPin()`), whose own copy was deleted
+  once its values were checked equal: the one table).
   `installTectonic` (a worker, one at a time process-wide, the second
   answered `busy`): that machine's `curl -fsSL --proto =https` (else
   `wget -q --https-only`; `tectonicFetchCommand`, no shell, `nocurl` when
@@ -5025,6 +5026,18 @@ GTK's preview using it is slice 2 (HANDOFF 179), the Mac's after it
   archive gone showing the host's reason, a second installing into the
   scratch XDG data folder and the preview typesetting with it). A real
   download from GitHub is never made by a check.
+  **The Mac** (2026-11-28): `Link::typesetInstall(done)` (mac/src/
+  SessionLink.h; answered in `pumpTypesets` with the typesets, and with
+  `answered == false` once the host is gone or the link let go of),
+  `MCLatexHost::install` (Latex.h, made by `latexHost:forTab:`), and
+  `LatexView`'s `showHostMissing:`, `installOnHost` (the button's press,
+  the only caller) and `finishHostInstall:`, with GTK's words and
+  behaviour (docs/notes/latex.md, "The Mac's window over SSH offers it").
+  Check: `remote_ssh`'s last LaTeX block on the Mac; its stand-in ssh
+  gives the remote a HOME of its own (the suite's home file), since a Mac
+  host's managed folder is `$HOME/Library/Application Support/Mutible/
+  bin`, the same as this Mac's own preview's under the harness's HOME:
+  installed there, the stand-in would be every later suite's tectonic.
 - **Checks**: core `hosttypeset:run` (the held text beside the file, the
   disk's untouched, the apps' arguments and the file's folder as cwd, the
   sibling there during the run and gone after, the work folder empty, the
@@ -5052,7 +5065,7 @@ GTK's preview using it is slice 2 (HANDOFF 179), the Mac's after it
   connecting off the main thread with a progress line; the GTK port asking
   for the remote's integration (the host side is in, "The remote's own
   integration"); an HTML page over SSH (the LaTeX
-  preview is in, "LaTeX typeset by the host", but for the download of a missing tectonic there; viewers for pictures, PDFs, media, SQLite and Quick
+  preview is in, "LaTeX typeset by the host", with the download of a missing tectonic there; viewers for pictures, PDFs, media, SQLite and Quick
   Look are in, "Viewers over SSH"); a new window over SSH taking up what a crashed
   app, or a window closed while disconnected, left on the lasting host
   (closing a connected window closes what it had there, but those leave it
@@ -5836,3 +5849,14 @@ window's tabs as a local file deleted on disk does (HANDOFF 176).
   with the file's as its saved text, Cmd+S then writes without asking, and
   that save brings no notice in the 3 s after it. Not run locally (another
   agent had the screen); CI runs it.
+- **Trap** (2026-11-28, a FLAKY remote_ssh on #386): the host looks at
+  the file when the window's DocOpen reaches it (`appHadFile`,
+  `appStamp`), not when the window read it. `showFile:` returns once the
+  text is read through the host, before the host has taken the open, so
+  the check's `unlink` in the same step sometimes came first: the host
+  saw no file at open, took it for one not made yet, and never told the
+  deletion (the Keep Mine step's rewrite had the same race, with the
+  stamp taken after it). The checks now wait for `HostTookOpen` (the
+  client's `unconfirmed(doc)` is 0) before they change the disk. The same
+  race exists for a user only when a file is deleted between its read and
+  the open, milliseconds; it then is not marked "(deleted)".
