@@ -281,6 +281,11 @@ public:
     std::uint64_t typeset(Shared::DocId doc, const std::string &view, std::uint64_t gen,
                           std::function<void(bool answered, Shared::TypesetReply &&reply)> done);
     void stopTypeset(const std::string &view);
+    // The host downloads and installs the pinned tectonic on its machine
+    // (Client::requestTypesetInstall, the same flag): `done` once, on the
+    // main queue inside dispatch(), as typeset()'s. 0, calling nothing,
+    // when the host is gone or does not typeset.
+    std::uint64_t typesetInstall(std::function<void(bool answered, Shared::TypesetInstallReply &&reply)> done);
 
     // Told once, on the main queue, when the host goes; the number takes it
     // off again.
@@ -366,6 +371,8 @@ private:
     // typeset()'s requests under way, by their req.
     std::map<std::uint64_t, std::function<void(bool, Shared::TypesetReply &&)>> typesets_;
     void pumpTypesets();
+    // typesetInstall()'s requests under way, by their req (pumpTypesets).
+    std::map<std::uint64_t, std::function<void(bool, Shared::TypesetInstallReply &&)>> installs_;
     // fetchBytes's reads under way, by their own number.
     struct Fetch {
         std::string rel;

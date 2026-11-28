@@ -211,6 +211,12 @@ struct MCLatexHost {
     // The preview is closed or out of sight: the host stops its run and
     // takes its sibling and folder away (Client::stopTypeset).
     std::function<void(const std::string &view)> stop;
+    // The host downloads and installs the pinned tectonic on its own
+    // machine (Client::requestTypesetInstall), asked only on the user's
+    // press of the offer: `done(got, reply)` on the main queue, as
+    // typeset's. False, calling nothing, when it was not sent. Unset: no
+    // offer is made.
+    std::function<bool(std::function<void(bool got, Shared::TypesetInstallReply &&reply)> done)> install;
     // A file's text on the host (Link::readText), for an \input file no
     // tab holds.
     std::function<bool(const std::string &path, std::string *text)> read;

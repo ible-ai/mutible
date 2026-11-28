@@ -57,19 +57,11 @@
 #include <vector>
 
 // tectonic is pinned so the download is reproducible; any tectonic already on
-// the machine is preferred over ours. The checksums are the ones GitHub
-// publishes for the release's assets (as the Linux port's), checked against
-// a download of each; an archive that does not match is never unpacked.
-static NSString *const kTectonicVersion = @"0.17.0";
-#if defined(__aarch64__)
-static NSString *const kTectonicArch = @"aarch64-apple-darwin";
-static NSString *const kTectonicSha256 =
-    @"a3f1cac7c5678f01661a92212f58480ae3b0634115d880dbc59e2953ded45667";
-#else
-static NSString *const kTectonicArch = @"x86_64-apple-darwin";
-static NSString *const kTectonicSha256 =
-    @"7c90ef5b6ddb1eb1937e4337add5237b79338e4b9676459fa91187d24d6cdf80";
-#endif
+// the machine is preferred over ours. The pin (the version, the release's
+// asset and the SHA-256 GitHub publishes for it, checked against a download
+// of each) is the core's, Shared::hostTectonicPin() in SessionTypeset.h,
+// which the GTK app and a host's download over SSH read too; an archive
+// that does not match it is never unpacked.
 
 
 // ---------------------------------------------------------------- tectonic
@@ -490,6 +482,8 @@ static NSString *MCDescribeProblem(MCLatexProblem *p, NSString *texPath, NSStrin
     BOOL _hostRun;               // a typeset asked of the host is out
     BOOL _hostOwed;              // one was stopped out of sight, or refused: due when shown
     BOOL _sightCheckQueued;      // whether it is still out of sight is asked next turn
+    BOOL _hostOffer;             // the log's place offers tectonic's download on the host
+    BOOL _hostInstalling;        // the host is downloading it, asked by the offer's button
     std::string _hostScratch;    // the host's sibling the last typeset's SyncTeX names
 }
 
@@ -1002,6 +996,9 @@ static const CGFloat kStatusHeight = 26;
         [self refuseOnHost:NsStr(why)];
         return;
     }
+    if (_hostInstalling) return;   // tectonic is being installed there: the install typesets when done
+    _hostOffer = NO;
+    self.actionButton.enabled = YES;   // a refused install (no build for the host) left it off
     if (self.compiling) { self.compileQueued = YES; return; }
     self.compiling = YES;
     self.compileQueued = NO;
@@ -1027,8 +1024,8 @@ static const CGFloat kStatusHeight = 26;
 }
 
 // What the host cannot do, or did not: the words in the log's place, the
-// bar saying why, and nothing to download (the machine that needs
-// tectonic is the host, and there is no offer for it yet).
+// bar saying why, and Recompile (a missing tectonic the host can download
+// is offered by showHostMissing: instead).
 - (void)showHostProblem:(NSString *)text status:(NSString *)status {
     [self setProblems:@[] fromSource:_src];
     _showingWarnings = NO;
@@ -1043,6 +1040,81 @@ static const CGFloat kStatusHeight = 26;
     self.pdf.hidden = YES;
     [self setStatus:status busy:NO];
     self.actionButton.title = @"Recompile";
+}
+
+// The host has no tectonic and can download one (TypesetReply::canInstall):
+// the local offer's words, naming the machine, the build and the folder it
+// goes into there. The button is the consent, as the local Download… is;
+// nothing is asked of the host until it is pressed.
+- (NSString *)hostOfferTitle {
+    return [NSString stringWithFormat:@"Download tectonic on %@…", NsStr(_host.name)];
+}
+
+- (void)showHostMissing:(const Shared::TypesetReply &)reply {
+    const std::string host = _host.name;
+    std::string folder = reply.installPath;
+    const std::size_t slash = folder.rfind('/');   // the host's path: spelling only
+    if (slash != std::string::npos) folder = slash == 0 ? "/" : folder.substr(0, slash);
+    const std::string text =
+        "The LaTeX preview needs tectonic, a single-binary TeX engine.\n\n" + reply.error +
+        "\n\nmutible can download the official build (tectonic " + reply.installVersion + ") onto " + host +
+        (folder.empty() ? std::string() : ", into " + folder) + ". The download runs on " + host +
+        ", with its own curl.\n\nThe first document you typeset also downloads the LaTeX packages it "
+        "uses, roughly 40 MB, which tectonic caches for later.";
+    [self showHostProblem:NsStr(text) status:[NSString stringWithFormat:@"tectonic was not found on %@", NsStr(host)]];
+    _hostOffer = YES;
+    self.actionButton.title = [self hostOfferTitle];
+    self.actionButton.enabled = YES;
+}
+
+// The offer's button: the host downloads, checks and installs it; the
+// preview says so until the answer, then typesets or shows the host's
+// reason with the offer kept.
+- (void)installOnHost {
+    if (_hostInstalling || !_host.install) return;
+    __weak LatexView *weakSelf = self;
+    const BOOL sent = _host.install([weakSelf](bool got, Shared::TypesetInstallReply &&reply) {
+        LatexView *me = weakSelf;
+        if (me) [me finishHostInstall:got reply:reply];
+    });
+    if (!sent) {
+        _hostOffer = NO;
+        [self refuseOnHost:NsStr(Shared::typesetLostText(_host.name))];
+        return;
+    }
+    _hostInstalling = YES;
+    NSString *host = NsStr(_host.name);
+    self.logView.string = [NSString stringWithFormat:
+        @"Downloading tectonic on %@…\n\nThe download runs there, with its own curl.", host];
+    [self setStatus:[NSString stringWithFormat:@"Downloading tectonic on %@…", host] busy:YES];
+    self.actionButton.enabled = NO;
+}
+
+- (void)finishHostInstall:(bool)got reply:(const Shared::TypesetInstallReply &)reply {
+    _hostInstalling = NO;
+    self.actionButton.enabled = YES;
+    if (_stopped) return;
+    NSString *host = NsStr(_host.name);
+    if (!got) {   // the link went first: Reconnect typesets again, and offers again
+        _hostOffer = NO;
+        _hostOwed = YES;
+        NSString *text = NsStr(Shared::typesetLostText(_host.name));
+        [self showHostProblem:text status:[NSString stringWithFormat:@"Disconnected from %@", host]];
+        [self answerPdfWaiters:text];
+        return;
+    }
+    if (!reply.ok) {
+        [self showFailure:[NSString stringWithFormat:
+            @"Could not install tectonic on %@.\n\n%@\n\nYou can also install it there yourself "
+            @"and put it on its PATH.", host, NsStr(reply.error)]];
+        [self setStatus:[NSString stringWithFormat:@"Could not install tectonic on %@", host] busy:NO];
+        self.actionButton.title = [self hostOfferTitle];
+        self.actionButton.enabled = reply.reason != "nopin";
+        [self answerPdfWaiters:[NSString stringWithFormat:@"Could not install tectonic on %@.", host]];
+        return;
+    }
+    _hostOffer = NO;
+    [self compileNow];
 }
 
 - (void)refuseOnHost:(NSString *)text {
@@ -1074,7 +1146,8 @@ static const CGFloat kStatusHeight = 26;
     if (reply.missing) {
         NSString *text = NsStr(reply.error);
         self.compileQueued = NO;
-        [self showHostProblem:text status:[NSString stringWithFormat:@"tectonic was not found on %@", host]];
+        if (reply.canInstall && _host.install) [self showHostMissing:reply];
+        else [self showHostProblem:text status:[NSString stringWithFormat:@"tectonic was not found on %@", host]];
         [self announceTypeset:nil error:text];
         [self answerPdfWaiters:text];
         return;
@@ -1715,7 +1788,8 @@ static const CGFloat kStatusHeight = 26;
 }
 
 - (void)actionPressed:(id)sender {
-    if (_hasHost || MCTectonicPath()) [self compileNow];
+    if (_hasHost && _hostOffer && !_hostInstalling) [self installOnHost];
+    else if (_hasHost || MCTectonicPath()) [self compileNow];
     else [self downloadTectonic];
 }
 
@@ -2386,12 +2460,13 @@ BOOL MCTectonicDownloading(void) {
 // destination, and only its one `tectonic` file, a plain file, moved into
 // place. Returns why it failed, or nil. Any thread.
 static NSString *InstallTectonicArchive(NSString *archive, NSString *dest) {
+    const Shared::TectonicPin pin = Shared::hostTectonicPin();
     NSString *sha = FileSha256Hex(archive, nullptr);
     if (!sha) return @"The download could not be read.";
-    if (![sha isEqualToString:kTectonicSha256])
+    if (!pin.valid() || ![sha isEqualToString:NsStr(pin.sha256)])
         return [NSString stringWithFormat:@"The download did not match tectonic %@'s "
                                           @"published checksum, so it was not installed.",
-                                          kTectonicVersion];
+                                          NsStr(pin.version)];
     NSFileManager *fm = [NSFileManager defaultManager];
     [fm createDirectoryAtPath:dest withIntermediateDirectories:YES attributes:nil error:nil];
     NSString *tmpl = [dest stringByAppendingPathComponent:@".tectonic-install-XXXXXX"];
@@ -2431,11 +2506,14 @@ void MCDownloadTectonic(void (^done)(NSString *problem)) {
         [gTectonicWaiters addObject:[done copy]];
         return;
     }
-    NSString *file = [NSString stringWithFormat:@"tectonic-%@-%@.tar.gz",
-                      kTectonicVersion, kTectonicArch];
-    NSString *urlText = [NSString stringWithFormat:
-        @"https://github.com/tectonic-typesetting/tectonic/releases/download/"
-        @"tectonic%%40%@/%@", kTectonicVersion, file];
+    // https://github.com/tectonic-typesetting/tectonic/releases/download/
+    // tectonic%400.17.0/tectonic-0.17.0-<arch>.tar.gz
+    const Shared::TectonicPin pin = Shared::hostTectonicPin();
+    if (!pin.valid()) {
+        done(@"There is no official tectonic build for this Mac.");
+        return;
+    }
+    NSString *urlText = NsStr(pin.url());
     // The GUI checks fetch a file:// stand-in, which is held to the same
     // checksum.
     NSString *override = MCEnvironment()[@"MUTIBLE_TECTONIC_DOWNLOAD"];

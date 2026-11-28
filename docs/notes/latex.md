@@ -10,9 +10,12 @@ found through that list.
   Support/Mutible/bin` (0.17.0 is there; its cache,
   `~/Library/Caches/TectonicProject.Tectonic`, has text fonts but no math
   fonts), then PATH and Homebrew; missing, the panel offers the pinned
-  download, checked against GitHub's published SHA-256 (`kTectonicSha256`,
-  as the Linux port's) before it is unpacked, and only its `tectonic` file
-  moved into place (`MUTIBLE_TECTONIC_DOWNLOAD` points the GUI check at a
+  download, checked against GitHub's published SHA-256 (the core's pin,
+  `Shared::hostTectonicPin()` from `tectonicPins()` in SessionTypeset.h,
+  the one table the Linux port and a host's download over SSH read too;
+  the Mac's own copy, `kTectonicSha256`, was deleted on 2026-11-28 after
+  its values were checked equal for both Mac systems) before it is
+  unpacked, and only its `tectonic` file moved into place (`MUTIBLE_TECTONIC_DOWNLOAD` points the GUI check at a
   file:// stand-in, held to the same hash).
 - **The buffer is typeset from a hidden sibling**
   `.<name>.<pid>-<view>.mutible.tex` in the document's folder, so relative
@@ -94,7 +97,7 @@ found through that list.
   is stopped (`stopHostRun`: `stopTypeset`, the generation bumped) and
   owed: shown again, it typesets. `stopPreview` and dealloc stop too.
   Missing tectonic shows `reply.error` in the log's place with Recompile
-  (no download, slice 3), an old host `typesetTooOldText`, a lost link
+  (with the download offer when the host can install, below), an old host `typesetTooOldText`, a lost link
   `typesetLostText`; `remoteWorkspaceMovedToLink` (Reconnect) calls
   `hostReconnected`. A local window's preview is unchanged. The
   session's page in a browser shows a remote LaTeX document's pages only
@@ -107,11 +110,39 @@ found through that list.
   (HANDOFF 180, `docs/notes/session-host.md`, "The install"): the same
   words as the local offer, naming the machine, tectonic's version and the
   folder there; the button is the consent. The host downloads (its own curl
-  or wget), checks the pinned SHA-256 (the core's `tectonicPins()`; the
-  Mac's `kTectonicSha256` is a second copy of the same values), unpacks
-  with its tar and renames the one file into its managed folder. The Mac
-  session wires it from `Client::requestTypesetInstall` and
-  `typesetInstallAnswer` as the notes say.
+  or wget), checks the pinned SHA-256 (the core's `tectonicPins()`, which
+  the Mac's local download now reads too), unpacks with its tar and renames
+  the one file into its managed folder.
+  **The Mac's window over SSH offers it** (2026-11-28): `MCLatexHost`'s
+  `install` (made by `latexHost:forTab:` from `Link::typesetInstall`, whose
+  answers `pumpTypesets` hands over with the typesets', `answered == false`
+  once the host is gone or the link let go of). On a `missing` reply with
+  `canInstall` and an `install` given, `finishOnHost` calls
+  `showHostMissing:` (GTK's words: the machine, "tectonic 0.17.0", the
+  folder of `installPath` cut by spelling, never this Mac's disk; no size,
+  since the host's system is not known here), sets `_hostOffer`, and the
+  bar's button reads "Download tectonic on <host>…"; without `canInstall`
+  it is Recompile as before. `actionPressed:` with the offer up calls
+  `installOnHost`, the only caller of `install`: the log's place says
+  "Downloading tectonic on <host>…", the bar's spinner runs, the button is
+  off, and `compileOnHost` asks nothing while `_hostInstalling` (the
+  install typesets when it ends). `finishHostInstall:` typesets on `ok`;
+  else shows "Could not install tectonic on <host>." with the host's
+  `error`, keeps the offer's button (off for `nopin`, which
+  `compileOnHost` turns on again), and answers an export's waiters; a
+  lost link says `typesetLostText` and the next connection offers again.
+  Check: `remote_ssh`'s last LaTeX block (the stand-in ssh gives the
+  remote a HOME of its own, so the host's managed folder is not this
+  Mac's; the offer's words and button; typing typesets again and asks
+  nothing (a counted `install`); a first press with the stand-in archive
+  gone shows the host's reason; a second says it is downloading, installs
+  into the remote's managed folder at 0755 with nothing else there, and
+  the preview typesets with it; this Mac's managed folder untouched).
+  **Trap**: the stand-in host runs on this Mac, so a Mac host's managed
+  folder (`$HOME/Library/Application Support/Mutible/bin`) is the local
+  preview's own under the harness's HOME; an install there would leave the
+  stand-in as every later suite's tectonic (and fail `latex`'s download
+  check). The check gives the remote its own HOME.
 - **Unknown commands are looked through, not skipped**: `LatexDoc` skips only
   known machinery (`\label`, `\includegraphics`, `\setlength`, ...) and enters
   the first braced argument `looksLikeProse` accepts (not `{0.5em}`, `{l}`,
@@ -336,3 +367,4 @@ text is in place in its section.
 - LaTeX preview (read before touching it): **Trap** (round 10's documents defect 4): the input was parsed from its buffer, so SyncTeX's lines (the disk's) matched against a chapter with unsaved lines above the click picked another paragraph, and Return edited it.
 - LaTeX preview (read before touching it): Trap: init typesets before the caller can set `onTypeset`, so the maker says the state itself afterwards.
 - LaTeX preview (read before touching it): **Trap**: never `stringByStandardizingPath` a host's path: it asks this Mac's disk whether to drop `/private`, so `/private/tmp/x` there would come back `/tmp/x` whenever this Mac has a `/tmp/x`, and no longer match the tab's path.
+- LaTeX preview (read before touching it): **Trap**: the stand-in host runs on this Mac, so a Mac host's managed folder (`$HOME/Library/Application Support/Mutible/bin`) is the local preview's own under the harness's HOME;

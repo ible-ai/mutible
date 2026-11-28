@@ -316,6 +316,9 @@ Link::~Link() {
     auto typesets = std::move(typesets_);
     for (auto &[req, done] : typesets)
         if (done) done(false, Shared::TypesetReply());
+    auto installs = std::move(installs_);
+    for (auto &[req, done] : installs)
+        if (done) done(false, Shared::TypesetInstallReply());
 }
 
 void Link::detach() {
@@ -441,11 +444,31 @@ void Link::stopTypeset(const std::string &view) {
     if (typesets()) client_->stopTypeset(view);
 }
 
-// Each typeset's answer that came, to its `done` (taken out first); every
-// one still waiting once the host is gone, without an answer.
+std::uint64_t Link::typesetInstall(std::function<void(bool, Shared::TypesetInstallReply &&)> done) {
+    if (!typesets()) return 0;
+    const std::uint64_t req = client_->requestTypesetInstall(0);
+    if (req) installs_[req] = std::move(done);
+    return req;
+}
+
+// Each typeset's (and tectonic install's) answer that came, to its `done`
+// (taken out first); every one still waiting once the host is gone,
+// without an answer.
 void Link::pumpTypesets() {
-    if (typesets_.empty() || !client_) return;
+    if ((typesets_.empty() && installs_.empty()) || !client_) return;
     const bool gone = client_->lost();
+    std::vector<std::uint64_t> installReqs;
+    for (const auto &[req, f] : installs_) installReqs.push_back(req);
+    for (std::uint64_t req : installReqs) {
+        auto it = installs_.find(req);
+        if (it == installs_.end()) continue;
+        Shared::TypesetInstallReply reply;
+        const bool answered = client_->typesetInstallAnswer(req, &reply);
+        if (!answered && !gone) continue;
+        auto done = std::move(it->second);
+        installs_.erase(it);
+        if (done) done(answered, std::move(reply));
+    }
     std::vector<std::uint64_t> reqs;
     for (const auto &[req, f] : typesets_) reqs.push_back(req);
     for (std::uint64_t req : reqs) {
