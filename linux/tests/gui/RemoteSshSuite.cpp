@@ -75,6 +75,7 @@
 #include <glib/gstdio.h>
 #include <signal.h>
 #include <sys/stat.h>
+#include <unistd.h>
 #include <vte/vte.h>
 
 #include <atomic>
@@ -106,6 +107,9 @@
 #include "ControlPaths.h"
 #include "DocumentView.h"
 #include "Editor.h"
+#include "Latex.h"
+#include "LatexClick.h"
+#include "PdfView.h"
 #include "TabStrip.h"
 #include "EnvLock.h"
 #include "FileTree.h"
@@ -1031,6 +1035,367 @@ void formatOverSsh() {
     });
     MCGuiWait("gone", 30, [] { return fmtWindow().window == nullptr; });
 }
+
+#ifdef MUTIBLE_ENABLE_PDF
+// ---- the LaTeX preview over SSH (Welcome flag 8192, the typeset section of
+// docs/notes/session-host.md): the host typesets a .tex file of its own with
+// its tectonic, a stand-in script here (the real one is never run). The
+// stand-in's disk is this machine's, so what it saw is what the host's disk
+// held: the sibling's text, the folder's listing, its working folder.
+std::string gTexFolder, gTexStub, gChapterText;
+
+MCGuiAppWindow texWindow() {
+    MCGuiAppWindow found;
+    for (const MCGuiAppWindow& w : MCGuiAppWindows())
+        if (w.editor && w.rootDir == gTexFolder) found = w;
+    return found;
+}
+LatexPreview* texPreview() { return texWindow().editor ? texWindow().editor->latex() : nullptr; }
+int texRuns() { return (int)MCGuiReadFile(gTexStub + "/runs.txt").size(); }   // one byte a run
+bool texShowing(int pages) {
+    LatexPreview* l = texPreview();
+    return l && !l->busy() && l->pdfView()->pageCount() == pages &&
+           l->status().find("pages") != std::string::npos;
+}
+// The hidden siblings and the host's work folders now on disk.
+std::vector<std::string> texSiblings() {
+    std::vector<std::string> out;
+    GDir* d = g_dir_open(gTexFolder.c_str(), 0, nullptr);
+    while (d) {
+        const char* n = g_dir_read_name(d);
+        if (!n) break;
+        const std::string name = n;
+        if (name.find(".mutible.tex") != std::string::npos) out.push_back(name);
+    }
+    if (d) g_dir_close(d);
+    return out;
+}
+std::vector<std::string> texWorkFolders() {
+    std::vector<std::string> out;
+    const std::string base = Shared::typesetBaseFolder();
+    GDir* d = base.empty() ? nullptr : g_dir_open(base.c_str(), 0, nullptr);
+    while (d) {
+        const char* n = g_dir_read_name(d);
+        if (!n) break;
+        out.push_back(n);
+    }
+    if (d) g_dir_close(d);
+    return out;
+}
+bool texPointOf(const std::string& word, double* x, double* y) {
+    PopplerPage* pp = poppler_document_get_page(texPreview()->pdfView()->document(), 0);
+    if (!pp) return false;
+    const PageText text = pageTextOf(pp);
+    g_object_unref(pp);
+    for (const auto& w : text.words()) {
+        if (text.slice(w.first, w.second) != word) continue;
+        const PageBox& b = text.box(w.first + (w.second - w.first) / 2);
+        *x = (b.x1 + b.x2) / 2;
+        *y = (b.y1 + b.y2) / 2;
+        return true;
+    }
+    return false;
+}
+std::string texBufferText() {
+    GtkTextBuffer* b = texWindow().editor->buffer();
+    GtkTextIter s, e;
+    gtk_text_buffer_get_bounds(b, &s, &e);
+    char* raw = gtk_text_buffer_get_text(b, &s, &e, TRUE);
+    std::string out = raw ? raw : "";
+    g_free(raw);
+    return out;
+}
+std::string texFixture(const std::string& name) {
+    return MCGuiReadFile(MCGuiBuildDir() + "/../../tests/latex/fixtures/" + name);
+}
+
+void latexOverSsh() {
+    MCGuiStep("LaTeX over SSH: a folder there, a stand-in tectonic, its window on main.tex", [] {
+        const std::string scratch = rp(MCGuiScratch());
+        gTexFolder = scratch + "/remote-tex";
+        gTexStub = scratch + "/tex-stub";
+        g_mkdir_with_parents(gTexFolder.c_str(), 0700);
+        g_mkdir_with_parents(gTexStub.c_str(), 0700);
+        gTexFolder = rp(gTexFolder);
+        gTexStub = rp(gTexStub);
+        for (const char* n : {"main.tex", "chapter.tex", "appendix.tex"}) MCGuiWriteFile(gTexFolder + "/" + n, texFixture(n));
+        gChapterText = texFixture("chapter.tex");
+        MCGuiWriteFile(gTexStub + "/main.pdf", texFixture("main.pdf"));
+        MCGuiWriteFile(gTexStub + "/main.synctex", texFixture("main.synctex"));
+        MCGuiWriteFile(gTexStub + "/fail.out",
+            "error: @SIB@:3: Undefined control sequence\n"
+            "error: something bad happened inside XeTeX; its output follows:\n\n"
+            "! Undefined control sequence.\nl.3 \\foo\n"
+            "error: the XeTeX engine had an unrecoverable error\n");
+        // What it saw of the host's disk is recorded, then it answers as the
+        // fixtures say. A file "slow" makes it wait (a run to be stopped).
+        MCGuiWriteFile(gTexStub + "/tectonic",
+            "#!/bin/sh\n"
+            "args=\"$*\"\n"
+            "while [ $# -gt 1 ]; do case \"$1\" in --outdir) out=$2; shift;; esac; shift; done\n"
+            "file=$1; case $file in /*) ;; *) file=$PWD/$file;; esac\n"
+            "sib=$(basename \"$file\"); stem=${sib%.tex}\n"
+            "d=$(dirname \"$0\")\n"
+            "printf x >> \"$d/runs.txt\"; n=$(wc -c < \"$d/runs.txt\")\n"
+            "cp \"$file\" \"$d/seen-$n.txt\"\n"
+            "ls -a \"$(dirname \"$file\")\" > \"$d/ls-$n.txt\"\n"
+            "pwd > \"$d/cwd-$n.txt\"\n"
+            "echo \"$args\" > \"$d/args-$n.txt\"\n"
+            "echo $$ > \"$d/pid.txt\"\n"
+            "echo \"$out\" > \"$d/out-$n.txt\"\n"
+            "[ -e \"$d/slow\" ] && sleep 30\n"
+            "if grep -q FAILME \"$file\"; then sed \"s/@SIB@/$sib/g\" \"$d/fail.out\"; exit 1; fi\n"
+            "cp \"$d/main.pdf\" \"$out/$stem.pdf\"\n"
+            "sed -e \"s|@DIR@/.main.mutible.tex|$file|\" -e \"s|@DIR@|$(dirname \"$file\")|\" "
+            "\"$d/main.synctex\" | gzip -c > \"$out/$stem.synctex.gz\"\n");
+        chmod((gTexStub + "/tectonic").c_str(), 0755);
+        MCGuiSetSettings("lsp.enabled = false\n");
+        // A host of its own for this folder starts with this in its environment.
+        EnvLock::envSet("MUTIBLE_TECTONIC", (gTexStub + "/tectonic").c_str(), TRUE);
+        gErrors.clear();
+        gWindowsBefore = MCGuiAppWindows().size();
+        MCGuiCommandLine({"ssh://standin" + gTexFolder}, gFolder, &gErrors);
+    });
+    MCGuiWait("its window", 30, [] {
+        return MCGuiAppWindows().size() == gWindowsBefore + 1 && texWindow().editor;
+    });
+    MCGuiStep("main.tex in it", [] {
+        GCHECK(texWindow().editor->sessionLink()->hostTypesets());
+        gHostB = standInPid();
+        MCGuiCommandLine({"ssh://standin" + gTexFolder + "/main.tex"}, gFolder, &gErrors);
+    });
+    MCGuiWait("main.tex shown with its preview typeset by the host", 40, [] {
+        return texWindow().editor && texWindow().editor->currentPath() == gTexFolder + "/main.tex" &&
+               texShowing(2);
+    });
+    MCGuiStep("the host ran its tectonic on a sibling beside the file, in the file's folder, as the apps run it", [] {
+        GCHECK(texWindow().editor->active()->showsPreview());
+        GCHECK_EQ_STR(std::to_string(texRuns()), "1");
+        GCHECK_EQ_STR(MCGuiReadFile(gTexStub + "/seen-1.txt"), texFixture("main.tex"));
+        const std::string ls = MCGuiReadFile(gTexStub + "/ls-1.txt");
+        MCGuiNote("the folder during the run: %s", ls.c_str());
+        GCHECK(ls.find(".main.tex.") != std::string::npos && ls.find(".mutible.tex") != std::string::npos);
+        GCHECK_EQ_STR(MCGuiReadFile(gTexStub + "/cwd-1.txt"), gTexFolder + "\n");
+        const std::string args = MCGuiReadFile(gTexStub + "/args-1.txt");
+        GCHECK(args.find("--untrusted --synctex --keep-logs --chatter minimal --color never --outdir ") == 0);
+        // Not this machine's work folder: the host's, under its TMPDIR.
+        GCHECK(MCGuiReadFile(gTexStub + "/out-1.txt").find("mutible-host-latex-") != std::string::npos);
+        // Nothing stays on the host after the run.
+        GCHECK(texSiblings().empty());
+        for (const std::string& f : texWorkFolders()) {
+            GDir* d = g_dir_open((Shared::typesetBaseFolder() + "/" + f).c_str(), 0, nullptr);
+            GCHECK(!d || !g_dir_read_name(d));
+            if (d) g_dir_close(d);
+        }
+        // Its SyncTeX names the host's sibling, which is this tab's text.
+        GCHECK(texPreview()->readsFile(gTexFolder + "/main.tex"));
+        GCHECK(texPreview()->readsFile(gTexFolder + "/chapter.tex"));
+        GCHECK(!texPreview()->readsFile(gTexFolder + "/other.tex"));
+        std::vector<std::string> in = texPreview()->inputFiles();
+        GCHECK_EQ_STR(std::to_string(in.size()), "2");
+        bool chapter = false, appendix = false;
+        for (const std::string& f : in) {
+            chapter |= f == gTexFolder + "/chapter.tex";
+            appendix |= f == gTexFolder + "/appendix.tex";
+        }
+        GCHECK(chapter && appendix);
+    });
+
+    // ---- SyncTeX both ways
+    MCGuiStep("forward search: main.tex line 3, then the chapter's line 5", [] {
+        texPreview()->forwardSearch(gTexFolder + "/main.tex", 3);
+    });
+    MCGuiWait("line 3 lit", 20, [] { return texPreview()->forwardFoundLine() == 3 && !texPreview()->pdfView()->highlights().empty(); });
+    MCGuiStep("page 1 near the top; no new run; now the chapter's line 5", [] {
+        GCHECK_EQ_STR(std::to_string(texPreview()->pdfView()->highlights()[0].page), "0");
+        GCHECK_EQ_STR(std::to_string(texRuns()), "1");
+        texPreview()->forwardSearch(gTexFolder + "/chapter.tex", 5);
+    });
+    MCGuiWait("the chapter's line lit", 20, [] { return texPreview()->forwardFoundLine() == 5; });
+    MCGuiStep("a double-click on the chapter's lemur edits the chapter, read through the host", [] {
+        GCHECK(texWindow().editor->documentFor(gTexFolder + "/chapter.tex") == nullptr);
+        double x = 0, y = 0;
+        GCHECK(texPointOf("lemur", &x, &y));
+        texPreview()->doubleClick(0, x, y);
+        GCHECK(texPreview()->editing());
+        const std::string span = texPreview()->editText();
+        MCGuiNote("the span: %s; the box: %s", span.c_str(), texPreview()->editTitle().c_str());
+        GCHECK(span.find("lemur in the snow") != std::string::npos);
+        GCHECK(gChapterText.find(span) != std::string::npos);
+        GCHECK_EQ_STR(texPreview()->editTitle(), "Editing text in chapter.tex");
+        texPreview()->cancelEdit();
+    });
+    MCGuiStep("a click on the document's own walrus edits main.tex itself", [] {
+        double x = 0, y = 0;
+        GCHECK(texPointOf("walrus", &x, &y));
+        texPreview()->doubleClick(0, x, y);
+        GCHECK(texPreview()->editing());
+        GCHECK_EQ_STR(texPreview()->editTitle(), "Editing text");
+        texPreview()->cancelEdit();
+    });
+
+    // ---- typing typesets the new text
+    MCGuiStep("typing in main.tex", [] {
+        gtk_text_buffer_insert_at_cursor(texWindow().editor->buffer(), "% typed over ssh\n", -1);
+    });
+    MCGuiWait("the host typeset it again", 40, [] { return texRuns() >= 2 && texShowing(2); });
+    MCGuiStep("the new text was on the host's disk beside the file, and is gone", [] {
+        const std::string seen = MCGuiReadFile(gTexStub + "/seen-2.txt");
+        GCHECK(seen.find("% typed over ssh") != std::string::npos);
+        GCHECK_EQ_STR(seen, texBufferText());
+        // The file itself is as it was: nothing was saved.
+        GCHECK_EQ_STR(MCGuiReadFile(gTexFolder + "/main.tex"), texFixture("main.tex"));
+        GCHECK(texSiblings().empty());
+    });
+
+    // ---- a run that fails: tectonic's log, the problem on its line
+    MCGuiStep("a failing document", [] {
+        MCGuiWriteFile(gTexStub + "/fail", "x");
+        gtk_text_buffer_insert_at_cursor(texWindow().editor->buffer(), "\\foo FAILME\n", -1);
+    });
+    MCGuiWait("the preview shows the log, with the problem listed", 40, [] {
+        LatexPreview* l = texPreview();
+        return l && !l->busy() && l->showingLog() && !l->problems().empty();
+    });
+    MCGuiStep("the log and one error, in the document", [] {
+        const std::string log = texPreview()->logText();
+        MCGuiNote("log: %s", log.c_str());
+        GCHECK(log.find("Undefined control sequence") != std::string::npos);
+        GCHECK(texPreview()->problems()[0].line == 3);
+        GCHECK(texSiblings().empty());
+    });
+    MCGuiStep("the text mended", [] {
+        GtkTextBuffer* b = texWindow().editor->buffer();
+        GtkTextIter s, e;
+        gtk_text_buffer_get_iter_at_line(b, &s, 1);
+        gtk_text_buffer_get_iter_at_line(b, &e, 2);
+        gtk_text_buffer_delete(b, &s, &e);
+        GtkTextIter a, z;
+        gtk_text_buffer_get_bounds(b, &a, &z);
+        char* all = gtk_text_buffer_get_text(b, &a, &z, TRUE);
+        std::string t = all;
+        g_free(all);
+        const size_t at = t.find("\\foo FAILME\n");
+        GtkTextIter x, y;
+        gtk_text_buffer_get_iter_at_offset(b, &x, (int)at);
+        gtk_text_buffer_get_iter_at_offset(b, &y, (int)(at + std::string("\\foo FAILME\n").size()));
+        gtk_text_buffer_delete(b, &x, &y);
+    });
+    MCGuiWait("typeset again", 40, [] { return texShowing(2); });
+
+    // ---- the preview closed while a run is going: the host stops it
+    MCGuiStep("a slow run, then the preview is switched off", [] {
+        MCGuiWriteFile(gTexStub + "/slow", "x");
+        gtk_text_buffer_insert_at_cursor(texWindow().editor->buffer(), "% slow\n", -1);
+    });
+    MCGuiWait("the slow run is on the host, its sibling beside the file", 40, [] {
+        LatexPreview* l = texPreview();
+        return l && l->busy() && !texSiblings().empty() && MCGuiReadFile(gTexStub + "/pid.txt").size() > 1;
+    });
+    MCGuiStep("toggle the preview off", [] {
+        gSent = 0;
+        texWindow().editor->togglePreview();
+    });
+    MCGuiWait("the host stopped the run, and took the sibling away", 20, [] {
+        return texSiblings().empty() && !texPreview()->busy() &&
+               gone(std::atoi(MCGuiReadFile(gTexStub + "/pid.txt").c_str()));
+    });
+    MCGuiStep("the preview on again: it typesets the text as it is", [] {
+        unlink((gTexStub + "/slow").c_str());
+        const int before = texRuns();
+        gSent = before;
+        texWindow().editor->togglePreview();
+    });
+    MCGuiWait("shown again", 40, [] { return texRuns() > (int)gSent && texShowing(2); });
+
+    // ---- the link lost: the words, and Reconnect typesets again
+    MCGuiStep("the connection drops, ssh refused for a while", [] {
+        GCHECK(!texWindow().editor->sessionLink()->lost());
+        MCGuiWriteFile(gBlock, "x");
+        gSent = texRuns();
+        if (gHostB > 0) kill(-gHostB, SIGKILL);
+    });
+    MCGuiWait("the window is reconnecting", 20, [] {
+        return texWindow().editor && texWindow().editor->sessionLink()->lost();
+    });
+    MCGuiStep("typing while away asks the host nothing, and says so", [] {
+        gtk_text_buffer_insert_at_cursor(texWindow().editor->buffer(), "% while away\n", -1);
+    });
+    MCGuiWait("the preview says the connection is lost", 20, [] {
+        LatexPreview* l = texPreview();
+        return l && l->showingLog() && l->logText() == Shared::typesetLostText("standin");
+    });
+    MCGuiStep("ssh works again", [] {
+        GCHECK_EQ_STR(std::to_string(texRuns()), std::to_string((int)gSent));
+        unlink(gBlock.c_str());
+    });
+    MCGuiWait("connected again, the preview typeset on the host, with what was typed away", 60, [] {
+        return texWindow().editor && !texWindow().editor->sessionLink()->lost() && texRuns() > (int)gSent &&
+               texShowing(2);
+    });
+    MCGuiStep("the text typeset has the line typed while away", [] {
+        const std::string seen = MCGuiReadFile(gTexStub + "/seen-" + std::to_string(texRuns()) + ".txt");
+        GCHECK(seen.find("% while away") != std::string::npos);
+        GCHECK(texSiblings().empty());
+    });
+
+    // ---- the tab closed while a run is going: no sibling, no folder
+    MCGuiStep("a slow run again, then the tab closes", [] {
+        MCGuiWriteFile(gTexStub + "/slow", "x");
+        MCGuiWriteFile(gTexStub + "/pid.txt", "");
+        gtk_text_buffer_insert_at_cursor(texWindow().editor->buffer(), "% closing\n", -1);
+    });
+    MCGuiWait("the run is on the host", 40, [] {
+        return !texSiblings().empty() && MCGuiReadFile(gTexStub + "/pid.txt").size() > 1;
+    });
+    MCGuiStep("close the tab", [] {
+        Editor* e = texWindow().editor;
+        e->closeTab(e->active());
+    });
+    MCGuiWait("the host's tectonic is gone with its sibling and work folder", 30, [] {
+        return texSiblings().empty() && gone(std::atoi(MCGuiReadFile(gTexStub + "/pid.txt").c_str())) &&
+               texWorkFolders().empty();
+    });
+    MCGuiStep("the window closes; the host ends with it", [] {
+        unlink((gTexStub + "/slow").c_str());
+        MCGuiSetKeyWindow(nullptr);
+        gtk_window_close(texWindow().window);
+    });
+    MCGuiWait("gone", 30, [] { return texWindow().window == nullptr; });
+
+    // ---- no tectonic on the host: the words, naming the host, no download
+    MCGuiStep("a host with no tectonic: its window on main.tex", [] {
+        EnvLock::envUnset("MUTIBLE_TECTONIC");
+        // A folder of its own: the host of the first still has its tectonic.
+        const std::string none = rp(MCGuiScratch()) + "/remote-tex-none";
+        g_mkdir_with_parents(none.c_str(), 0700);
+        gTexFolder = rp(none);
+        MCGuiWriteFile(gTexFolder + "/main.tex", texFixture("main.tex"));
+        gErrors.clear();
+        gWindowsBefore = MCGuiAppWindows().size();
+        MCGuiCommandLine({"ssh://standin" + gTexFolder + "/main.tex"}, gFolder, &gErrors);
+    });
+    MCGuiWait("the preview's words", 40, [] {
+        LatexPreview* l = texPreview();
+        return l && !l->busy() && l->showingLog() && !l->logText().empty();
+    });
+    MCGuiStep("it names the host and where it looked; nothing to download", [] {
+        const std::string text = texPreview()->logText();
+        MCGuiNote("said: %s", text.c_str());
+        // The host names itself (here, this machine), and where it looked.
+        char me[256] = {0};
+        gethostname(me, sizeof me - 1);
+        GCHECK(text.rfind(std::string("tectonic is not installed on ") + me + ". Looked for it in ", 0) == 0);
+        GCHECK(text.find("PATH and the usual folders") != std::string::npos);
+        GCHECK(text.find("Download") == std::string::npos && text.find("download") == std::string::npos);
+        GCHECK_EQ_STR(texPreview()->status(), "tectonic was not found on standin");
+        GCHECK(texSiblings().empty());
+        MCGuiSetKeyWindow(nullptr);
+        gtk_window_close(texWindow().window);
+    });
+    MCGuiWait("gone", 30, [] { return texWindow().window == nullptr; });
+}
+#endif
 
 // ---- language servers over SSH (stage 9, Welcome flag 512; the Mac's
 // block of this suite): a window on a folder of its own there, whose servers
@@ -2361,6 +2726,9 @@ MC_GUI_SUITE(remote_ssh) {
     if (!gitchecks::GitPath().empty()) gitOverSsh();
     else MCGuiStep("no git here: the git over SSH checks are skipped", [] { MCGuiNote("no git"); });
     formatOverSsh();
+#ifdef MUTIBLE_ENABLE_PDF
+    latexOverSsh();
+#endif
     lspOverSsh();
 
     // ---- opening a file does not block the window (third slice): the tab

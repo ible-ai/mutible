@@ -324,7 +324,9 @@ LatexPreview::~LatexPreview() {
     // window is going too, so there is nowhere to report to. Dropping it
     // frees the file it would have written.
     waiters_.clear();
+    const bool asked = remoteRun_;
     stopRun();
+    if (!asked) stopHost();
     if (debounce_) g_source_remove(debounce_);
     if (forwardTimer_) g_source_remove(forwardTimer_);
     if (changedId_) g_signal_handler_disconnect(buffer_, changedId_);
@@ -527,6 +529,12 @@ void LatexPreview::setActive(bool active) {
         if (debounce_) g_source_remove(debounce_);
         debounce_ = 0;
         gtk_popover_popdown(GTK_POPOVER(popover_));
+        if (remoteRun_) {   // nobody is looking: the host stops and takes its copy away
+            stopRun();
+            queued_ = false;
+            if (pdf_->hasDocument()) showPagesStatus();
+            else setStatus("", false);
+        }
         return;
     }
     if ((!pdf_->hasDocument() || bufferText() != pdfSrc_ || missing_) && !typesettingBuffer())
@@ -535,7 +543,9 @@ void LatexPreview::setActive(bool active) {
 }
 
 void LatexPreview::close() {
+    const bool asked = remoteRun_;
     stopRun();
+    if (!asked) stopHost();
     if (debounce_) g_source_remove(debounce_);
     debounce_ = 0;
     queued_ = false;
@@ -589,6 +599,10 @@ void LatexPreview::stopRun() {
         proc_ = nullptr;
     }
     runSrc_.clear();
+    if (remoteRun_) {
+        remoteRun_ = false;
+        stopHost();
+    }
     // Taken away now, not when the killed run reports back: by then a new run
     // for the same document may have written it again.
     removeScratch();
@@ -616,6 +630,7 @@ void LatexPreview::compileNow() {
     if (debounce_) g_source_remove(debounce_);
     debounce_ = 0;
     if (path_.empty()) return;
+    if (remote_.typeset) return compileRemote();
     const std::string tool = tectonicPath();
     if (tool.empty()) {
         showTectonicMissing();
@@ -752,6 +767,143 @@ void LatexPreview::finishCompile(Job* job, GBytes* output, bool ok) {
                                               "shows tectonic's log.");
 }
 
+// ---------------------------------------------------------------- over SSH
+
+void LatexPreview::stopHost() {
+    if (remote_.stop) remote_.stop(std::to_string(instance_));
+}
+
+void LatexPreview::reconnected() {
+    if (!remote_.typeset) return;
+    ++generation_;   // an answer the lost link still owes is stale
+    remoteRun_ = false;
+    runSrc_.clear();
+    if (active_ && !path_.empty()) compileNow();
+}
+
+// What the host cannot do or did not: the words in the log page, the bar
+// saying why, and nothing to download (the machine that needs tectonic is the
+// host, and it has no offer yet).
+void LatexPreview::showRemoteProblem(const std::string& text, const std::string& status) {
+    problems_.clear();
+    problemFiles_.clear();
+    clearMarks();
+    gtk_widget_set_visible(warnButton_, FALSE);
+    fillRows(problemsBox_, false);
+    gtk_text_buffer_set_text(gtk_text_view_get_buffer(GTK_TEXT_VIEW(logView_)),
+                             text.c_str(), (int)text.size());
+    gtk_stack_set_visible_child_name(GTK_STACK(stack_), "log");
+    setStatus(status, false);
+    setButton("Recompile", true);
+}
+
+void LatexPreview::compileRemote() {
+    const std::string why = remote_.unavailable ? remote_.unavailable() : std::string();
+    auto refuse = [this](const std::string& text) {
+        remoteRun_ = false;
+        runSrc_.clear();
+        failure_ = text;
+        showRemoteProblem(text, "Cannot typeset on " + remote_.host);
+        tellTypeset(nullptr, text);
+        answerWaiters(text);
+    };
+    if (!why.empty()) return refuse(why);
+    missing_ = false;
+    if (remoteRun_) { queued_ = true; return; }
+    queued_ = false;
+    const std::string src = bufferText();
+    const unsigned gen = ++generation_;
+    std::shared_ptr<LatexPreview*> alive = alive_;
+    remoteRun_ = true;
+    runSrc_ = src;
+    const bool sent = remote_.typeset(std::to_string(instance_), gen,
+        [alive, gen, src](bool got, Shared::TypesetReply&& reply) {
+            LatexPreview* self = *alive;
+            if (!self || gen != self->generation_) return;   // stopped, or a newer ask
+            self->finishRemote(got, std::move(reply), src);
+        });
+    if (!sent) return refuse(Shared::typesetLostText(remote_.host));
+    setStatus("Typesetting on " + remote_.host + "…", true);
+    tellTypeset(nullptr, "");
+}
+
+void LatexPreview::finishRemote(bool got, Shared::TypesetReply&& reply, const std::string& src) {
+    remoteRun_ = false;
+    runSrc_.clear();
+    if (!got) {   // the link went: Reconnect typesets again
+        const std::string text = Shared::typesetLostText(remote_.host);
+        failure_ = text;
+        showRemoteProblem(text, "Disconnected from " + remote_.host);
+        tellTypeset(nullptr, text);
+        queued_ = false;
+        answerWaiters(text);
+        return;
+    }
+    if (reply.superseded || reply.stopped) {
+        if (queued_) compileNow();
+        else answerWaiters("The typeset was stopped.");
+        return;
+    }
+    if (reply.missing) {
+        missing_ = true;
+        failure_ = reply.error;
+        showRemoteProblem(reply.error, "tectonic was not found on " + remote_.host);
+        tellTypeset(nullptr, failure_);
+        queued_ = false;
+        answerWaiters(reply.error);
+        return;
+    }
+
+    std::string problem;
+    Shared::TypesetFiles files;
+    std::string err;
+    SyncTexIndex index;
+    if (reply.ok &&
+        Shared::writeTypesetFiles(reply, outDir(), false, &files, &err))
+        index = SyncTexIndex::parse(readGzipFile(files.synctex));
+    // SyncTeX names the host's files; a problem's file exists when TeX read it.
+    const std::string dir = dirName(path_);
+    auto exists = [&](const std::string& f) {
+        auto same = [&](const std::string& q) {
+            char* c = g_canonicalize_filename(q.c_str(), dir.c_str());
+            std::string out = c ? c : q;
+            g_free(c);
+            return out;
+        };
+        if (index.valid() && index.tagForFile(f, dir, same) != 0) return true;
+        std::string t;
+        return inputs_.text && inputs_.text(f, &t);
+    };
+    setProblems(reply.log, reply.transcript, src, reply.scratch, reply.ok, exists);
+
+    if (reply.ok && err.empty()) {
+        std::string loadErr;
+        if (pdf_->load(files.pdf, true, &loadErr)) {
+            if (pdfBytes_) g_bytes_unref(pdfBytes_);
+            pdfBytes_ = g_bytes_new(reply.pdf.data(), reply.pdf.size());
+            pdfSrc_ = src;
+            sync_ = std::move(index);
+            syncScratch_ = reply.scratch;   // the host's sibling beside the file: this tab's text
+            doc_ = LatexDoc::parse(pdfSrc_);
+            failure_.clear();
+            showDocument();
+            tellTypeset(pdfBytes_, "");
+        } else {
+            problem = "The PDF the host sent could not be read: " + loadErr;
+        }
+    } else if (reply.ok) {
+        problem = "The PDF could not be kept here: " + err;
+    } else {
+        problem = reply.log.empty() ? reply.error : reply.log;
+    }
+    if (!problem.empty()) showFailure(problem);
+    refreshWarnings(problem.empty());
+
+    if (queued_) compileNow();
+    else answerWaiters(problem.empty() ? "" : "The document did not typeset. The preview "
+                                              "shows tectonic's log.");
+}
+
 void LatexPreview::showDocument() {
     gtk_stack_set_visible_child_name(GTK_STACK(stack_), "pdf");
     setButton("Recompile", true);
@@ -780,11 +932,14 @@ void LatexPreview::showPagesStatus() {
 // ---------------------------------------------------------------- problems
 
 void LatexPreview::setProblems(const std::string& output, const std::string& transcript,
-                               const std::string& src, const std::string& sibling, bool) {
+                               const std::string& src, const std::string& sibling, bool,
+                               const std::function<bool(const std::string&)>& hostExists) {
     clearMarks();
     problems_ = LatexLog::collect(output, transcript);
     problemFiles_.clear();
-    auto exists = [](const std::string& f) { return g_file_test(f.c_str(), G_FILE_TEST_IS_REGULAR); };
+    std::function<bool(const std::string&)> exists = hostExists;
+    if (!exists)
+        exists = [](const std::string& f) { return g_file_test(f.c_str(), G_FILE_TEST_IS_REGULAR); };
     for (const LatexLog::Problem& pr : problems_)
         problemFiles_.push_back(LatexLog::sourcePath(pr.file, path_, sibling, exists));
     if (bufferText() == src) markLines(src);
@@ -974,18 +1129,18 @@ std::string LatexPreview::logText() const {
 
 void LatexPreview::onButton(GtkButton*, gpointer selfp) {
     LatexPreview* self = static_cast<LatexPreview*>(selfp);
-    if (!tectonicPath().empty()) self->compileNow();
+    if (self->remote_.typeset || !tectonicPath().empty()) self->compileNow();
     else if (kTectonicArch) self->downloadTectonic();
 }
 
 // ---------------------------------------------------------------- export
 
 void LatexPreview::pdfForBuffer(PdfCb done) {
-    if (pdfBytes_ && pdfSrc_ == bufferText() && !proc_) {
+    if (pdfBytes_ && pdfSrc_ == bufferText() && !running()) {
         done(pdfBytes_, "");
         return;
     }
-    if (tectonicPath().empty()) {
+    if (!remote_.typeset && tectonicPath().empty()) {
         done(nullptr, "tectonic is not installed. The LaTeX preview offers to download it.");
         return;
     }
@@ -998,7 +1153,7 @@ void LatexPreview::pdfForBuffer(PdfCb done) {
 }
 
 bool LatexPreview::typesettingBuffer() const {
-    return proc_ && runSrc_ == bufferText();
+    return running() && runSrc_ == bufferText();
 }
 
 // Called when a typeset ends with nothing queued after it. The buffer may have
@@ -1018,10 +1173,21 @@ static std::string realPathOf(const std::string& p) {
     return out;
 }
 
+// A window over SSH names files by the host's paths, which this machine's
+// disk knows nothing of: only their spelling is made the same.
+std::string LatexPreview::canon(const std::string& p) const {
+    if (!remote_.typeset) return realPathOf(p);
+    char* c = g_canonicalize_filename(p.c_str(), dirName(path_).c_str());
+    std::string out = c ? c : p;
+    g_free(c);
+    return out;
+}
+
 bool LatexPreview::readsFile(const std::string& file) const {
     if (!sync_.valid() || path_.empty()) return false;
-    if (realPathOf(file) == realPathOf(path_)) return true;
-    return sync_.tagForFile(file, dirName(path_), realPathOf) != 0;
+    auto same = [this](const std::string& f) { return canon(f); };
+    if (canon(file) == canon(path_)) return true;
+    return sync_.tagForFile(file, dirName(path_), same) != 0;
 }
 
 void LatexPreview::forwardSearch(const std::string& file, int line) {
@@ -1038,8 +1204,9 @@ void LatexPreview::forwardSearch(const std::string& file, int line) {
 void LatexPreview::doForward(const std::string& file, int line) {
     forwardFound_ = 0;
     int tag = 0;
-    if (file.empty() || realPathOf(file) == realPathOf(path_)) tag = sync_.tagForPath(syncScratch_);
-    else tag = sync_.tagForFile(file, dirName(path_), realPathOf);
+    auto same = [this](const std::string& f) { return canon(f); };
+    if (file.empty() || canon(file) == canon(path_)) tag = sync_.tagForPath(syncScratch_);
+    else tag = sync_.tagForFile(file, dirName(path_), same);
     if (!tag) { setStatus("This file is not part of the typeset document", false); return; }
     int found = 0;
     const std::vector<SyncTexBox> boxes = sync_.boxesForLine(tag, line, &found);
@@ -1280,6 +1447,18 @@ std::string LatexPreview::inputFileForTag(int tag) const {
     if (written.empty()) return "";
     const std::string dir = dirName(path_);
     std::string p = written[0] == '/' ? written : dir + "/" + written;
+    if (remote_.typeset) {
+        // On the host's disk, which is not looked at here: a file TeX read
+        // as a part of the document (a package or a class is not).
+        const std::string real = canon(p);
+        if (real == canon(path_) || real == canon(syncScratch_)) return "";
+        const std::string ext = real.substr(real.find_last_of('.') == std::string::npos ? real.size()
+                                                                                        : real.find_last_of('.'));
+        const std::string name = baseNameOf(real);
+        if (!ext.empty() && ext != ".tex" && ext != ".ltx" && ext != ".latex") return "";
+        if (name.empty() || name[0] == '.') return "";
+        return real;
+    }
     if (!g_file_test(p.c_str(), G_FILE_TEST_IS_REGULAR)) return "";
     const std::string real = realPathOf(p);
     if (real == realPathOf(path_) || real == realPathOf(syncScratch_)) return "";
@@ -1305,7 +1484,9 @@ std::vector<std::string> LatexPreview::inputFiles() const {
 const LatexDoc* LatexPreview::docOfInputFile(const std::string& file, std::string* source) {
     std::string src;
     bool have = inputs_.text && inputs_.text(file, &src);
-    if (!have) {
+    if (!have && remote_.typeset) {
+        if (!remote_.read || !remote_.read(file, &src)) return nullptr;
+    } else if (!have) {
         gchar* data = nullptr;
         gsize n = 0;
         if (!g_file_get_contents(file.c_str(), &data, &n, nullptr)) return nullptr;
@@ -1329,8 +1510,8 @@ void LatexPreview::doubleClick(int page, double x, double y) {
     }
     // SyncTeX's lines belong to the source the PDF was typeset from; with the
     // buffer ahead of it, they could point at the wrong text.
-    if (bufferText() != pdfSrc_ || proc_) {
-        if (!proc_) compileNow();
+    if (bufferText() != pdfSrc_ || running()) {
+        if (!running()) compileNow();
         setStatus("The preview is catching up with your edits; try again in a moment", true);
         return;
     }
@@ -1578,7 +1759,9 @@ void LatexPreview::commitInputEdit(const std::string& text, bool adding) {
     const std::string name = baseNameOf(file);
     std::string now;
     const bool read = inputs_.text && inputs_.text(file, &now);
-    if (!read) {
+    if (!read && remote_.typeset) {
+        if (!remote_.read || !remote_.read(file, &now)) now = "\x01";   // unreadable: never the text the box opened on
+    } else if (!read) {
         gchar* data = nullptr;
         gsize n = 0;
         if (g_file_get_contents(file.c_str(), &data, &n, nullptr)) {

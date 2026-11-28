@@ -4946,6 +4946,18 @@ GTK's preview using it is slice 2, the Mac's after (HANDOFF 178).
   preview or its tab closes (the host does it too on DocClose and
   disconnect; send it anyway for a preview closed with its document still
   open).
+- **The GTK side (slice 2, HANDOFF 179)**: `Link::typesetAsync(doc, view,
+  gen, done)` (the answer pumped with the other reads; `done(false, {})`
+  when the link is lost first) and `Link::hostTypesets()`;
+  `LatexPreview::RemoteHost` (Latex.h) is what `Editor::makeLatex` gives a
+  remote window's preview: `unavailable()` (too old, lost), `typeset`,
+  `stop`, `read`. The view is the preview's instance number. One run at a
+  time as locally (a change during a run queues one more); the host's
+  `superseded` and `stopped` are dropped. Check: `remote_ssh`'s LaTeX block
+  (a stand-in tectonic that records the sibling's text, the folder's
+  listing and its working folder; typing, a failing run, a slow run
+  stopped by switching the preview off and by closing the tab, the link
+  dropped and reconnected, a host with no tectonic).
 - **Checks**: core `hosttypeset:run` (the held text beside the file, the
   disk's untouched, the apps' arguments and the file's folder as cwd, the
   sibling there during the run and gone after, the work folder empty, the
