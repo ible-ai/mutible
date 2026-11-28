@@ -112,6 +112,9 @@ public:
                            std::function<void(bool got, Shared::TypesetReply&&)> done)> typeset;
         // The preview or its tab is closed (Client::stopTypeset).
         std::function<void(const std::string& view)> stop;
+        // Asks the host to download and install tectonic (Client::requestTypesetInstall);
+        // `done(got, reply)` as typeset's. False when it was not sent.
+        std::function<bool(std::function<void(bool got, Shared::TypesetInstallReply&&)> done)> install;
         // A file's text on the host (Link::readText), for an \input file.
         std::function<bool(const std::string& path, std::string* text)> read;
     };
@@ -183,6 +186,10 @@ public:
     bool openWarningRow(int index);
     bool marksShown() const { return marked_; }
     // Where the hidden sibling and the output folder are (tests).
+    // The bar's button (Recompile, Download…), and a press of it, for tests.
+    std::string buttonLabel() const { return gtk_button_get_label(GTK_BUTTON(button_)); }
+    bool buttonSensitive() const { return gtk_widget_get_sensitive(button_); }
+    void pressButton() { onButton(GTK_BUTTON(button_), this); }
     std::string siblingPathForTest() const { return scratchPath(); }
     std::string outDirForTest() const { return outDir(); }
     // The next typeset sweeps a dead process's folders again, as a launch's
@@ -218,6 +225,9 @@ private:
     void compileRemote();
     void finishRemote(bool got, Shared::TypesetReply&& reply, const std::string& src);
     void showRemoteProblem(const std::string& text, const std::string& status);
+    void showRemoteMissing(const Shared::TypesetReply& reply);
+    void downloadRemote();
+    void finishRemoteInstall(bool got, Shared::TypesetInstallReply&& reply);
     std::string canon(const std::string& p) const;   // the spelling two names of one file share
     std::string scratchPath() const;   // the hidden sibling
     std::string outDir() const;        // where tectonic writes, per document
@@ -331,6 +341,7 @@ private:
     bool typesettingBuffer() const;
     bool downloading_ = false;
     bool missing_ = false;          // the last attempt found no tectonic
+    bool remoteOffer_ = false;      // over SSH: the log page offers tectonic's download on the host
 
     // What is on screen: the PDF's bytes, the source it was typeset from, and
     // that source's SyncTeX and structure.

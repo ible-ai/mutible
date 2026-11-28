@@ -31,21 +31,13 @@ namespace {
 // tectonic is pinned so the download is reproducible, at the Mac's version;
 // any tectonic already on the machine is preferred over ours. The musl builds
 // are static, so they run on any distribution without extra libraries (the
-// glibc build wants libgraphite2). The checksums are the ones GitHub publishes
-// for the release's assets.
-constexpr const char* kTectonicVersion = "0.17.0";
-#if defined(__x86_64__)
-constexpr const char* kTectonicArch = "x86_64-unknown-linux-musl";
-constexpr const char* kTectonicSha256 =
-    "8533d07f9ccbd7a65824b9e0459041bca34af1eb33daba48f59215593753a3b7";
-#elif defined(__aarch64__)
-constexpr const char* kTectonicArch = "aarch64-unknown-linux-musl";
-constexpr const char* kTectonicSha256 =
-    "b10954a95404f3ab2328d2fa59a5ebab8e657f893fab096f98be8db7c0c979b8";
-#else
-constexpr const char* kTectonicArch = nullptr;   // no download offered
-constexpr const char* kTectonicSha256 = nullptr;
-#endif
+// glibc build wants libgraphite2). The pins (version, release, the checksum
+// GitHub publishes for the asset) are the core's (SessionTypeset.h), which the
+// host's own download over SSH uses too.
+const Shared::TectonicPin kPin = Shared::hostTectonicPin();
+const char* const kTectonicVersion = kPin.version.c_str();
+const char* const kTectonicArch = kPin.valid() ? kPin.arch.c_str() : nullptr;   // null: no download offered
+const char* const kTectonicSha256 = kPin.valid() ? kPin.sha256.c_str() : nullptr;
 
 constexpr guint kDebounceMs = 600;   // the Mac's 0.6 s
 
@@ -797,6 +789,56 @@ void LatexPreview::showRemoteProblem(const std::string& text, const std::string&
     setButton("Recompile", true);
 }
 
+// The host has no tectonic and can download one: the same offer as a local
+// preview's, naming the machine, the build and where it goes there. The
+// button is the consent, as it is here.
+void LatexPreview::showRemoteMissing(const Shared::TypesetReply& reply) {
+    showRemoteProblem(
+        "The LaTeX preview needs tectonic, a single-binary TeX engine.\n\n" + reply.error +
+            "\n\nmutible can download the official build (tectonic " + reply.installVersion + "), about 10 MB, onto " +
+            remote_.host + (reply.installPath.empty() ? std::string() : ", into " + dirName(reply.installPath)) +
+            ". The download runs on " + remote_.host + ", with its own curl.\n\n"
+            "The first document you typeset also downloads the LaTeX packages it uses, roughly 40 MB, "
+            "which tectonic caches for later.",
+        "tectonic was not found on " + remote_.host);
+    remoteOffer_ = true;
+    setButton(("Download tectonic on " + remote_.host + "…").c_str(), true);
+}
+
+void LatexPreview::downloadRemote() {
+    if (downloading_ || !remote_.install) return;
+    std::shared_ptr<LatexPreview*> alive = alive_;
+    const bool sent = remote_.install([alive](bool got, Shared::TypesetInstallReply&& reply) {
+        if (LatexPreview* self = *alive) self->finishRemoteInstall(got, std::move(reply));
+    });
+    if (!sent) return showRemoteProblem(Shared::typesetLostText(remote_.host), "Cannot reach " + remote_.host);
+    downloading_ = true;
+    setStatus("Downloading tectonic on " + remote_.host + "…", true);
+    setButton(("Download tectonic on " + remote_.host + "…").c_str(), false);
+    const std::string text = "Downloading tectonic on " + remote_.host + "…\n\nThe download runs there, with its own curl.";
+    gtk_text_buffer_set_text(gtk_text_view_get_buffer(GTK_TEXT_VIEW(logView_)), text.c_str(), (int)text.size());
+}
+
+void LatexPreview::finishRemoteInstall(bool got, Shared::TypesetInstallReply&& reply) {
+    downloading_ = false;
+    if (!got) {
+        const std::string text = Shared::typesetLostText(remote_.host);
+        failure_ = text;
+        showRemoteProblem(text, "Disconnected from " + remote_.host);
+        remoteOffer_ = false;
+        return;
+    }
+    if (!reply.ok) {
+        showFailure("Could not install tectonic on " + remote_.host + ".\n\n" + reply.error +
+                    "\n\nYou can also install it there yourself and put it on its PATH.");
+        setStatus("Could not install tectonic on " + remote_.host, false);
+        setButton(("Download tectonic on " + remote_.host + "…").c_str(), reply.reason != "nopin");
+        return;
+    }
+    remoteOffer_ = false;
+    compileNow();
+}
+
 void LatexPreview::compileRemote() {
     const std::string why = remote_.unavailable ? remote_.unavailable() : std::string();
     auto refuse = [this](const std::string& text) {
@@ -808,7 +850,9 @@ void LatexPreview::compileRemote() {
         answerWaiters(text);
     };
     if (!why.empty()) return refuse(why);
+    if (downloading_) return;   // tectonic is being installed there: the install typesets when it is done
     missing_ = false;
+    remoteOffer_ = false;
     if (remoteRun_) { queued_ = true; return; }
     queued_ = false;
     const std::string src = bufferText();
@@ -847,7 +891,8 @@ void LatexPreview::finishRemote(bool got, Shared::TypesetReply&& reply, const st
     if (reply.missing) {
         missing_ = true;
         failure_ = reply.error;
-        showRemoteProblem(reply.error, "tectonic was not found on " + remote_.host);
+        if (reply.canInstall && remote_.install) showRemoteMissing(reply);
+        else showRemoteProblem(reply.error, "tectonic was not found on " + remote_.host);
         tellTypeset(nullptr, failure_);
         queued_ = false;
         answerWaiters(reply.error);
@@ -1129,7 +1174,8 @@ std::string LatexPreview::logText() const {
 
 void LatexPreview::onButton(GtkButton*, gpointer selfp) {
     LatexPreview* self = static_cast<LatexPreview*>(selfp);
-    if (self->remote_.typeset || !tectonicPath().empty()) self->compileNow();
+    if (self->remote_.typeset && self->remoteOffer_ && !self->downloading_) self->downloadRemote();
+    else if (self->remote_.typeset || !tectonicPath().empty()) self->compileNow();
     else if (kTectonicArch) self->downloadTectonic();
 }
 

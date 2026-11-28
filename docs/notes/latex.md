@@ -63,7 +63,7 @@ found through that list.
   (`.tex`, `.ltx`, `.latex` only), since the host's disk is not looked at
   per click. An `\input` file's text for a click comes from its tab, else
   `Link::readText`. Problems name files by what SyncTeX read. Missing tectonic
-  shows `reply.error` in the log page (no download, slice 3), an old host
+  shows `reply.error` in the log page (with the download offer, slice 3, below), an old host
   `typesetTooOldText`, a lost link `typesetLostText`; `Editor::rehost` calls
   `LatexPreview::reconnected`, which typesets again on the new host (the
   document's id changes with the host, so the calls look the link and id up
@@ -103,6 +103,15 @@ found through that list.
   Mac's disk whether to drop `/private`, so `/private/tmp/x` there would
   come back `/tmp/x` whenever this Mac has a `/tmp/x`, and no longer match
   the tab's path.
+- **Over SSH a missing tectonic is offered for download on the host**
+  (HANDOFF 180, `docs/notes/session-host.md`, "The install"): the same
+  words as the local offer, naming the machine, tectonic's version and the
+  folder there; the button is the consent. The host downloads (its own curl
+  or wget), checks the pinned SHA-256 (the core's `tectonicPins()`; the
+  Mac's `kTectonicSha256` is a second copy of the same values), unpacks
+  with its tar and renames the one file into its managed folder. The Mac
+  session wires it from `Client::requestTypesetInstall` and
+  `typesetInstallAnswer` as the notes say.
 - **Unknown commands are looked through, not skipped**: `LatexDoc` skips only
   known machinery (`\label`, `\includegraphics`, `\setlength`, ...) and enters
   the first braced argument `looksLikeProse` accepts (not `{0.5em}`, `{l}`,

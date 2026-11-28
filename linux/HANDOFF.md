@@ -34,6 +34,10 @@ releases what is listed and clears it.
 - GTK: the LaTeX preview works in a window over SSH, typeset by the host
   with its own tectonic (item 179; the Mac's after, the managed download
   there after that).
+- Core and GTK: a missing tectonic on the host is offered for download there,
+  run by the host (curl or wget, the pinned SHA-256, tar, a rename into its
+  managed folder; `Client::requestTypesetInstall`, item 180). The Mac session
+  wires its side from `docs/notes/session-host.md`, "The install".
 
 ## Where it stands
 
@@ -9683,3 +9687,24 @@ tectonic, an old host and a lost link show their words in the log page; no
 download offer (slice 3). After a Reconnect the preview typesets again.
 Check: `remote_ssh`'s LaTeX block. What needs a person: how it looks, real
 ssh, a real tectonic there.
+
+### 180. A missing tectonic is downloaded by the host (November 2026)
+
+Slice 3 of the LaTeX preview over SSH. The pins moved into the core
+(`tectonicPins()`, `hostTectonicPin()`; GTK's `Latex.cpp` reads them, the
+Mac's `Latex.mm` still has its own copy of the same four values), and
+`installTectonic` in `SessionTypeset.cpp` is what FsRead's
+`typesetInstall` runs on a worker: the host's curl (else wget) with fixed
+arguments, the SHA-256 against the pin, its tar for the one file, a rename
+into its managed folder; nothing partial is left, one at a time.
+`Client::requestTypesetInstall()` and `typesetInstallAnswer()` are new, the
+existing calls are as they were; a `missing` typeset answer also carries
+`canInstall`, `version` and `installPath`. GTK: `Link::typesetInstallAsync`,
+`RemoteHost::install`, the log page's offer and the button that is its
+consent (`LatexPreview::showRemoteMissing`, `downloadRemote`,
+`finishRemoteInstall`). No file was added, so the Mac CLI's list, the
+Linux Makefile and meson.build are as they were. Checks: core
+`hosttypeset:install`, `remote_ssh`'s last LaTeX block (a file:// stand-in
+archive held to its own hash through `MUTIBLE_TECTONIC_DOWNLOAD(_SHA256)`).
+What needs a person: a real download from GitHub on a real machine, how the
+offer looks.

@@ -315,7 +315,7 @@ void Host::onRead(ClientId c, Message& m) {
     if (op == "replace") return onReplace(c, m);
     if (op == "git") return onGit(c, m);
     if (op == "format") return onFormat(c, m);
-    if (op == "typeset" || op == "typesetStop") return onTypeset(c, m);
+    if (op == "typeset" || op == "typesetStop" || op == "typesetInstall") return onTypeset(c, m);
     if (isFileOp(op)) return onFileOp(c, m);
     if (isWorkerRead(op)) {
         // Quick Open's list and Find in Folder, on a worker: answered as it
@@ -1836,6 +1836,36 @@ void Host::onTypeset(ClientId c, Message& m) {
     const std::string view = m.json["view"].asString();
     if (m.json["op"].asString() == "typesetStop") {
         typesets_.stop(c, view);   // answered by nothing
+        return;
+    }
+    if (m.json["op"].asString() == "typesetInstall") {
+        auto refuseInstall = [&](const std::string& why, const char* reason) {
+            Message r;
+            r.kind = Kind::FsData;
+            r.req = m.req;
+            r.window = m.window;
+            r.json = Json::object();
+            r.json.set("op", Json("typesetInstall"));
+            r.json.set("error", Json(why));
+            r.json.set("reason", Json(reason));
+            send(c, std::move(r));
+        };
+        // It downloads and writes a program on this machine: an app's window only.
+        auto who = renderers_.find(c);
+        if (who == renderers_.end() || who->second.readOnly || who->second.guest)
+            return refuseInstall("Only an app's window installs tectonic on the host.", "readonly");
+        if (!workers_) workers_ = std::make_unique<ReadWorkers>();
+        std::vector<std::string> env = ownEnv_.empty() ? processEnvironment() : ownEnv_;
+        std::string why;
+        const bool started = workers_->startTask(
+            c, m.req, m.window,
+            [env = std::move(env)](std::atomic<bool>& cancel, Json* json, std::string* bytes) {
+                TypesetAnswer a = installTectonic(env, cancel);
+                *json = std::move(a.json);
+                *bytes = std::move(a.bytes);
+            },
+            &why, kMaxGitJobs);
+        if (!started) refuseInstall(why, "busy");
         return;
     }
     auto refuse = [&](const std::string& why, const char* reason) {

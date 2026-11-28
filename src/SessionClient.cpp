@@ -1121,6 +1121,27 @@ void Client::stopTypeset(const std::string& view, std::uint64_t window) {
     sendNow(std::move(m));
 }
 
+std::uint64_t Client::requestTypesetInstall(std::uint64_t window) {
+    if (!hostTypesets()) return 0;
+    Message m;
+    m.kind = Kind::FsRead;
+    m.window = window;
+    m.json = Json::object();
+    m.json.set("op", Json("typesetInstall"));
+    m.req = ++nextReq_;
+    const std::uint64_t req = m.req;
+    queue(std::move(m));
+    pump();
+    return req;
+}
+
+bool Client::typesetInstallAnswer(std::uint64_t req, TypesetInstallReply* out) {
+    Json a;
+    if (!readAnswer(req, &a)) return false;
+    if (out) *out = typesetInstallReplyFrom(a);
+    return true;
+}
+
 bool Client::readAnswer(std::uint64_t req, Json* out, std::string* bytes) {
     auto it = replies_.find(req);
     if (it == replies_.end() || it->second.kind != Kind::FsData) return false;

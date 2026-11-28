@@ -352,6 +352,16 @@ public:
     // window sends it as its preview or its tab closes; the host also does it
     // when this renderer closes the document or goes.
     void stopTypeset(const std::string& view, std::uint64_t window = 0);
+    // Download and install the pinned tectonic on the host's machine
+    // (SessionTypeset.h, "the install"): FsRead's "typesetInstall", to offer
+    // when a typeset's reply says `missing` (and `canInstall`). It runs the
+    // host's curl, so it takes a while: poll typesetInstallAnswer(req, &r)
+    // as for typeset; it is answered once, with ok or the host's reason and
+    // words (error). 0,
+    // sending nothing, when the host does not (hostTypesets). A typeset sent
+    // after an ok answer finds the new tectonic.
+    std::uint64_t requestTypesetInstall(std::uint64_t window = 0);
+    bool typesetInstallAnswer(std::uint64_t req, TypesetInstallReply* out);
     // A guest's Save As: the document written to `rel` ('/'-separated from
     // `window`'s folder, which it must be held inside: SessionFiles.h's
     // newFilePath, with dotfiles only when `hidden`), after every edit this

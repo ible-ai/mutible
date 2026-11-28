@@ -110,7 +110,7 @@ void removeTree(const std::string& path) {
     }
 }
 
-bool makeDirs(const std::string& path) {
+bool makeDirs(const std::string& path, mode_t mode = 0700) {
     if (path.empty()) return false;
     std::string cur;
     std::size_t at = 0;
@@ -118,7 +118,7 @@ bool makeDirs(const std::string& path) {
         const std::size_t slash = path.find('/', at);
         const std::size_t end = slash == std::string::npos ? path.size() : slash;
         cur = path.substr(0, end);
-        if (!cur.empty() && ::mkdir(cur.c_str(), 0700) != 0 && errno != EEXIST) return false;
+        if (!cur.empty() && ::mkdir(cur.c_str(), mode) != 0 && errno != EEXIST) return false;
         if (slash == std::string::npos) break;
         at = slash + 1;
     }
@@ -288,6 +288,195 @@ std::string findTectonic(const std::vector<std::string>& env, std::string* tried
     return std::string();
 }
 
+// ---------------------------------------------------------------- installing tectonic
+
+const std::vector<TectonicPin>& tectonicPins() {
+    static const std::vector<TectonicPin> pins = {
+        {"0.17.0", "x86_64-unknown-linux-musl", "8533d07f9ccbd7a65824b9e0459041bca34af1eb33daba48f59215593753a3b7"},
+        {"0.17.0", "aarch64-unknown-linux-musl", "b10954a95404f3ab2328d2fa59a5ebab8e657f893fab096f98be8db7c0c979b8"},
+        {"0.17.0", "aarch64-apple-darwin", "a3f1cac7c5678f01661a92212f58480ae3b0634115d880dbc59e2953ded45667"},
+        {"0.17.0", "x86_64-apple-darwin", "7c90ef5b6ddb1eb1937e4337add5237b79338e4b9676459fa91187d24d6cdf80"},
+    };
+    return pins;
+}
+
+TectonicPin hostTectonicPin() {
+#if defined(__APPLE__) && (defined(__aarch64__) || defined(__arm64__))
+    const char* arch = "aarch64-apple-darwin";
+#elif defined(__APPLE__) && defined(__x86_64__)
+    const char* arch = "x86_64-apple-darwin";
+#elif defined(__linux__) && defined(__x86_64__)
+    const char* arch = "x86_64-unknown-linux-musl";
+#elif defined(__linux__) && defined(__aarch64__)
+    const char* arch = "aarch64-unknown-linux-musl";
+#else
+    const char* arch = nullptr;
+#endif
+    if (arch)
+        for (const TectonicPin& p : tectonicPins())
+            if (p.arch == arch) return p;
+    return TectonicPin();
+}
+
+std::string managedTectonicPath(const std::vector<std::string>& env) { return managedTectonic(env); }
+
+std::vector<std::string> tectonicFetchCommand(const TectonicPin& pin, const std::string& archive,
+                                              const std::vector<std::string>& env, const ServerFs& fs) {
+    const std::string home = homeFor(env);
+    const std::vector<std::string> dirs = serverSearchDirs(lookup(env, "PATH"), home, fs);
+    const std::string curl = findServerProgram("curl", dirs, home, fs);
+    if (!curl.empty())
+        return {curl, "-fsSL", "--proto", "=https", "--proto-redir", "=https", "--retry", "2",
+                "--max-filesize", std::to_string(std::size_t(200) << 20), "-o", archive, pin.url()};
+    const std::string wget = findServerProgram("wget", dirs, home, fs);
+    if (!wget.empty()) return {wget, "-q", "--https-only", "-O", archive, pin.url()};
+    return {};
+}
+
+namespace {
+
+std::atomic<bool> gInstalling{false};
+constexpr std::size_t kMaxTectonicArchive = std::size_t(200) << 20;
+constexpr int kInstallTimeoutMs = 10 * 60 * 1000;
+
+// The last words of a tool's complaint, for the answer.
+std::string toolWords(const ProgramRun& r, const std::string& fallback) {
+    std::string t = validUtf8(r.launchError.empty() ? r.err : r.launchError);
+    while (!t.empty() && (t.back() == '\n' || t.back() == '\r' || t.back() == ' ')) t.pop_back();
+    if (t.size() > 600) t.erase(0, t.size() - 600);
+    return t.empty() ? fallback : t;
+}
+
+bool writeWholeFile(const std::string& path, const std::string& bytes) {
+    const int fd = ::open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+    if (fd < 0) return false;
+    std::size_t at = 0;
+    while (at < bytes.size()) {
+        const ssize_t n = ::write(fd, bytes.data() + at, bytes.size() - at);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) break;
+        at += (std::size_t)n;
+    }
+    const bool ok = at == bytes.size() && ::close(fd) == 0;
+    if (!ok) ::unlink(path.c_str());
+    return ok;
+}
+
+}  // namespace
+
+TypesetAnswer installTectonic(const std::vector<std::string>& env, const std::atomic<bool>& cancel) {
+    TypesetAnswer a;
+    a.json = Json::object();
+    a.json.set("op", Json("typesetInstall"));
+    auto fail = [&](const char* reason, const std::string& why) {
+        a.json.set("error", Json(why));
+        a.json.set("reason", Json(reason));
+        return a;
+    };
+    bool expected = false;
+    if (!gInstalling.compare_exchange_strong(expected, true))
+        return fail("busy", "tectonic is already being installed on " + hostName() + ".");
+    struct Release {
+        ~Release() { gInstalling.store(false); }
+    } release;
+
+    const TectonicPin pin = hostTectonicPin();
+    if (!pin.valid())
+        return fail("nopin", "There is no official tectonic build to download for " + hostName() +
+                                 "'s system; install tectonic there from its distribution or with cargo.");
+    const std::string dest = managedTectonic(env);
+    if (dest.empty()) return fail("nopath", hostName() + " has no home folder to put tectonic in.");
+    const std::string bin = dirNameOf(dest);
+    if (!makeDirs(bin, 0755)) return fail("write", "Could not make " + bin + " on " + hostName() + ".");
+
+    // A folder of its own beside the destination (so the move is a rename);
+    // whatever happens next, it goes with everything in it.
+    std::string tmpl = bin + "/.tectonic-install-XXXXXX";
+    std::vector<char> buf(tmpl.begin(), tmpl.end());
+    buf.push_back('\0');
+    if (!::mkdtemp(buf.data())) return fail("write", "Could not make a folder in " + bin + " on " + hostName() + ".");
+    const std::string staging = buf.data();
+    struct Cleanup {
+        std::string dir;
+        ~Cleanup() { removeTree(dir); }
+    } cleanup{staging};
+    const std::string archive = staging + "/" + pin.file();
+
+    const std::string home = homeFor(env);
+    const std::vector<std::string> dirs = serverSearchDirs(lookup(env, "PATH"), home, realServerFs());
+    const std::string over = lookup(env, "MUTIBLE_TECTONIC_DOWNLOAD");
+    const bool fromFile = over.compare(0, 7, "file://") == 0;
+    std::string want = pin.sha256;
+    if (fromFile) {
+        const std::string hashOver = lookup(env, "MUTIBLE_TECTONIC_DOWNLOAD_SHA256");
+        if (!hashOver.empty()) want = hashOver;
+        bool tooBig = false, exists = false;
+        const std::string bytes = readFile(over.substr(7), kMaxTectonicArchive, &tooBig, &exists);
+        if (!exists || tooBig || bytes.empty()) return fail("download", "The download could not be read.");
+        if (!writeWholeFile(archive, bytes))
+            return fail("write", "Could not write in " + bin + " on " + hostName() + ".");
+    } else {
+        const std::vector<std::string> argv = tectonicFetchCommand(pin, archive, env, realServerFs());
+        if (argv.empty())
+            return fail("nocurl", "Neither curl nor wget is installed on " + hostName() +
+                                      ", and one is needed to download tectonic there.");
+        const ProgramRun r = runProgram(argv, env, "/", std::string(), kInstallTimeoutMs, &cancel);
+        if (r.cancelled) return fail("stopped", "The download was stopped.");
+        if (r.timedOut) return fail("download", "The download took too long and was stopped.");
+        if (r.status != 0 || !r.launchError.empty())
+            return fail("download",
+                        "The download failed on " + hostName() + ".\n\n" + toolWords(r, "No reason was given."));
+    }
+    if (cancel.load()) return fail("stopped", "The download was stopped.");
+
+    // The archive must be the one the release published, byte for byte.
+    bool tooBig = false;
+    const std::string bytes = readFile(archive, kMaxTectonicArchive, &tooBig);
+    if (bytes.empty() || tooBig) return fail("download", "The download could not be read.");
+    if (sha256Hex(bytes) != want)
+        return fail("checksum", "The download did not match the checksum published for tectonic " + pin.version +
+                                    ", so it was thrown away.");
+
+    // Only the one file is taken out of it, by that machine's tar.
+    std::string tar = findServerProgram("tar", dirs, home, realServerFs());
+    if (tar.empty()) tar = isRunnable("/usr/bin/tar") ? "/usr/bin/tar" : "/bin/tar";
+    // tar runs gzip by its name: the standard folders are on its PATH even
+    // when the host's own is short.
+    std::vector<std::string> tarEnv;
+    for (const std::string& e : env)
+        if (e.compare(0, 5, "PATH=") != 0) tarEnv.push_back(e);
+    tarEnv.push_back("PATH=" + lookup(env, "PATH") + ":/usr/bin:/bin");
+    const ProgramRun t = runProgram({tar, "-xzf", archive, "-C", staging, "tectonic"}, tarEnv, staging, std::string(),
+                                    kInstallTimeoutMs, &cancel);
+    if (t.cancelled) return fail("stopped", "The install was stopped.");
+    const std::string unpacked = staging + "/tectonic";
+    struct stat st;
+    if (t.status != 0 || !t.launchError.empty())
+        return fail("unpack",
+                    "The download could not be unpacked on " + hostName() + ".\n\n" + toolWords(t, "tar failed."));
+    if (::lstat(unpacked.c_str(), &st) != 0 || !S_ISREG(st.st_mode))
+        return fail("unpack", "The download did not contain tectonic.");
+    ::chmod(unpacked.c_str(), 0755);
+    if (::rename(unpacked.c_str(), dest.c_str()) != 0)
+        return fail("write", "Could not move tectonic into " + bin + ": " + std::strerror(errno) + ".");
+    if (!isRunnable(dest)) return fail("write", "The download did not contain a tectonic that runs.");
+    a.json.set("ok", Json(true));
+    a.json.set("path", Json(dest));
+    a.json.set("version", Json(pin.version));
+    return a;
+}
+
+TypesetInstallReply typesetInstallReplyFrom(const Json& answer) {
+    TypesetInstallReply r;
+    r.ok = answer["ok"].asBool();
+    r.error = answer["error"].asString();
+    r.reason = answer["reason"].asString();
+    r.path = answer["path"].asString();
+    r.version = answer["version"].asString();
+    if (!r.ok && r.error.empty()) r.error = "The host could not install tectonic.";
+    return r;
+}
+
 // ---------------------------------------------------------------- the folders
 
 std::string typesetBaseFolder() {
@@ -426,6 +615,10 @@ TypesetAnswer runTypeset(const TypesetJob& job, TypesetSlot& slot, std::uint64_t
     const std::string tool = findTectonic(env, &tried);
     if (tool.empty()) {
         say("missing", "tectonic is not installed on " + hostName() + ". Looked for it in " + tried + ".");
+        const TectonicPin pin = hostTectonicPin();
+        a.json.set("canInstall", Json(pin.valid() && !managedTectonic(env).empty()));
+        a.json.set("version", Json(pin.version));
+        a.json.set("installPath", Json(managedTectonic(env)));
         return a;
     }
     if (job.path.empty() || job.path[0] != '/') {
@@ -573,6 +766,9 @@ TypesetReply typesetReplyFrom(const Json& answer, std::string&& bytes) {
     r.missing = answer["missing"].asBool();
     r.superseded = answer["superseded"].asBool();
     r.stopped = answer["stopped"].asBool();
+    r.canInstall = answer["canInstall"].asBool();
+    r.installVersion = answer["version"].asString();
+    r.installPath = answer["installPath"].asString();
     r.error = answer["error"].asString();
     r.log = answer["log"].asString();
     r.scratch = answer["scratch"].asString();

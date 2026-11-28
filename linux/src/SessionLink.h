@@ -205,6 +205,12 @@ public:
     // does not typeset (Client::hostTypesets: an older mutible there).
     using TypesetFn = std::function<void(bool got, Shared::TypesetReply&& reply)>;
     bool typesetAsync(Shared::DocId doc, const std::string& view, std::uint64_t gen, TypesetFn done);
+    // The host downloads and installs tectonic on its machine (Welcome flag
+    // 8192, Client::requestTypesetInstall): `done(true, reply)` from dispatch()
+    // when it is answered, `done(false, {})` when the link is lost first. False,
+    // calling nothing, when the link is lost or the host does not typeset.
+    using TypesetInstallFn = std::function<void(bool got, Shared::TypesetInstallReply&& reply)>;
+    bool typesetInstallAsync(TypesetInstallFn done);
     bool hostTypesets() const { return !lost() && client_->hostTypesets(); }
     // A tree's file operation on the host (Client::requestFileOp: rename,
     // move, delete, newFile, newFolder): `done(ok, answer)` as readAsync's,
@@ -250,7 +256,7 @@ public:
     // SessionLsp.h): never for a link that is lost.
     bool runsServers() const { return !lost() && client_->hostRunsServers(); }
     // Reads and streams still waiting (checks).
-    std::size_t pending() const { return reads_.size() + byteReads_.size() + typesets_.size() + streams_.size(); }
+    std::size_t pending() const { return reads_.size() + byteReads_.size() + typesets_.size() + installs_.size() + streams_.size(); }
 
     // For checks: the in-process host, null on a headless one
     // (SessionHost::diskWatchSettled).
@@ -387,6 +393,7 @@ private:
     std::map<std::uint64_t, std::function<void(bool, const Json&)>> reads_;
     std::map<std::uint64_t, BytesFn> byteReads_;
     std::map<std::uint64_t, TypesetFn> typesets_;
+    std::map<std::uint64_t, TypesetInstallFn> installs_;
     std::map<std::uint64_t, StreamFn> streams_;
     std::map<int, DiskFn> diskListeners_;
     std::map<int, FilesFn> filesListeners_;
