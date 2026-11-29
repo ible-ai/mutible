@@ -33,9 +33,19 @@ static const NSUInteger kMirrorMinDigits = 3;
 
 @interface MCMirrorPictureView : NSImageView
 @property(nonatomic, copy) void (^onPress)(NSEvent *event);
+@property(nonatomic, strong) NSColor *background;   // the editor's
 @end
 
 @implementation MCMirrorPictureView
+- (instancetype)initWithFrame:(NSRect)frame {
+    if ((self = [super initWithFrame:frame])) {
+        // macOS 14 stopped clipping a view to its bounds by default: a
+        // picture taken wider than the group (the browser opened beside
+        // it) was drawn over the editor next to it.
+        if (@available(macOS 14, *)) self.clipsToBounds = YES;
+    }
+    return self;
+}
 - (BOOL)acceptsFirstResponder { return NO; }
 // A press in a window that is not key acts at once too, as in the text.
 - (BOOL)acceptsFirstMouse:(NSEvent *)event { return YES; }
@@ -46,13 +56,29 @@ static const NSUInteger kMirrorMinDigits = 3;
 - (void)rightMouseDown:(NSEvent *)event {
     if (self.onPress) self.onPress(event);
 }
-// Drawn at the top left at its own size, as the editor showed it.
+// Drawn at the top left over the editor's background, at its own size, or
+// smaller to fit a group narrower than when it was taken (the sidebar or
+// the browser moved the bar since): the whole width of the page shows,
+// and nothing of the window behind it.
 - (void)drawRect:(NSRect)dirty {
+    if (self.background) {
+        [self.background setFill];
+        NSRectFillUsingOperation(dirty, NSCompositingOperationSourceOver);
+    }
     NSImage *img = self.image;
     if (!img) return;
     const NSSize s = img.size;
-    [img drawInRect:NSMakeRect(0, 0, s.width, s.height) fromRect:NSZeroRect
+    const CGFloat W = NSWidth(self.bounds);
+    const CGFloat scale = s.width > W && s.width > 0 ? W / s.width : 1;
+    [img drawInRect:NSMakeRect(0, 0, floor(s.width * scale), floor(s.height * scale))
+           fromRect:NSZeroRect
           operation:NSCompositingOperationSourceOver fraction:1 respectFlipped:YES hints:nil];
+}
+// A group resized redraws the picture whole, at its new scale.
+- (void)setFrameSize:(NSSize)size {
+    const BOOL changed = !NSEqualSizes(size, self.frame.size);
+    [super setFrameSize:size];
+    if (changed) self.needsDisplay = YES;
 }
 @end
 
@@ -433,6 +459,8 @@ static const NSUInteger kMirrorMinDigits = 3;
             numberColor:(NSColor *)numberColor font:(NSFont *)font
             lineNumbers:(BOOL)lineNumbers laneWidth:(CGFloat)laneWidth {
     _scrollView.panelColor = background;
+    _picture.background = background;
+    _picture.needsDisplay = YES;
     _gutter.layer.backgroundColor = gutterBackground.CGColor;
     _gutter.numberColor = numberColor;
     _gutter.laneWidth = laneWidth;
