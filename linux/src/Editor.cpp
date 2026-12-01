@@ -239,6 +239,13 @@ Editor::Editor(std::shared_ptr<SessionLink::Link> link) : link_(std::move(link))
     media_->pdfView()->setShownCallback(onPdfShown, this);
 #endif
     slot_ = gtk_stack_new();
+    // Sized by the page on screen only: a homogeneous stack counts the
+    // hidden pages' minimums too, so a page in a tab in the background (a
+    // review page's bar at a large git.font-size) held the editor, and the
+    // window, taller; with nothing set, the editor's least height went from
+    // 187 px to 73 in font_sizes' window (HANDOFF item 183).
+    gtk_stack_set_hhomogeneous(GTK_STACK(slot_), FALSE);
+    gtk_stack_set_vhomogeneous(GTK_STACK(slot_), FALSE);
     gtk_widget_set_hexpand(slot_, TRUE);
     gtk_widget_set_vexpand(slot_, TRUE);
     gtk_stack_add_named(GTK_STACK(slot_), scroller_, "text");

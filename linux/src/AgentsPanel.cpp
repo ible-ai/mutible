@@ -63,28 +63,39 @@ AgentsPanel::AgentsPanel(const std::string& folder) : model_(folder) {
     gtk_box_append(GTK_BOX(head), summary_);
     gtk_widget_set_margin_bottom(head, 6);
     gtk_box_append(GTK_BOX(root_), head);
-    // The plan usage forecast and its action, between the heading and the
-    // sessions (the Mac's MCUsageView).
+    // Under the heading, one scroll: the plan usage forecast and its action
+    // (the Mac's MCUsageView), the notice, and the sessions. The forecast's
+    // text, wrapped to the sidebar's width, was outside the sessions'
+    // scroller, so at a large agents.font-size it held the panel, and the
+    // window, taller (270 px at the default size, 1,357 at 30 points), and
+    // the sessions got what was left (HANDOFF item 183). Now they follow it
+    // down the same scroll; at the default size it looks as it did.
+    GtkWidget* body = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     usage_ = new UsageView();
-    gtk_box_append(GTK_BOX(root_), usage_->widget());
+    gtk_box_append(GTK_BOX(body), usage_->widget());
     notice_ = gtk_label_new("");
     gtk_label_set_wrap(GTK_LABEL(notice_), TRUE);
     gtk_label_set_xalign(GTK_LABEL(notice_), 0);
     gtk_widget_add_css_class(notice_, "minicode-procs-info");
     gtk_widget_set_margin_start(notice_, 10);
     gtk_widget_set_margin_end(notice_, 10);
-    gtk_box_append(GTK_BOX(root_), notice_);
+    gtk_box_append(GTK_BOX(body), notice_);
     list_ = gtk_list_box_new();
     gtk_list_box_set_selection_mode(GTK_LIST_BOX(list_), GTK_SELECTION_SINGLE);
     gtk_list_box_set_activate_on_single_click(GTK_LIST_BOX(list_), TRUE);
     gtk_widget_add_css_class(list_, "minicode-procs-list");
     g_signal_connect(list_, "row-activated", G_CALLBACK(onActivated), this);
+    gtk_box_append(GTK_BOX(body), list_);
     scroll_ = gtk_scrolled_window_new();
     gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroll_), GTK_POLICY_NEVER,
                                    GTK_POLICY_AUTOMATIC);
-    gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroll_), list_);
+    gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroll_), body);
     gtk_widget_set_vexpand(scroll_, TRUE);
     gtk_box_append(GTK_BOX(root_), scroll_);
+    // Page Up and Page Down in the list move by the scroll's page, as when
+    // the list was the scroller's own child.
+    gtk_list_box_set_adjustment(GTK_LIST_BOX(list_),
+                                gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(scroll_)));
 
     actions_ = g_simple_action_group_new();
     auto add = [this](const char* name, void (*fn)(GSimpleAction*, GVariant*, gpointer)) {
@@ -275,7 +286,7 @@ void AgentsPanel::rebuild() {
     gtk_label_set_text(GTK_LABEL(notice_),
                        AgentView::emptyText(snap->projectsMissing, snap->loaded, dir).c_str());
     gtk_widget_set_visible(notice_, snap->sessions.empty());
-    gtk_widget_set_visible(scroll_, !snap->sessions.empty());
+    gtk_widget_set_visible(list_, !snap->sessions.empty());
     // The forecast follows the same reloads while the panel shows (at most
     // one look in 5 s), and the action the settings file as it is.
     if (active_) usage_->refresh();
@@ -427,7 +438,7 @@ void AgentsPanel::openMenuFor(int row) {
 void AgentsPanel::onPressed(GtkGestureClick*, int, double x, double y, gpointer p) {
     auto* self = static_cast<AgentsPanel*>(p);
     graphene_point_t in = {(float)x, (float)y}, out;
-    if (gtk_widget_get_visible(self->scroll_) &&
+    if (gtk_widget_get_visible(self->list_) &&
         gtk_widget_compute_point(self->root_, self->list_, &in, &out))
         if (GtkListBoxRow* row = gtk_list_box_get_row_at_y(GTK_LIST_BOX(self->list_), (int)out.y)) {
             gtk_list_box_select_row(GTK_LIST_BOX(self->list_), row);

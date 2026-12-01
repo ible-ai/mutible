@@ -30,6 +30,7 @@
 #include "AgentsPanel.h"
 #include "AppSeam.h"
 #include "Editor.h"
+#include "FileTree.h"
 #include "FontPx.h"
 #include "GitPanel.h"
 #include "HintsColumns.h"
@@ -40,6 +41,8 @@
 #include "Settings.h"
 #include "TabStrip.h"
 #include "Zoom.h"
+
+#include <glib/gstdio.h>
 
 #include <cmath>
 #include <cstdio>
@@ -70,6 +73,13 @@ double gBase[kEls] = {};   // px with nothing set, measured in the first pass
 int gGitRowBefore = 0;
 
 std::string F() { return MCGuiProjectFile("fonts.txt"); }
+// A name far wider than the sidebar.
+std::string Long() {
+    return MCGuiProjectFile("a-name-much-longer-than-the-sidebar-is-wide-so-that-its-row-is-too.txt");
+}
+GtkAdjustment* treeSideways() {
+    return gtk_scrolled_window_get_hadjustment(GTK_SCROLLED_WINDOW(MCGuiApp().tree->widget()));
+}
 std::string replaceAll(std::string s, const std::string& from, const std::string& to) {
     for (size_t at = 0; (at = s.find(from, at)) != std::string::npos; at += to.size())
         s.replace(at, from.size(), to);
@@ -92,15 +102,27 @@ GtkWidget* drawnRow(GtkWidget* root) {
     return nullptr;
 }
 
-// The label on screen under `root` whose text holds `text` (an Agents row's
-// title, after its disclosure triangle).
-GtkWidget* labelHolding(GtkWidget* root, const char* text) {
+// The label under `root` whose text holds `text` (an Agents row's title,
+// after its disclosure triangle), on screen unless `anywhere`.
+GtkWidget* labelHolding(GtkWidget* root, const char* text, bool anywhere = false) {
     for (GtkWidget* c = gtk_widget_get_first_child(root); c; c = gtk_widget_get_next_sibling(c)) {
-        if (GTK_IS_LABEL(c) && strstr(gtk_label_get_text(GTK_LABEL(c)), text) && MCGuiOnScreen(c))
+        if (GTK_IS_LABEL(c) && strstr(gtk_label_get_text(GTK_LABEL(c)), text) &&
+            (anywhere || MCGuiOnScreen(c)))
             return c;
-        if (GtkWidget* l = labelHolding(c, text)) return l;
+        if (GtkWidget* l = labelHolding(c, text, anywhere)) return l;
     }
     return nullptr;
+}
+
+// The Agents panel's session row scrolled into view, as a reader scrolls to
+// it: the forecast above it shares its scroll and, at a large font, fills
+// the panel (AgentsPanel.cpp).
+void revealAgentRow() {
+    const MCGuiAppWindow w = MCGuiApp();
+    if (!w.agentsShown || !w.agents) return;
+    GtkWidget* l = labelHolding(w.agents->widget(), kAgentRow, true);
+    GtkWidget* port = l ? gtk_widget_get_ancestor(l, GTK_TYPE_VIEWPORT) : nullptr;
+    if (port && !MCGuiOnScreen(l)) gtk_viewport_scroll_to(GTK_VIEWPORT(port), l, nullptr);
 }
 
 // An element's text size in px as drawn now, or -1 while it is not on show.
@@ -116,6 +138,7 @@ double measure(El e) {
         return w.gitShown && w.git && MCGuiOnScreen(w.git->widget()) ? fontPx(w.git->widget()) : -1;
     case kAgents: {
         if (!w.agentsShown || !w.agents) return -1;
+        revealAgentRow();   // in a wait, the next look finds it on screen
         GtkWidget* l = labelHolding(w.agents->widget(), kAgentRow);
         return l ? fontPx(l) : -1;
     }
@@ -252,6 +275,101 @@ void visitAll(const std::string& phase, const Want& want, bool popups) {
     }
 }
 
+
+
+
+// ---- the window's size (no font key changes it)
+
+int gUsualW = 0, gUsualH = 0;   // the window as the suite found it
+int gSearchW = 0, gSearchH = 0; // Find in Folder's window with nothing set
+int gWantW = 0, gWantH = 0;     // the size the phase holds it at
+gint64 gFrameAt = 0;            // the window's frame count at the last change
+
+GtkWidget* appWindow() { return GTK_WIDGET(MCGuiApp().window); }
+gint64 frames() {
+    GdkFrameClock* clock = gtk_widget_get_frame_clock(appWindow());
+    return clock ? gdk_frame_clock_get_frame_counter(clock) : 0;
+}
+// What the window needs: its least width, and its least height at its width.
+void windowMinimum(int* w, int* h) {
+    gtk_widget_measure(appWindow(), GTK_ORIENTATION_HORIZONTAL, -1, w, nullptr, nullptr, nullptr);
+    gtk_widget_measure(appWindow(), GTK_ORIENTATION_VERTICAL, gtk_widget_get_width(appWindow()), h,
+                       nullptr, nullptr, nullptr);
+}
+
+// Queues the window `w` by `h` pixels (0: its usual size).
+void resizeWindow(int w, int h) {
+    MCGuiStep(w ? "the window " + std::to_string(w) + "x" + std::to_string(h)
+                : std::string("the window back to its usual size"), [w, h] {
+        gWantW = w ? w : gUsualW, gWantH = w ? h : gUsualH;
+        gtk_window_set_default_size(MCGuiApp().window, gWantW, gWantH);
+    });
+    MCGuiWait("the window that size", 10, [] {
+        return gtk_widget_get_width(appWindow()) == gWantW &&
+               gtk_widget_get_height(appWindow()) == gWantH;
+    });
+}
+
+// Queues a check that the window is still the size the phase set, and that
+// nothing in it needs more, once a frame was laid out after the last change.
+void checkWindow(const std::string& what) {
+    // Three frames: the first lays the change out (a size GTK wants then
+    // goes to the X server), the next ones come after its answer. A draw is
+    // asked for at each look, so the frames come with nothing else to do.
+    MCGuiWait(what + ": three frames since", 5, [] {
+        gtk_widget_queue_draw(appWindow());
+        return frames() >= gFrameAt + 3;
+    });
+    MCGuiStep(what + ": the window's size", [what] {
+        int minW = 0, minH = 0;
+        windowMinimum(&minW, &minH);
+        const int w = gtk_widget_get_width(appWindow()), h = gtk_widget_get_height(appWindow());
+        char line[300];
+        std::snprintf(line, sizeof line, "%s: the window %dx%d, needing %dx%d, held at %dx%d",
+                      what.c_str(), w, h, minW, minH, gWantW, gWantH);
+        if (what.find("nothing set") != std::string::npos || what.find("workbench") != std::string::npos)
+            MCGuiNote("%s", line);
+        MCGuiCheck(w == gWantW && h == gWantH && minW <= gWantW && minH <= gWantH, line, __FILE__,
+                   __LINE__);
+    });
+}
+
+// Queues a settings write (kBase and `extra`), noting the frame count.
+void writeSettings(const std::string& what, const std::string& extra) {
+    MCGuiStep(what, [extra] {
+        gFrameAt = frames();
+        MCGuiSetSettings(std::string(kBase) + extra);
+    });
+}
+
+// Queues the element `e` shown (its station; the Problems list on) or
+// hidden (the tree on show; the Problems list off; the popup closed).
+void showElement(El e, bool shown) {
+    if (e == kProblems) {
+        MCGuiStep(std::string("the Problems list ") + (shown ? "on" : "off"), [shown] {
+            gFrameAt = frames();
+            if (MCGuiApp().problems->shown() != shown) MCGuiApp().problems->toggle(false);
+        });
+        MCGuiWait("the Problems list as asked", 5, [shown] {
+            return (bool)gtk_widget_get_visible(MCGuiApp().problems->widget()) == shown;
+        });
+        return;
+    }
+    const Station own = e == kGit ? AtGit : e == kAgents ? AtAgents : e == kProcesses ? AtProcesses
+                      : e == kPalette ? AtPalette : e == kSearch ? AtSearch : e == kHints ? AtHints
+                      : AtTree;
+    // The tree is hidden under the Agents panel; every other element under
+    // the tree.
+    const Station at = shown ? own : e == kTree ? AtAgents : AtTree;
+    MCGuiStep("(the frame count before the change)", [] { gFrameAt = frames(); });
+    goTo(at);
+}
+
+// Queues closing whatever popup is open.
+void closePopups() {
+    for (Station s : {AtPalette, AtSearch, AtHints}) leave(s);
+}
+
 }  // namespace
 
 MC_GUI_SUITE(font_sizes) {
@@ -262,6 +380,27 @@ MC_GUI_SUITE(font_sizes) {
         if (MCGuiApp().agentsShown) MCGuiKey("ctrl+shift+a");
     });
     MCGuiWait("the panel is hidden", 5, [] { return !MCGuiApp().agentsShown; });
+    // ---- The tree never scrolls sideways. GTK keeps a list scrolled
+    // sideways anchored at its rows' far end: tree_drags' drag autoscroll
+    // left the tree 9 px right of 557, and this suite's font change, rows
+    // growing to 784 px, carried it to 236, every name out of view (the
+    // FLAKY [font_sizes] of 2026-11-30, HANDOFF item 183). Here a name wider
+    // than the sidebar, the tree nudged sideways as the drag did, then the
+    // font changed below: the names stay in view, the long one shortened.
+    MCGuiStep("a name wider than the sidebar", [] { MCGuiWriteFile(Long(), "long\n"); });
+    MCGuiBringTreeRow(Long());
+    MCGuiStep("the tree nudged 9 px sideways, as a drag's autoscroll did", [] {
+        GtkAdjustment* h = treeSideways();
+        gtk_adjustment_set_value(h, 9);
+        GtkWidget* l = MCGuiTreeRow(Long());
+        MCGuiNote("sideways: %.0f of %.0f, a page of %.0f; the long name %d px wide in %d",
+                  gtk_adjustment_get_value(h), gtk_adjustment_get_upper(h),
+                  gtk_adjustment_get_page_size(h), l ? gtk_widget_get_width(l) : -1,
+                  gtk_widget_get_width(MCGuiApp().tree->widget()));
+        GCHECK(gtk_adjustment_get_upper(h) <= gtk_adjustment_get_page_size(h));
+        GCHECK(gtk_adjustment_get_value(h) == 0);
+        GCHECK(l && pango_layout_is_ellipsized(gtk_label_get_layout(GTK_LABEL(l))));
+    });
     MCGuiStep("a session, a file, the owner's desktop font and scaling", [] {
         MCGuiDropAgents();
         gOldSettings = MCGuiReadFile(g_getenv("MUTIBLE_SETTINGS"));
@@ -303,6 +442,18 @@ MC_GUI_SUITE(font_sizes) {
                         [done](int, std::string, std::string) { done(); });
     });
 
+    goTo(AtTree);   // fonts.txt's row on screen, at the new font
+    MCGuiBringTreeRow(Long());
+    MCGuiStep("after the font change, no sideways scroll and the names in view", [] {
+        GtkAdjustment* h = treeSideways();
+        MCGuiNote("sideways after the font change: %.0f of %.0f, a page of %.0f",
+                  gtk_adjustment_get_value(h), gtk_adjustment_get_upper(h),
+                  gtk_adjustment_get_page_size(h));
+        GCHECK(gtk_adjustment_get_value(h) == 0);
+        GtkWidget* l = MCGuiTreeRow(Long());
+        GCHECK(l && pango_layout_is_ellipsized(gtk_label_get_layout(GTK_LABEL(l))));
+    });
+
     // ---- Nothing set: every side panel at the tree's size.
     for (int si = AtTree; si <= AtHints; si++) {
         const Station s = (Station)si;
@@ -331,6 +482,10 @@ MC_GUI_SUITE(font_sizes) {
             if (s == AtGit)
                 if (GtkWidget* row = drawnRow(w.git->widget()))
                     gGitRowBefore = gtk_widget_get_height(row);
+            if (s == AtSearch) {
+                gSearchW = gtk_widget_get_width(w.search->window());
+                gSearchH = gtk_widget_get_height(w.search->window());
+            }
         });
         leave(s);
     }
@@ -400,6 +555,71 @@ MC_GUI_SUITE(font_sizes) {
     });
     visitAll("every key auto", [](El x) { return gBase[x]; }, true);
 
+    // ---- No font key changes the window's size. Each key at 30 points,
+    // written while its element is hidden and then shown, and while it is
+    // shown and then hidden, at the window's usual size and at a small one:
+    // the window keeps its size and needs no more than it. A hidden panel's
+    // least height made the window grow (720 to 990 px at agents.font-size
+    // = 20), and the status bar's least width with statusbar.font-size.
+    MCGuiStep("the window's usual size", [] {
+        gUsualW = gtk_widget_get_width(appWindow());
+        gUsualH = gtk_widget_get_height(appWindow());
+        MCGuiNote("the window %dx%d", gUsualW, gUsualH);
+    });
+    for (int small = 0; small <= 1; small++) {
+        if (small) resizeWindow(640, 420);
+        else MCGuiStep("held at its usual size", [] { gWantW = gUsualW, gWantH = gUsualH; });
+        goTo(AtTree);
+        checkWindow(small ? "640x420, nothing set" : "nothing set");
+        for (int ei = -1; ei < kEls; ei++) {
+            // -1: workbench.font-size, every element at once (hidden: the
+            // tree on show; shown: the Agents panel).
+            const El e = ei < 0 ? kAgents : (El)ei;
+            const std::string key = ei < 0 ? "workbench.font-size" : Settings::fontSizeKey(kElement[e]);
+            const std::string at = (small ? std::string("640x420, ") : std::string()) + key + " = 30";
+            const bool hides = e != kStatus && e != kTabs;
+            const Want want = [e](El x) { return x == e ? wantPx(x, 30) : -1; };
+            auto drawn = [e, want, at](const char* how) {
+                if (e == kTree) MCGuiBringTreeRow(F());
+                MCGuiWait(at + " " + how + ": " + kNames[e] + " drawn at 30 points", 10,
+                          [e, want] { return matches(e, want); });
+            };
+            // Written while hidden, then shown.
+            if (hides) {
+                showElement(e, false);
+                writeSettings(at + " written, " + kNames[e] + " hidden", key + " = 30\n");
+                checkWindow(at + ", written while hidden");
+                showElement(e, true);
+                drawn("then shown");
+                checkWindow(at + ", then shown");
+                closePopups();
+                writeSettings(at + " taken out", "");
+            }
+            // Written while shown, then hidden.
+            showElement(e, true);
+            writeSettings(at + " written, " + kNames[e] + " on show", key + " = 30\n");
+            drawn("written while shown");
+            if (e == kSearch)
+                MCGuiStep(at + ": Find in Folder's window", [at] {
+                    GtkWidget* sw = MCGuiApp().search->window();
+                    MCGuiNote("%s: Find in Folder's window %dx%d", at.c_str(),
+                              gtk_widget_get_width(sw), gtk_widget_get_height(sw));
+                    GCHECK(gtk_widget_get_width(sw) == gSearchW && gtk_widget_get_height(sw) == gSearchH);
+                });
+            checkWindow(at + ", written while shown");
+            if (hides) {
+                closePopups();
+                showElement(e, false);
+                checkWindow(at + ", then hidden");
+            }
+            closePopups();
+            writeSettings(at + " taken out", "");
+            showElement(kProblems, true);
+        }
+        goTo(AtTree);
+    }
+    resizeWindow(0, 0);
+
     MCGuiStep("(cleanup) the settings, the desktop's font, the session, the repository", [] {
         MCGuiSetSettings(gOldSettings);
         GtkSettings* gs = gtk_settings_get_default();
@@ -416,6 +636,7 @@ MC_GUI_SUITE(font_sizes) {
         else EnvLock::envUnset("MUTIBLE_CLAUDE_TMP");
         MCGuiRemoveProjectRepository();
         MCGuiResetFolderSearch();
+        g_remove(Long().c_str());
     });
     MCGuiWait("the Problems list as it was, the Agents panel hidden", 10, [] {
         return !MCGuiApp().agentsShown &&
@@ -423,3 +644,4 @@ MC_GUI_SUITE(font_sizes) {
     });
     MCGuiStep("the hidden Agents panel dropped", [] { MCGuiDropAgents(); });
 }
+
