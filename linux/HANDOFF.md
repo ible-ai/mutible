@@ -29,14 +29,19 @@ The last release is v1.6.28 (db8e6a4, 2026-11-28), which carried #381 to
 download). Each Linux PR merged since adds its line here; the next Mac
 session releases what is listed and clears it.
 
-- Core only: the panels' font sizes in settings.conf, workbench.font-size
+- Core and GTK: the panels' font sizes in settings.conf, workbench.font-size
   under tree., git., search., agents., processes., problems., palette.,
   hints., statusbar. and tabs.font-size (`Settings::fontSize(FontElement,
-  platformDefault)`, `docs/notes/settings-and-keys.md`). Visible so far only
-  in the default file and in View > Adjust Settings, which lists Agents,
-  Processes, Find in Folder, Problems, Command Palette and Shortcut Hints,
-  each opening at its key, on both systems; GTK's panels apply the keys in
-  the next PR, the Mac's after (ROADMAP.md).
+  platformDefault)`, `docs/notes/settings-and-keys.md`). View > Adjust
+  Settings lists Agents, Processes, Find in Folder, Problems, Command
+  Palette and Shortcut Hints, each opening at its key, on both systems. GTK
+  applies every key live (item 183), and with nothing set its side panels
+  now all read at the desktop's interface font, as the tree does: the
+  Agents, Processes and Problems panels were a fixed 12px, about 60% of
+  the tree under GNOME's text scaling; the status bar is 92% of it, and a
+  right click on the Agents, Processes or Problems panel or a Find in
+  Folder row opens Adjust Settings at its own keys. The Mac's half after
+  (ROADMAP.md); the Evidence page's wiring waits for its rewrite (item 184).
 
 ## Where it stands
 
@@ -9714,3 +9719,74 @@ offer looks.
 - **The harness** (`checkWhatSuiteLeft`): an app window a suite left (already a LEAK) is now closed after it, its tabs closed first without asking and its terminals' question off, so a failed suite's window is not every later suite's.
 - **Checks.** A control (the old step, waiting for the tab to be marked deleted before the close) failed "gone" every time, and with the harness's closing test_gutter, latin1_files and window_title after it passed (they had cascaded in CI); with the fix tree_focus, test_gutter, latin1_files and window_title passed in order three times; sessions, session_browser, host_reattach, tabs, tree_edits and remote_ssh passed (853).
 
+### 183. The panels' font sizes on GTK (November 2026)
+
+The owner's (2026-11-30): "The size of different fonts should be
+adjustable by a font size per-panel or element within settings.conf ...
+the "Agents" panel uses a tiny font size compared to the other panels."
+The core's half is the commit before (`Settings::fontSize`,
+`fontSizeSet`, `FontElement`); this applies it, and retunes the defaults.
+
+Why the Agents panel was tiny: `.minicode-procs label { font-size: 12px }`
+(the Agents and Processes panels share the class), and the Problems list's
+12px, beside a tree in the desktop's interface font. GTK's CSS scales pt
+and em by gtk-xft-dpi, which carries GNOME's text scaling, and never px:
+on the owner's ThinkPad (Ubuntu Sans 11, text-scaling-factor 1.356, 130
+dpi) the tree was 19.9 px and the Agents panel 12 px, 60% of it. Now every
+side panel (tree, Source Control, Find in Folder, Agents, Processes,
+Problems), the palette's rows and the tab titles are the desktop's font
+when the file sets nothing, and every smaller line is in em of its element:
+counts, captions and port numbers 0.9, headings 0.8, the usage forecast's
+action 0.95, the palette's field 1.08, its keys 0.92 and headings 0.85, the
+editor find bar's buttons and count 0.85 and 0.92, the sidebar icons' badge
+0.7. The status bar is 92% (VS Code's 12 to 13), was a fixed 12px.
+
+`theme::fontSizeRules` (ThemeCss.cpp, part of the stylesheet) gives an
+element's root `font-size: <n>pt` only when `fontSizeSet`, with the points
+written by hand for the locale (`cssPoints`, as `cssColor`): the tree and
+its Focus on Folder bar; `.minicode-git`, `.minicode-git-page` (new, on
+ChangeReviewPage's bar and note row: its diff stays at the editor's size)
+and Line History's popover; `window.minicode-search`; `.minicode-agents`
+and `.minicode-processes` (new classes beside `.minicode-procs`);
+`.minicode-problems`; `.minicode-status` (else 92%); `.minicode-tab`
+(tabs.font-size, now through `fontSize(Tabs)`, so workbench.font-size
+reaches it). A panel's popover menus go back to `font-size: initial`.
+PalettePanel's own sheet does palette.font-size, its list's height growing
+with the font (`kMaxRows` rows at `fontPx * 1.95`); main.cpp's
+`showHintsText` does hints.font-size, before the editor's zoom. All of it
+follows a settings reload as the colors do (`applyStylesheet`).
+
+Source Control's rows are drawn with Pango (GitPanel's `drawRow`,
+`drawGraphRow`): `makeLayout` takes em of the panel's font now (`fontPx`,
+the new header-only FontPx.h), not px (names 1, folders 0.88, the status
+letter 0.96, headings and labels 0.8), and the rows' heights follow the
+font, never under the old 22 and 26 (`rowHeight`: 1.65 and 1.95 em); a row
+drawn in a new font queues `applyRowHeights` from an idle, since a size
+changed while GTK draws is lost.
+
+Right click: the Agents and Processes panels' menus end with Adjust
+Settings at their own surfaces (were "tree"), the Problems list has one
+(`Appearance::attachMenu`, "problems"), and a Find in Folder row's menu ends
+with it ("search"; the window is its own, so the button activates the
+editor window's `win.adjustsettings`).
+
+Not here: the Evidence page (EvidencePage.cpp is being rewritten as one
+scroll on `linux-evidence-one-scroll`, item 184). Once both are in, its
+chrome (title, summary, the session's rows, its headings) takes a class
+such as `minicode-agents-page`, added to the Agents element's roots in
+`fontSizeRules`, with its smaller lines in em and its code at the editor's
+size. GTK has no page of what a session changed in a file
+(LineHistoryView.h), so there is nothing else for agents.font-size.
+
+Checks: the `font_sizes` GUI suite, at the owner's font and scaling set
+through GtkSettings (Ubuntu Sans 11, gtk-xft-dpi 130), sizes measured from
+each widget's Pango context: unset, an Agents row's label equals a tree
+row's, and so do Source Control, Processes, Problems, Find in Folder, the
+palette and the tabs, the status bar 0.92 of it, the hints the desktop's
+size; each key alone moves only its element (the side panels, Problems,
+the status bar and the tabs looked at for each); workbench.font-size moves
+all, an own key beats it, `auto` on every key puts all back; Source
+Control's drawn row grows with git.font-size. Unit group
+`theme:font-sizes` (no fixed px left in the stylesheet, the rules' text).
+What needs a person: the proportions on the real screen, under Wayland
+with the real text scaling, and at a large workbench.font-size.

@@ -49,6 +49,7 @@ std::string ageText(double then, double now) {
 AgentsPanel::AgentsPanel(const std::string& folder) : model_(folder) {
     root_ = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     gtk_widget_add_css_class(root_, "minicode-procs");
+    gtk_widget_add_css_class(root_, "minicode-agents");   // agents.font-size (ThemeCss)
     gtk_widget_set_hexpand(root_, TRUE);
     gtk_widget_set_vexpand(root_, TRUE);
     GtkWidget* head = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
@@ -351,7 +352,7 @@ void AgentsPanel::onActivated(GtkListBox*, GtkListBoxRow* row, gpointer p) {
 
 void AgentsPanel::popup(GMenu* menu, double x, double y) {
     dropMenu();
-    Appearance::addItem(menu, "tree");
+    Appearance::addItem(menu, "agents");   // at agents.font-size, then the sidebar's colors
     menu_ = gtk_popover_menu_new_from_model(G_MENU_MODEL(menu));
     gtk_popover_set_has_arrow(GTK_POPOVER(menu_), FALSE);
     gtk_widget_set_halign(menu_, GTK_ALIGN_START);

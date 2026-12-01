@@ -5,6 +5,7 @@
 #include "GitPanel.h"
 
 #include "EditorTabs.h"
+#include "FontPx.h"   // the rows' font: git.font-size, else the desktop's
 
 #include <limits.h>
 #include <stdlib.h>
@@ -39,14 +40,16 @@ void setColor(cairo_t* cr, const Rgba& c) {
     cairo_set_source_rgba(cr, c.r / 255.0, c.g / 255.0, c.b / 255.0, c.a);
 }
 
-// A layout in the widget's own font at `px` pixels, `weight`, cut to
-// `maxW` pixels with an ellipsis at `mode` (maxW <= 0 means no limit).
-PangoLayout* makeLayout(GtkWidget* w, const std::string& text, double px, PangoWeight weight,
+// A layout in the widget's own font at `em` times its size, `weight`, cut
+// to `maxW` pixels with an ellipsis at `mode` (maxW <= 0 means no limit).
+// The Mac's sizes over its 12.5 point names: names 1, folders 0.88, the
+// status letter and "Show more" 0.96, headings and labels 0.8.
+PangoLayout* makeLayout(GtkWidget* w, const std::string& text, double em, PangoWeight weight,
                         double maxW, PangoEllipsizeMode mode) {
     PangoLayout* l = gtk_widget_create_pango_layout(w, nullptr);
     PangoFontDescription* fd = pango_font_description_copy(
         pango_context_get_font_description(pango_layout_get_context(l)));
-    pango_font_description_set_absolute_size(fd, px * PANGO_SCALE);
+    pango_font_description_set_absolute_size(fd, em * fontPx(w) * PANGO_SCALE);
     pango_font_description_set_weight(fd, weight);
     pango_layout_set_font_description(l, fd);
     pango_font_description_free(fd);
@@ -84,7 +87,7 @@ double drawPill(cairo_t* cr, GtkWidget* w, const Git::Ref& r, double x, double m
     const unsigned c = GitUi::pillColor(r.kind);
     std::string name = GitUi::validUtf8(r.name);
     if (r.kind == Git::RefKind::Tag) name = "tag " + name;
-    PangoLayout* l = makeLayout(w, name, 10, PANGO_WEIGHT_SEMIBOLD, 0, PANGO_ELLIPSIZE_NONE);
+    PangoLayout* l = makeLayout(w, name, 0.8, PANGO_WEIGHT_SEMIBOLD, 0, PANGO_ELLIPSIZE_NONE);
     int tw = 0, th = 0;
     pango_layout_get_pixel_size(l, &tw, &th);
     double textW = std::min<double>(tw, std::max(0.0, maxW - 10));
@@ -93,8 +96,9 @@ double drawPill(cairo_t* cr, GtkWidget* w, const Git::Ref& r, double x, double m
         pango_layout_set_width(l, (int)(textW * PANGO_SCALE));
         pango_layout_set_ellipsize(l, PANGO_ELLIPSIZE_MIDDLE);
     }
-    const double bw = textW + 10, bh = 14, by = midY - 7;
-    roundedRect(cr, x + 0.5, by + 0.5, bw - 1, bh - 1, 6.5);
+    const double bh = std::max(14.0, std::round(fontPx(w) * 1.12));
+    const double bw = textW + 10, by = midY - bh / 2;
+    roundedRect(cr, x + 0.5, by + 0.5, bw - 1, bh - 1, (bh - 1) / 2);
     if (r.current) {
         setColor(cr, c);
         cairo_fill(cr);
@@ -409,7 +413,11 @@ void GitPanel::build() {
         G_CALLBACK(+[](GtkSignalListItemFactory*, GObject* obj, gpointer selfp) {
             GtkListItem* item = GTK_LIST_ITEM(obj);
             GtkWidget* da = gtk_drawing_area_new();
-            gtk_drawing_area_set_content_height(GTK_DRAWING_AREA(da), 22);
+            GitPanel* self = static_cast<GitPanel*>(selfp);
+            // The panel's font as known now (the desktop's before its first
+            // style pass); a row drawn in another corrects every height.
+            if (self->rowFontPx_ <= 0) self->rowFontPx_ = fontPx(self->root_, 0);
+            gtk_drawing_area_set_content_height(GTK_DRAWING_AREA(da), self->rowHeight(false));
             gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(da), drawRow,
                 new std::shared_ptr<GitPanel*>(static_cast<GitPanel*>(selfp)->ref_),
                 [](gpointer h) { delete static_cast<std::shared_ptr<GitPanel*>*>(h); });
@@ -423,7 +431,7 @@ void GitPanel::build() {
             GtkWidget* da = gtk_list_item_get_child(item);
             const guint pos = gtk_list_item_get_position(item);
             const bool header = pos < self->rows_.size() && self->rows_[pos].header;
-            gtk_drawing_area_set_content_height(GTK_DRAWING_AREA(da), header ? 26 : 22);
+            gtk_drawing_area_set_content_height(GTK_DRAWING_AREA(da), self->rowHeight(header));
             gtk_list_item_set_selectable(item, !header);
             gtk_list_item_set_focusable(item, !header);
             const std::string tip = pos < self->rows_.size()
@@ -475,7 +483,9 @@ void GitPanel::build() {
         G_CALLBACK(+[](GtkSignalListItemFactory*, GObject* obj, gpointer selfp) {
             GtkListItem* item = GTK_LIST_ITEM(obj);
             GtkWidget* da = gtk_drawing_area_new();
-            gtk_drawing_area_set_content_height(GTK_DRAWING_AREA(da), 22);
+            GitPanel* self = static_cast<GitPanel*>(selfp);
+            if (self->rowFontPx_ <= 0) self->rowFontPx_ = fontPx(self->root_, 0);
+            gtk_drawing_area_set_content_height(GTK_DRAWING_AREA(da), self->rowHeight(false));
             gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(da), drawGraphRow,
                 new std::shared_ptr<GitPanel*>(static_cast<GitPanel*>(selfp)->ref_),
                 [](gpointer h) { delete static_cast<std::shared_ptr<GitPanel*>*>(h); });
@@ -611,6 +621,43 @@ void GitPanel::applySettings(const Settings& s) {
         if (GtkWidget* d = gtk_widget_get_first_child(c)) gtk_widget_queue_draw(d);
 }
 
+int GitPanel::rowHeight(bool header) const {
+    return header ? std::max(26, (int)std::lround(rowFontPx_ * 1.95))
+                  : std::max(22, (int)std::lround(rowFontPx_ * 1.65));
+}
+
+void GitPanel::noteRowFont(double px) {
+    if (std::fabs(px - rowFontPx_) < 0.01) return;
+    rowFontPx_ = px;
+    if (rowHeightsQueued_) return;
+    rowHeightsQueued_ = true;
+    // Not from the draw function itself: a size changed while GTK draws.
+    g_idle_add_full(G_PRIORITY_DEFAULT_IDLE, [](gpointer h) -> gboolean {
+        if (GitPanel* self = *static_cast<std::shared_ptr<GitPanel*>*>(h)->get()) {
+            self->rowHeightsQueued_ = false;
+            self->applyRowHeights();
+        }
+        return G_SOURCE_REMOVE;
+    }, new std::shared_ptr<GitPanel*>(ref_),
+       [](gpointer h) { delete static_cast<std::shared_ptr<GitPanel*>*>(h); });
+}
+
+void GitPanel::applyRowHeights() {
+    for (GtkWidget* c = gtk_widget_get_first_child(list_); c; c = gtk_widget_get_next_sibling(c)) {
+        GtkWidget* d = gtk_widget_get_first_child(c);
+        if (!d || !GTK_IS_DRAWING_AREA(d)) continue;
+        const int pos = positionOf(GTK_DRAWING_AREA(d));
+        const bool header = pos >= 0 && pos < (int)rows_.size() && rows_[pos].header;
+        gtk_drawing_area_set_content_height(GTK_DRAWING_AREA(d), rowHeight(header));
+    }
+    for (GtkWidget* c = gtk_widget_get_first_child(graphList_); c;
+         c = gtk_widget_get_next_sibling(c))
+        if (GtkWidget* d = gtk_widget_get_first_child(c))
+            if (GTK_IS_DRAWING_AREA(d))
+                gtk_drawing_area_set_content_height(GTK_DRAWING_AREA(d), rowHeight(false));
+    gtk_widget_queue_resize(root_);   // the list's share of the panel (its rows' sum)
+}
+
 void GitPanel::showGraph(bool show) {
     graphShown_ = show;
     for (GtkWidget* w : {graphLine_, graphHeading_, allToggle_, summaryLabel_, graphScroll_})
@@ -678,7 +725,7 @@ void GitPanel::layout(int W, int H) {
         return;
     }
     int content = 0;
-    for (const GitUi::Row& r : rows_) content += r.header ? 26 : 22;
+    for (const GitUi::Row& r : rows_) content += rowHeight(r.header);
     if (noticeH > 0) content = std::max(content, noticeH + 12);
     const int headH = 46;
     const int listH = std::min(content + 4, (int)std::max(70.0, (H - y - headH) * 0.5));
@@ -1529,10 +1576,11 @@ void GitPanel::drawRow(GtkDrawingArea* da, cairo_t* cr, int W, int H, gpointer h
     if (pos < 0 || pos >= (int)self->rows_.size()) return;
     const GitUi::Row& r = self->rows_[pos];
     GtkWidget* w = GTK_WIDGET(da);
+    self->noteRowFont(fontPx(w));
     if (r.header) {
         std::string title = GitUi::validUtf8(r.title);
         char* up = g_utf8_strup(title.c_str(), -1);
-        PangoLayout* l = makeLayout(w, up, 10, PANGO_WEIGHT_SEMIBOLD, W - 20,
+        PangoLayout* l = makeLayout(w, up, 0.8, PANGO_WEIGHT_SEMIBOLD, W - 20,
                                     PANGO_ELLIPSIZE_END);
         g_free(up);
         PangoAttrList* attrs = pango_attr_list_new();
@@ -1542,19 +1590,20 @@ void GitPanel::drawRow(GtkDrawingArea* da, cairo_t* cr, int W, int H, gpointer h
         setColor(cr, 0x9CA3AF);
         int tw = 0, th = 0;
         pango_layout_get_pixel_size(l, &tw, &th);
-        cairo_move_to(cr, 10, 5 + (16 - th) / 2.0);
+        cairo_move_to(cr, 10, (H - th) / 2.0);
         pango_cairo_show_layout(cr, l);
         g_object_unref(l);
         return;
     }
-    const double letterW = 22, mid = H / 2.0;
+    const double px = fontPx(w);
+    const double letterW = std::max(22.0, px * 1.65), mid = H / 2.0;
     std::string name = GitUi::validUtf8(baseName(r.path));
     std::string dir = GitUi::validUtf8(dirName(r.path));
     if (!r.origPath.empty())
         dir += (dir.empty() ? "" : "  ") + std::string("from ") + GitUi::validUtf8(r.origPath);
     std::string text = name;
     if (!dir.empty()) text += "  " + dir;
-    PangoLayout* l = makeLayout(w, text, 12.5, PANGO_WEIGHT_NORMAL,
+    PangoLayout* l = makeLayout(w, text, 1, PANGO_WEIGHT_NORMAL,
                                 std::max(1.0, W - 18 - letterW - 4), PANGO_ELLIPSIZE_END);
     PangoAttrList* attrs = pango_attr_list_new();
     if (!dir.empty()) {
@@ -1562,7 +1611,7 @@ void GitPanel::drawRow(GtkDrawingArea* da, cairo_t* cr, int W, int H, gpointer h
         muted->start_index = (guint)name.size();
         muted->end_index = (guint)text.size();
         pango_attr_list_insert(attrs, muted);
-        PangoAttribute* small = pango_attr_size_new_absolute(11 * PANGO_SCALE);
+        PangoAttribute* small = pango_attr_size_new_absolute((int)(0.88 * px * PANGO_SCALE));
         small->start_index = (guint)name.size();
         small->end_index = (guint)text.size();
         pango_attr_list_insert(attrs, small);
@@ -1575,7 +1624,7 @@ void GitPanel::drawRow(GtkDrawingArea* da, cairo_t* cr, int W, int H, gpointer h
     char letter[2] = {r.letter, 0};
     PangoLayout* ll = gtk_widget_create_pango_layout(w, letter);
     PangoFontDescription* fd = pango_font_description_from_string("Monospace Semi-Bold");
-    pango_font_description_set_absolute_size(fd, 12 * PANGO_SCALE);
+    pango_font_description_set_absolute_size(fd, 0.96 * px * PANGO_SCALE);
     pango_layout_set_font_description(ll, fd);
     pango_font_description_free(fd);
     setColor(cr, GitUi::letterColor(r.letter, r.unmerged));
@@ -1592,10 +1641,11 @@ void GitPanel::drawGraphRow(GtkDrawingArea* da, cairo_t* cr, int W, int H, gpoin
     const int pos = positionOf(da);
     if (!g || pos < 0) return;
     GtkWidget* w = GTK_WIDGET(da);
+    self->noteRowFont(fontPx(w));
     const double h = H, mid = std::floor(h / 2);
     if (pos >= (int)g->commits.size()) {
         PangoLayout* l = makeLayout(w, "Show " + std::to_string(GitUi::kGraphBatch) + " more…",
-                                    12, PANGO_WEIGHT_NORMAL, 0, PANGO_ELLIPSIZE_NONE);
+                                    0.96, PANGO_WEIGHT_NORMAL, 0, PANGO_ELLIPSIZE_NONE);
         setColor(cr, 0x4EA1F7);
         showCentered(cr, l, 18, mid);
         g_object_unref(l);
@@ -1683,7 +1733,7 @@ void GitPanel::drawGraphRow(GtkDrawingArea* da, cairo_t* cr, int W, int H, gpoin
             ++shown;
         }
         if (shown < it->second.size() && right - x > 20) {
-            PangoLayout* l = makeLayout(w, "+" + std::to_string(it->second.size() - shown), 10,
+            PangoLayout* l = makeLayout(w, "+" + std::to_string(it->second.size() - shown), 0.8,
                                         PANGO_WEIGHT_NORMAL, 0, PANGO_ELLIPSIZE_NONE);
             setColor(cr, 0x9CA3AF);
             x += showCentered(cr, l, x, mid) + 4;
@@ -1691,7 +1741,7 @@ void GitPanel::drawGraphRow(GtkDrawingArea* da, cairo_t* cr, int W, int H, gpoin
         }
     }
     if (right - x > 8) {
-        PangoLayout* l = makeLayout(w, GitUi::validUtf8(c.subject), 12.5, PANGO_WEIGHT_NORMAL,
+        PangoLayout* l = makeLayout(w, GitUi::validUtf8(c.subject), 1, PANGO_WEIGHT_NORMAL,
                                     right - x, PANGO_ELLIPSIZE_END);
         if (incoming) setColor(cr, 0x9CA3AF);
         else setColor(cr, self->text_);
@@ -1699,7 +1749,7 @@ void GitPanel::drawGraphRow(GtkDrawingArea* da, cairo_t* cr, int W, int H, gpoin
         g_object_unref(l);
     }
     if (outgoing || incoming) {
-        PangoLayout* l = makeLayout(w, outgoing ? "↑" : "↓", 12, PANGO_WEIGHT_SEMIBOLD,
+        PangoLayout* l = makeLayout(w, outgoing ? "↑" : "↓", 0.96, PANGO_WEIGHT_SEMIBOLD,
                                     0, PANGO_ELLIPSIZE_NONE);
         setColor(cr, outgoing ? 0x4EA1F7 : 0x73C991);
         showCentered(cr, l, W - 16, mid);

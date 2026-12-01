@@ -66,7 +66,25 @@ found through that list.
   its font size, so View > Adjust Settings reaches every key; the ports'
   right-click menus on those panels should name them (the Mac's Agents and
   Processes panels say `tree`, its Problems `terminal`, until its half is
-  done: ROADMAP.md).
+  done: ROADMAP.md). **GTK's half** (2026-11-30, `linux/HANDOFF.md` item
+  183, the `font_sizes` suite): `theme::fontSizeRules` (ThemeCss.cpp) puts
+  `font-size: <n>pt` on each element's root only when `fontSizeSet` (the
+  tree and its Focus on Folder bar, `.minicode-git` with
+  `.minicode-git-page` on the review page's bars and Line History's
+  popover, `window.minicode-search`, `.minicode-agents` and
+  `.minicode-processes`, which share `.minicode-procs`, `.minicode-problems`,
+  `.minicode-status`, `.minicode-tab`), and a panel's menus go back to
+  `font-size: initial`; PalettePanel's own sheet does the palette, main.cpp's
+  `showHintsText` the hints (`fontSize(Hints, desktopPoints) * zoom`).
+  Unset, every side panel is the desktop's interface font, the tree's: the
+  fixed 12px of the Agents, Processes and Problems panels (about 60% of the
+  tree under GNOME's text scaling of 1.36, since px never scales with
+  gtk-xft-dpi and pt does) went, the status bar is 92%, and every smaller
+  line (counts, captions, headings, the palette's keys, the find bar's
+  buttons) is in em of its element. Source Control's rows are drawn with
+  Pango at em of the panel's font (`fontPx`, FontPx.h), their heights
+  following it from an idle once a row draws in a new font. Trap: a size in
+  px in GTK CSS ignores the desktop's text scaling; write em, %, or pt.
 - **Themes**: `theme = <id>` (`kThemes`: dark-modern, dark-plus, monokai,
   solarized-dark, tomorrow-night-blue, light-modern, light-plus, quiet-light,
   solarized-light, mapped by hand from VS Code's files) gives every color; any
@@ -352,3 +370,4 @@ text is in place in its section.
 - Keys: the registry, keys.conf and the key monitor: **Trap** (the hints' search box on Linux): an input method types nothing for Alt+letter (`GDK_MODIFIER_INTENT_NO_TEXT_INPUT`), so a forwarded Alt+Z was lost.
 - Keys: the registry, keys.conf and the key monitor: **Trap** (the hints' keys on Linux): a monospace font gives a thin space a whole cell, so a key's spaces are drawn at half the keys' size.
 - Keys: the registry, keys.conf and the key monitor: **Trap** (the hints' columns on Linux): Pango's absolute line height does not make lines that mix fonts as tall as asked, so the columns are drawn a line at a time.
+- Settings: the panels' font sizes: **Trap** (GTK): a size in px in GTK CSS ignores the desktop's text scaling (gtk-xft-dpi scales pt and em, never px), so the Agents panel's fixed 12px read at about 60% of the tree under GNOME's 1.36; write em, %, or pt (`linux/HANDOFF.md` item 183).

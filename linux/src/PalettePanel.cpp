@@ -8,6 +8,7 @@
 #include "Commands.h"
 #include "DocumentView.h"
 #include "Editor.h"
+#include "FontPx.h"
 #include "Json.h"
 #include "Keys.h"
 #include "Settings.h"
@@ -357,30 +358,35 @@ void PalettePanel::applySettings(const Settings& s) {
     const std::string fieldText = theme::cssColor(s.text(Surface::Editor));
     std::string css;
     css += ".minicode-palette-sheet { background: none; }";
+    // Its size is palette.font-size, else workbench.font-size, else the
+    // desktop's interface font, the side panels' (fixed 13px rows and a
+    // 14px field until 2026-11-30, which a desktop's text scaling never
+    // reached). The field a little over the rows, the keys and headings
+    // under them, in em, as the Mac's 14, 13, 12 and 11 points.
     css += ".minicode-palette { background-color: " + theme::cssColor(box) +
            "; color: " + text + "; border: 1px solid #454545; border-radius: 7px; padding: 6px;"
-           " box-shadow: 0 4px 14px rgba(0,0,0,0.45); }";
+           " box-shadow: 0 4px 14px rgba(0,0,0,0.45);" +
+           theme::fontSizeDecl(s, FontElement::Palette) + " }";
     css += ".minicode-palette entry.minicode-palette-field { background-color: " +
            theme::cssColor(field) + "; background-image: none; color: " + fieldText +
            "; border: 1px solid " + kAccent + "; border-radius: 4px; box-shadow: none;"
-           " outline: none; min-height: 28px; padding: 0 8px; font-size: 14px; }";
+           " outline: none; min-height: 28px; padding: 0 8px; font-size: 1.08em; }";
     css += ".minicode-palette entry.minicode-palette-field placeholder { color: " +
            std::string(kMuted) + "; }";
     css += ".minicode-palette scrolledwindow, .minicode-palette listview { background: none; }";
     css += ".minicode-palette listview > row { padding: 0; min-height: 0; background: none;"
            " outline: none; }";
-    css += ".minicode-palette-row { min-height: " + std::to_string(kRowHeight) +
-           "px; padding: 0 10px; border-radius: 4px; }";
-    css += ".minicode-palette-row label { color: " + text + "; font-size: 13px; }";
+    css += ".minicode-palette-row { min-height: 1.95em; padding: 0 10px; border-radius: 4px; }";
+    css += ".minicode-palette-row label { color: " + text + "; }";
     css += ".minicode-palette-row:hover { background-color: rgba(255,255,255,0.05); }";
     css += ".minicode-palette-row.selected { background-color: rgba(78,161,247,0.28); }";
     css += ".minicode-palette-row label.minicode-palette-keys { color: " + std::string(kMuted) +
-           "; font-size: 12px; }";
+           "; font-size: 0.92em; }";
     css += ".minicode-palette-row.heading label { color: " + std::string(kMuted) +
-           "; font-size: 11px; font-weight: bold; }";
+           "; font-size: 0.85em; font-weight: bold; }";
     css += ".minicode-palette-row.heading:hover { background: none; }";
     css += ".minicode-palette-empty { color: " + std::string(kMuted) +
-           "; font-size: 13px; padding: 4px 10px; }";
+           "; padding: 4px 10px; }";
     gtk_css_provider_load_from_string(gCss, css.c_str());
 }
 
@@ -432,6 +438,12 @@ void PalettePanel::open(const std::string& text) {
     if (onOpenChanged) onOpenChanged(true);   // before anything is previewed
     open_ = true;
     gtk_widget_set_visible(sheet_, TRUE);
+    // kMaxRows rows before the list scrolls, at the palette's font
+    // (palette.font-size, else the desktop's): a row is kRowHeight at about
+    // 13 pixels and grows with the font (its min-height is in em).
+    gtk_scrolled_window_set_max_content_height(
+        GTK_SCROLLED_WINDOW(scroll_),
+        kMaxRows * std::max(kRowHeight, (int)std::lround(fontPx(list_) * 1.95)));
     gtk_widget_set_visible(box_, TRUE);
     gtk_widget_grab_focus(entry_);
     takeText(text);

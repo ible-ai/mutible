@@ -145,3 +145,4 @@ CsvHeaderSuite.cpp
 LargeMemorySuite.cpp
 RemoteSshSuite.cpp
 LineHistorySuite.cpp
+FontSizesSuite.cpp

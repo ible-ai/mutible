@@ -4,6 +4,8 @@
 // window, the worker threads, the list, and the tabs.
 #include "Search.h"
 
+#include "Appearance.h"
+
 #include "DocumentView.h"
 #include "EditSpans.h"
 #include "Editor.h"
@@ -1627,6 +1629,23 @@ void SearchPanel::showRowMenu(guint row, double x, double y) {
     gtk_box_append(GTK_BOX(box), gtk_separator_new(GTK_ORIENTATION_HORIZONTAL));
     add("Dismiss", 2);
     add("Dismiss File", 3);
+    // Adjust Settings at search.font-size, as every panel's menu ends. The
+    // window is its own, so the item asks the editor window's action.
+    gtk_box_append(GTK_BOX(box), gtk_separator_new(GTK_ORIENTATION_HORIZONTAL));
+    GtkWidget* adjust = gtk_button_new_with_label(Appearance::kItemLabel);
+    gtk_widget_add_css_class(adjust, "flat");
+    gtk_label_set_xalign(GTK_LABEL(gtk_button_get_child(GTK_BUTTON(adjust))), 0.0);
+    g_object_set_data(G_OBJECT(adjust), "minicode-search-panel", this);
+    g_signal_connect(adjust, "clicked", G_CALLBACK(+[](GtkButton* button, gpointer popp) {
+        auto* self = static_cast<SearchPanel*>(g_object_get_data(G_OBJECT(button),
+                                                                 "minicode-search-panel"));
+        gtk_popover_popdown(GTK_POPOVER(popp));
+        if (self && self->parent_)
+            gtk_widget_activate_action(GTK_WIDGET(self->parent_),
+                                       (std::string("win.") + Appearance::kAction).c_str(), "s",
+                                       "search");
+    }), pop);
+    gtk_box_append(GTK_BOX(box), adjust);
     gtk_popover_set_child(GTK_POPOVER(pop), box);
     gtk_widget_set_parent(pop, listView_);
     const GdkRectangle at = {(int)x, (int)y, 1, 1};

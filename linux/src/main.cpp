@@ -4679,10 +4679,12 @@ static void showHintsText(App* app) {
     std::vector<HintRow> rows = hintsRows(app);
     app->hintsRoom = hintsRoom(app);
     app->hintsColumns->setModifierColors(theme::hintsModifierColors(g.settings->settings()));
-    // The desktop's size at the editor's zoom, to the half point (the Mac's
-    // 12 * MCZoomScale, rounded so).
+    // hints.font-size, else workbench.font-size, else the desktop's size,
+    // at the editor's zoom, to the half point (the Mac's 12 * MCZoomScale,
+    // rounded so).
     const double scale = Zoom::previewScale();
-    app->hintsColumns->show(rows, app->hintsRoom, std::round(Zoom::desktopPoints() * scale * 2) / 2,
+    const double base = g.settings->settings().fontSize(FontElement::Hints, Zoom::desktopPoints());
+    app->hintsColumns->show(rows, app->hintsRoom, std::round(base * scale * 2) / 2,
                             scale, app->hintsSearch ? app->hintsSearch->query() : std::string());
 }
 
