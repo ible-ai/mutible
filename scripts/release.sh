@@ -187,16 +187,17 @@ fi
 echo "==> Running the core tests"
 make test
 
-# The GUI checks (mac/tests/gui) take a few minutes and put no window on screen.
-# CI runs them on every push; when it has passed on this commit they are not
-# run again here.
-HEAD_SHA="$(git rev-parse HEAD)"
-CI="$(gh run list --repo "$APP_REPO" --workflow CI --commit "$HEAD_SHA" \
-          --json conclusion --jq '.[0].conclusion' 2>/dev/null || true)"
-if [ "$CI" = "success" ]; then
-    echo "==> CI passed on $(git rev-parse --short HEAD); not running the GUI checks again"
+# The GUI checks (mac/tests/gui) take a few minutes and the keyboard, and put
+# no window on screen. The nightly run on this Mac (scripts/ci-nightly-mac.sh,
+# since GitHub's CI stopped on 2026-12-01) runs them; when it has passed on
+# this tree (a merge commit of an up-to-date branch has the branch's tree)
+# they are not run again here.
+HEAD_TREE="$(git rev-parse 'HEAD^{tree}')"
+NIGHTLY_PASSED="${MUTIBLE_NIGHTLY_DIR:-$HOME/.cache/mutible-nightly}/passed"
+if grep -q "^$HEAD_TREE " "$NIGHTLY_PASSED" 2>/dev/null; then
+    echo "==> The nightly checks passed on this tree; not running the GUI checks again"
 else
-    echo "==> CI has not passed on $(git rev-parse --short HEAD) (${CI:-no run}); running the GUI checks"
+    echo "==> The nightly checks have not passed on this tree; running the GUI checks"
     make guitest
 fi
 
