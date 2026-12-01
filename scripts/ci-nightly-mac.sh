@@ -126,6 +126,9 @@ for t in "${targets[@]}"; do
     mkdir -p "$runlogs"
     cp -R "$tree/build/ci-local/." "$runlogs/" 2>/dev/null
     cp "$STATE/runs/last-output.log" "$runlogs/output.log"
+    # The sanitizer and g++ builds are 850 MB of the worktree's 1 GB, on an
+    # internal disk with a few GB free: rebuilt each night instead.
+    rm -rf "$tree/build/test-asan" "$tree/build/test-tsan" "$tree/build/test-gcc"
     if [ "$result" = 0 ]; then
         passed=$((passed + 1))
         [ "$quick" = 0 ] && echo "$treesha $sha $ref $(date +%Y-%m-%dT%H:%M)" >>"$STATE/passed"
