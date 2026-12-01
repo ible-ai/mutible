@@ -41,6 +41,36 @@ struct Rgba {
 enum class Surface { Titlebar, Sidebar, Editor, Terminal, Browser, Statusbar };
 constexpr int kSurfaceCount = 6;
 
+// The panels and pages around the editor and the terminal whose text has a
+// size the settings file can set (Settings::fontSize), each by a key of its
+// own (Settings::fontSizeKey), with workbench.font-size under them all:
+//   Tree       tree.font-size: the file tree.
+//   Git        git.font-size: the Source Control panel, the pages it opens in
+//              the editor's slot (the review of every change, a commit), and
+//              Show Line History's box beside the gutter.
+//   Search     search.font-size: Find in Folder (and Replace in Folder).
+//   Agents     agents.font-size: the Agents panel with its usage forecast,
+//              and the pages it opens in the editor's slot (a session's
+//              Evidence, what a session changed in a file).
+//   Processes  processes.font-size: the Processes panel.
+//   Problems   problems.font-size: the Problems list.
+//   Palette    palette.font-size: the command palette, Quick Open, and the
+//              lists drawn as it is (the theme picker).
+//   Hints      hints.font-size: the shortcut hints panel, before the
+//              editor's zoom scales it as it always has.
+//   Statusbar  statusbar.font-size: the status bar.
+//   Tabs       tabs.font-size: the editor's, the terminal's and the
+//              browser's tab titles (the key it always was, which
+//              tabsFontSize() still reads alone).
+// The editor's and the terminal's text keep editor.font-size and
+// terminal.font-size, and their zoom; code shown in these pages (a diff's
+// lines) keeps the editor's size. The size is the element's main text: its
+// secondary text (captions, counts, dim lines, headings) stays relative to
+// it, which is each port's work, as is its default when nothing is set.
+enum class FontElement { Tree, Git, Search, Agents, Processes, Problems, Palette, Hints,
+                         Statusbar, Tabs };
+constexpr int kFontElementCount = 10;
+
 enum class MarkdownColor { Heading, Link, Code, Quote, Done };
 constexpr int kMarkdownColorCount = 5;
 
@@ -67,9 +97,12 @@ struct SettingsError {
 };
 
 // A part of the window as a right click names it, and the settings keys that
-// color it, for "Adjust Appearance…": the settings file opens at the first
-// key and all of them are marked. Keys of its own come first, in the order
-// they appear in defaultFileText, then the window.* keys it falls back to.
+// color it and size its text, for "Adjust Appearance…": the settings file
+// opens at the first key and all of them are marked. Keys of its own come
+// first, in the order they appear in defaultFileText (a panel drawn in
+// another part's colors, as the Agents panel in the sidebar's, opens at its
+// font size, before those colors), then the window.* keys it falls back to,
+// then workbench.font-size when it has a font-size key.
 struct AppearanceSurface {
     const char* id;                  // "tree", "editor", "terminal", ...
     const char* title;               // "File Tree", for menus
@@ -329,6 +362,17 @@ public:
     bool tabsFontSizeSet() const { return tabsFontSizeSet_; }
     double tabsFontSize() const { return tabsFontSize_; }
     bool terminalFontSizeSet() const { return terminalFontSizeSet_; }
+    // The size of an element's text, in points (FontElement): its own key
+    // when the file sets it, else workbench.font-size when the file sets
+    // that, else `platformDefault`, the port's own tuned size for it. Each
+    // key takes 6 to 72, or auto (the same as leaving it out).
+    double fontSize(FontElement e, double platformDefault) const;
+    // Whether the file gives the element a size, by its own key or by
+    // workbench.font-size; unset, a port may keep following the desktop's
+    // font, as the GTK port's tab titles do.
+    bool fontSizeSet(FontElement e) const;
+    // The element's key, "tree.font-size", for the docs and Adjust Settings.
+    static const char* fontSizeKey(FontElement e);
     // editor.line-numbers: the gutter beside the editor with each line's
     // number (on, the default), none (off), or numbers counted from the
     // caret's line, which shows its own (relative, as VS Code's).
@@ -638,6 +682,10 @@ private:
     bool editorFontSizeSet_ = false, terminalFontSizeSet_ = false;
     bool tabsFontSizeSet_ = false;
     double tabsFontSize_ = 12;
+    // workbench.font-size and each FontElement's own key but Tabs, which
+    // keeps tabsFontSize_ (by FontElement, so [Tabs] stays empty).
+    std::optional<double> workbenchFontSize_;
+    std::optional<double> fontSizes_[kFontElementCount];
     LineNumbers lineNumbers_ = LineNumbers::On;
     bool wordWrap_ = true;
     WrapIndent::Mode wrappingIndent_ = WrapIndent::Mode::Same;
