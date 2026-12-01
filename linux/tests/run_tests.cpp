@@ -26,6 +26,7 @@
 #include <thread>
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <sys/stat.h>
@@ -537,7 +538,11 @@ static void testTermLinkPath() {
     const char *made = mkdtemp(tmpl);
     CHECK(made != nullptr);
     if (!made) return;
-    const std::string base = made;
+    // The real path: on a Mac /tmp is a link to /private/tmp, and resolve()
+    // answers in real paths (ci-local.sh runs these tests there).
+    char *real = realpath(made, nullptr);
+    const std::string base = real ? real : made;
+    std::free(real);
     const std::string root = base + "/proj", shell = base + "/proj/build";
     mkdir(root.c_str(), 0700);
     mkdir(shell.c_str(), 0700);
