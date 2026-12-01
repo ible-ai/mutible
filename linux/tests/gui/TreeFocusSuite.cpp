@@ -856,7 +856,14 @@ MC_GUI_SUITE(tree_focus) {
     });
 
     // ---- one of several gone from the disk
-    MCGuiStep("src deleted on disk", [] { std::filesystem::remove_all(F("src")); });
+    MCGuiStep("src deleted on disk", [] {
+        // Its core.cpp tab closed first: a tab whose file is deleted on disk
+        // stays, marked deleted and unsaved (HANDOFF 175), and the window's
+        // close below would then ask about it and stay open (a race with the
+        // disk watch: CI's runner lost it, #386's run 46182512295).
+        Win().editor->closeAllTabs();
+        std::filesystem::remove_all(F("src"));
+    });
     MCGuiWait("it drops out alone", 10, [] {
         return Tree()->focusPath() == "mac/src" && TopRows(Tree()) == "a.mm b.txt new.txt";
     });
