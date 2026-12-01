@@ -15,6 +15,7 @@
     DragBar *_groupDivider;
     NSRect _groupSlot;                     // both groups, as last laid out
     NSRect _liveSlot;                      // the focused group's, below its strip
+    NSSize _mirrorSize;                    // the other group's, as last laid out
     // What the mirror shows: the tab, and the text that tab had when the
     // mirror took its copy (a newer one means it changed: copied again).
     __weak MCTab *_mirrorTab;
