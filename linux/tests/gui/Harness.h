@@ -353,8 +353,9 @@ bool MCGuiInputPending();   // a drag still being played
 // drags leaves it with GTK 4.22 (Input.cpp); put back to the server's time.
 bool MCGuiUserTimeAhead();
 void MCGuiPutBackUserTime();
-// Wheel clicks: positive scrolls down, negative up.
-void MCGuiScroll(GtkWidget* widget, int clicks);
+// Wheel clicks: positive scrolls down, negative up; at a point in `widget`'s
+// coordinates (its center by default).
+void MCGuiScroll(GtkWidget* widget, int clicks, double x = -1, double y = -1);
 
 // ---- processes
 // Runs a program (the environment is this process's, plus `env`) in the

@@ -23,55 +23,51 @@ GtkTextTag* tagNamed(GtkTextBuffer* b, const char* name, const char* prop = null
     return tag;
 }
 
-GtkWidget* heading(const char* text) {
-    GtkWidget* l = gtk_label_new(nullptr);
-    char* m = g_markup_printf_escaped("<b>%s</b>", text);
-    gtk_label_set_markup(GTK_LABEL(l), m);
-    g_free(m);
-    gtk_widget_set_halign(l, GTK_ALIGN_START);
-    return l;
+// FNV-1a, over a part's text and tags.
+void sumIn(uint64_t& h, const std::string& s) {
+    for (unsigned char c : s) {
+        h ^= c;
+        h *= 1099511628211ull;
+    }
+    h ^= 0xff;
+    h *= 1099511628211ull;
 }
 
-GtkWidget* textLabel() {
-    GtkWidget* l = gtk_label_new("");
-    gtk_label_set_wrap(GTK_LABEL(l), TRUE);
-    // A word longer than the pane (a path, a command) breaks too, or its
-    // width becomes the page's least and the page is cut off at the right.
-    gtk_label_set_wrap_mode(GTK_LABEL(l), PANGO_WRAP_WORD_CHAR);
-    gtk_label_set_selectable(GTK_LABEL(l), TRUE);
-    gtk_label_set_xalign(GTK_LABEL(l), 0);
-    gtk_label_set_yalign(GTK_LABEL(l), 0);
-    return l;
+// The family of the desktop's interface font (the labels'), for the prose
+// in a view whose own font is the fixed-width one.
+std::string interfaceFamily() {
+    std::string family = "sans-serif";
+    gchar* name = nullptr;
+    if (GtkSettings* st = gtk_settings_get_default()) g_object_get(st, "gtk-font-name", &name, nullptr);
+    if (name) {
+        PangoFontDescription* d = pango_font_description_from_string(name);
+        if (const char* f = pango_font_description_get_family(d)) family = f;
+        pango_font_description_free(d);
+        g_free(name);
+    }
+    return family;
 }
 
-GtkWidget* boxed(GtkWidget* head, GtkWidget* label) {
-    GtkWidget* box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
-    gtk_box_append(GTK_BOX(box), head);
-    GtkWidget* sc = gtk_scrolled_window_new();
-    gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(sc), label);
-    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(sc), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
-    gtk_widget_set_vexpand(sc, TRUE);
-    gtk_widget_set_hexpand(box, TRUE);
-    gtk_widget_set_size_request(sc, -1, 140);
-    gtk_box_append(GTK_BOX(box), sc);
-    return box;
-}
+// Where the page's parts begin, by mark: the checks find them so.
+const char* const kMarks[] = {"ev-claim", "ev-test", "ev-commands"};
 }  // namespace
 
 EvidencePage::EvidencePage(const std::string& transcript, const std::string& name)
     : transcript_(transcript), name_(name) {
     reader_ = std::make_unique<AgentEvidence::Reader>(transcript);
-    root_ = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
+    root_ = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     g_object_ref_sink(root_);
-    gtk_widget_set_margin_start(root_, 12);
-    gtk_widget_set_margin_end(root_, 12);
-    gtk_widget_set_margin_top(root_, 10);
-    gtk_widget_set_margin_bottom(root_, 10);
+    gtk_widget_add_css_class(root_, kCssClass);
     // The title and the line under it (the session's folder, its counts)
-    // shorten with "…" rather than set the page's least width: unshortened,
-    // a long folder made the page, and every page sharing the editor's slot
-    // with it, wider than the window, their right ends (Apply to Main…)
-    // out of reach.
+    // stay above the scroll, and shorten with "…" rather than set the page's
+    // least width: unshortened, a long folder made the page, and every page
+    // sharing the editor's slot with it, wider than the window, their right
+    // ends (Apply to Main…) out of reach.
+    GtkWidget* header = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
+    gtk_widget_set_margin_start(header, 12);
+    gtk_widget_set_margin_end(header, 12);
+    gtk_widget_set_margin_top(header, 10);
+    gtk_widget_set_margin_bottom(header, 6);
     title_ = gtk_label_new(name.c_str());
     gtk_widget_set_halign(title_, GTK_ALIGN_START);
     gtk_label_set_ellipsize(GTK_LABEL(title_), PANGO_ELLIPSIZE_END);
@@ -80,27 +76,48 @@ EvidencePage::EvidencePage(const std::string& transcript, const std::string& nam
     gtk_widget_set_halign(info_, GTK_ALIGN_START);
     gtk_label_set_ellipsize(GTK_LABEL(info_), PANGO_ELLIPSIZE_MIDDLE);
     gtk_widget_add_css_class(info_, "dim-label");
-    gtk_box_append(GTK_BOX(root_), title_);
-    gtk_box_append(GTK_BOX(root_), info_);
-    GtkWidget* top = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 16);
-    gtk_box_set_homogeneous(GTK_BOX(top), TRUE);
-    claim_ = textLabel();
-    test_ = textLabel();
-    gtk_box_append(GTK_BOX(top), boxed(heading("What the agent said"), claim_));
-    gtk_box_append(GTK_BOX(top), boxed(heading("The last test run"), test_));
-    gtk_box_append(GTK_BOX(root_), top);
-    gtk_box_append(GTK_BOX(root_), heading("Commands"));
+    gtk_box_append(GTK_BOX(header), title_);
+    gtk_box_append(GTK_BOX(header), info_);
+    gtk_box_append(GTK_BOX(root_), header);
+    // The rest is one text view, the scrolled window's own child: GTK lays
+    // it out a screen at a time, and the whole page scrolls as one.
     scroll_ = gtk_scrolled_window_new();
+    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroll_), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
     gtk_widget_set_vexpand(scroll_, TRUE);
+    gtk_widget_set_hexpand(scroll_, TRUE);
     commands_ = gtk_text_view_new();
     gtk_text_view_set_editable(GTK_TEXT_VIEW(commands_), FALSE);
     gtk_text_view_set_cursor_visible(GTK_TEXT_VIEW(commands_), FALSE);
     gtk_text_view_set_wrap_mode(GTK_TEXT_VIEW(commands_), GTK_WRAP_WORD_CHAR);
-    gtk_text_view_set_left_margin(GTK_TEXT_VIEW(commands_), 8);
+    gtk_text_view_set_left_margin(GTK_TEXT_VIEW(commands_), 12);
+    gtk_text_view_set_right_margin(GTK_TEXT_VIEW(commands_), 12);
+    gtk_text_view_set_top_margin(GTK_TEXT_VIEW(commands_), 4);
+    gtk_text_view_set_bottom_margin(GTK_TEXT_VIEW(commands_), 16);
+    // Fixed width, as the commands always were, so the bulk of the page (an
+    // output shown whole is up to 1 MB) needs no font tag; the prose above
+    // the commands is in the interface font (ev-prose). WORD_CHAR wrapping
+    // breaks a word longer than the pane (a path, a command) too, or its
+    // width would become the page's least and cut the page off at the right.
     gtk_widget_add_css_class(commands_, "monospace");
     buffer_ = gtk_text_view_get_buffer(GTK_TEXT_VIEW(commands_));
     gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroll_), commands_);
     gtk_box_append(GTK_BOX(root_), scroll_);
+    // The tags, in priority order (a later one wins where two set the same
+    // thing). None sets a size, so the page's font sets them all.
+    tagNamed(buffer_, "ev-prose", "family", interfaceFamily().c_str());
+    g_object_set(tagNamed(buffer_, "ev-heading"), "weight", 700, "pixels-above-lines", 14, "pixels-below-lines", 4, nullptr);
+    g_object_set(tagNamed(buffer_, "ev-top"), "pixels-above-lines", 2, nullptr);
+    g_object_set(tagNamed(buffer_, "ev-bold"), "weight", 700, nullptr);
+    tagNamed(buffer_, "ev-muted", "foreground", "#9CA3AF");
+    tagNamed(buffer_, "ev-red", "foreground", "#F14C4C");
+    tagNamed(buffer_, "ev-green", "foreground", "#73C991");
+    GtkTextTag* test = tagNamed(buffer_, "ev-test", "background", "#E2C08D");
+    g_object_set(test, "foreground", "#1E1E1E", nullptr);
+    g_object_set(tagNamed(buffer_, "ev-indent"), "left-margin", 40, nullptr);
+    GtkTextIter start;
+    gtk_text_buffer_get_start_iter(buffer_, &start);
+    for (const char* m : kMarks) gtk_text_buffer_create_mark(buffer_, m, &start, TRUE);
+    gtk_text_buffer_create_mark(buffer_, "ev-place", &start, TRUE);
     GtkGesture* click = gtk_gesture_click_new();
     gtk_gesture_single_set_button(GTK_GESTURE_SINGLE(click), 1);
     g_signal_connect(click, "released", G_CALLBACK(onPressed), this);
@@ -132,7 +149,10 @@ void EvidencePage::update() {
 }
 
 // On the worker: the commands, then each output's ends, published in two
-// steps so the list shows at once and the outputs fill in.
+// steps so the list shows at once and the outputs fill in. An output read
+// before shows in the first step too, so a page read again (every two
+// seconds while the session runs) never flashes back to "Reading the
+// output…" and stays where it is.
 void EvidencePage::work() {
     struct Pack { EvidencePage* page; std::shared_ptr<bool> alive; Shown s; };
     auto publish = [this](Shown s) {
@@ -175,9 +195,15 @@ void EvidencePage::work() {
             m.summary = AgentView::summaryText(c.summary);
             m.summaryLine = c.summary.line;
             m.summaryFailed = c.summary.found && (c.summary.failed > 0 || c.summary.errors > 0);
-            if (withOutputs && c.answered) {
-                const std::string key = outputKey(c);
-                auto it = outputs_.find(key);
+            if (!c.answered) {
+                m.loaded = true;
+                sh.cmds.push_back(std::move(m));
+                continue;
+            }
+            const std::string key = outputKey(c);
+            auto it = outputs_.find(key);
+            const bool wantFull = wantFull_.count(i) && wantFull_[i];
+            if (withOutputs) {
                 const bool live = c.inBackground;   // still being written: read it again
                 if (it == outputs_.end() || live) {
                     Loaded lo;
@@ -196,7 +222,7 @@ void EvidencePage::work() {
                     it = outputs_.insert_or_assign(key, lo).first;
                 }
                 Loaded& lo = it->second;
-                if (wantFull_[i] && !lo.haveFull) {
+                if (wantFull && !lo.haveFull) {
                     bool cut = false;
                     if (!lo.out.persistedPath.empty()) {
                         std::string data;
@@ -212,18 +238,19 @@ void EvidencePage::work() {
                     lo.haveFull = true;
                     lo.fullCut = cut;
                 }
+            }
+            if (it != outputs_.end()) {
+                const Loaded& lo = it->second;
                 m.loaded = true;
                 m.head = lo.out.head;
                 m.tail = lo.out.tail;
                 m.omitted = lo.out.omitted;
                 m.whole = lo.out.whole;
-                if (wantFull_[i] && lo.haveFull) {
+                if (wantFull && lo.haveFull) {
                     m.full = lo.full;
                     m.haveFull = true;
                     m.fullCut = lo.fullCut;
                 }
-            } else if (!c.answered) {
-                m.loaded = true;
             }
             sh.cmds.push_back(std::move(m));
         }
@@ -262,7 +289,7 @@ void EvidencePage::show(Shown s) {
         info2_ = std::move(s.info);
         lastTest_ = s.lastTest;
         loaded_ = true;
-        outputsLoaded_ = s.outputs;   // the first of a pair shows the list without outputs again
+        outputsLoaded_ = s.outputs;   // the first of a pair shows the list without new outputs
         render();
     }
     if (s.outputs) {
@@ -276,12 +303,17 @@ void EvidencePage::show(Shown s) {
 
 std::string EvidencePage::finalMessageText() const { return final_; }
 
-std::string EvidencePage::lastTestText() const {
-    const char* t = gtk_label_get_text(GTK_LABEL(test_));
-    return t ? t : "";
+std::string EvidencePage::commandsText() const {
+    GtkTextIter a, b;
+    gtk_text_buffer_get_iter_at_mark(buffer_, &a, gtk_text_buffer_get_mark(buffer_, "ev-commands"));
+    gtk_text_buffer_get_end_iter(buffer_, &b);
+    char* t = gtk_text_buffer_get_text(buffer_, &a, &b, FALSE);
+    std::string s = t ? t : "";
+    g_free(t);
+    return s;
 }
 
-std::string EvidencePage::commandsText() const {
+std::string EvidencePage::pageText() const {
     GtkTextIter a, b;
     gtk_text_buffer_get_bounds(buffer_, &a, &b);
     char* t = gtk_text_buffer_get_text(buffer_, &a, &b, FALSE);
@@ -290,77 +322,76 @@ std::string EvidencePage::commandsText() const {
     return s;
 }
 
-void EvidencePage::renderLastTest() {
-    std::string s;
+// The last test run's part, and lastTestText_ (its text, for the checks).
+void EvidencePage::lastTestPart(Part& p) {
+    std::string& s = lastTestText_;
+    s.clear();
+    // In the interface font, but for the command and the line it printed.
+    auto add = [&](const std::string& text, std::vector<std::string> tags) {
+        s += text;
+        tags.insert(tags.begin(), "ev-prose");
+        p.runs.push_back({text, std::move(tags)});
+    };
     if (lastTest_ < 0 || lastTest_ >= (int)cmds_.size()) {
-        s = "No test command was run.";
+        add("No test command was run.", {"ev-muted"});
     } else {
         const Cmd& c = cmds_[(size_t)lastTest_];
-        if (!c.summary.empty()) s += c.summary + "\n";
-        s += !c.answered ? "still running"
-             : c.isError ? "the command reported an error"
-                         : "the command reported no error";
-        if (c.summary.empty() && c.answered) s += "\nno test summary found in its output";
-        s += "\n";
-        if (!c.desc.empty()) s += c.desc + "\n";
+        if (!c.summary.empty())
+            add(c.summary + "\n", {"ev-bold", c.summaryFailed ? "ev-red" : "ev-green"});
+        add(!c.answered ? "still running"
+            : c.isError ? "the command reported an error"
+                        : "the command reported no error",
+            {});
+        if (c.summary.empty() && c.answered) add("\nno test summary found in its output", {"ev-muted"});
+        add("\n", {});
+        if (!c.desc.empty()) add(c.desc + "\n", {});
         std::string cmd = c.command.size() > 300 ? c.command.substr(0, 300) + "…" : c.command;
         s += "$ " + cmd;
-        if (!c.summaryLine.empty() && c.summaryLine != c.summary) s += "\n" + c.summaryLine;
+        p.runs.push_back({"$ " + cmd, {"ev-muted"}});
+        if (!c.summaryLine.empty() && c.summaryLine != c.summary) {
+            s += "\n" + c.summaryLine;
+            p.runs.push_back({"\n" + c.summaryLine, {}});
+        }
     }
-    gtk_label_set_text(GTK_LABEL(test_), s.c_str());
+    p.runs.push_back({"\n", {}});
 }
 
-void EvidencePage::render() {
-    gtk_label_set_text(GTK_LABEL(info_), info2_.c_str());
-    gtk_widget_set_tooltip_text(info_, info2_.c_str());   // whole, when shortened
-    gtk_label_set_text(GTK_LABEL(claim_),
-                       final_.empty() ? "(The session has no reply with text yet.)" : final_.c_str());
-    renderLastTest();
-
-    GtkAdjustment* adj = gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(scroll_));
-    const double place = gtk_adjustment_get_value(adj);
-    gtk_text_buffer_set_text(buffer_, "", 0);
-    g_object_set(tagNamed(buffer_, "ev-bold"), "weight", 700, nullptr);
-    tagNamed(buffer_, "ev-muted", "foreground", "#9CA3AF");
-    tagNamed(buffer_, "ev-red", "foreground", "#F14C4C");
-    tagNamed(buffer_, "ev-green", "foreground", "#73C991");
-    tagNamed(buffer_, "ev-mono", "family", "monospace");
-    GtkTextTag* test = tagNamed(buffer_, "ev-test", "background", "#E2C08D");
-    g_object_set(test, "foreground", "#1E1E1E", nullptr);
-    GtkTextTag* indent = tagNamed(buffer_, "ev-indent");
-    g_object_set(indent, "left-margin", 36, nullptr);
-    auto add = [&](const std::string& text, std::initializer_list<const char*> tags) {
-        GtkTextIter end;
-        gtk_text_buffer_get_end_iter(buffer_, &end);
-        const int start = gtk_text_iter_get_offset(&end);
-        gtk_text_buffer_insert(buffer_, &end, text.c_str(), (int)text.size());
-        GtkTextIter a, b;
-        gtk_text_buffer_get_iter_at_offset(buffer_, &a, start);
-        gtk_text_buffer_get_end_iter(buffer_, &b);
-        for (const char* t : tags) gtk_text_buffer_apply_tag_by_name(buffer_, t, &a, &b);
-    };
-    auto link = [&](const std::string& text, const std::string& name, bool indented) {
-        GtkTextTag* t = tagNamed(buffer_, name.c_str(), "foreground", "#4EA1F7");
-        g_object_set(t, "underline", PANGO_UNDERLINE_SINGLE, nullptr);
-        GtkTextIter end;
-        gtk_text_buffer_get_end_iter(buffer_, &end);
-        const int start = gtk_text_iter_get_offset(&end);
-        gtk_text_buffer_insert(buffer_, &end, text.c_str(), (int)text.size());
-        GtkTextIter a, b;
-        gtk_text_buffer_get_iter_at_offset(buffer_, &a, start);
-        gtk_text_buffer_get_end_iter(buffer_, &b);
-        gtk_text_buffer_apply_tag(buffer_, t, &a, &b);
-        if (indented) gtk_text_buffer_apply_tag_by_name(buffer_, "ev-indent", &a, &b);
-    };
-    if (!loaded_) add("Reading the transcript…", {"ev-muted"});
-    else if (cmds_.empty()) add("This session ran no shell commands.", {"ev-muted"});
+// The page as parts: what the agent said, the last test run, the Commands
+// heading, then a part for each command.
+std::vector<EvidencePage::Part> EvidencePage::parts() {
+    std::vector<Part> out;
+    Part claim;
+    claim.runs.push_back({"What the agent said\n", {"ev-prose", "ev-heading", "ev-top"}});
+    if (final_.empty()) claim.runs.push_back({"(The session has no reply with text yet.)", {"ev-prose", "ev-muted"}});
+    else claim.runs.push_back({final_, {"ev-prose"}});
+    claim.runs.push_back({"\n", {"ev-prose"}});
+    out.push_back(std::move(claim));
+    Part test;
+    test.runs.push_back({"The last test run\n", {"ev-prose", "ev-heading"}});
+    lastTestPart(test);
+    out.push_back(std::move(test));
+    Part heading;
+    heading.runs.push_back({"Commands\n", {"ev-prose", "ev-heading"}});
+    if (!loaded_) heading.runs.push_back({"Reading the transcript…\n", {"ev-muted"}});
+    else if (cmds_.empty()) heading.runs.push_back({"This session ran no shell commands.\n", {"ev-muted"}});
+    out.push_back(std::move(heading));
     for (size_t i = 0; i < cmds_.size(); i++) {
         const Cmd& c = cmds_[i];
         const std::string n = std::to_string(i);
-        add("\n" + std::to_string(i + 1) + "  ", {"ev-muted"});
-        add(c.desc.empty() ? "(no description)" : c.desc,
-            c.desc.empty() ? std::initializer_list<const char*>{"ev-muted"}
-                           : std::initializer_list<const char*>{"ev-bold"});
+        Part p;
+        auto add = [&](const std::string& text, std::vector<std::string> tags) {
+            p.runs.push_back({text, std::move(tags)});
+        };
+        auto link = [&](const std::string& text, const std::string& name, bool indented) {
+            GtkTextTag* t = tagNamed(buffer_, name.c_str(), "foreground", "#4EA1F7");
+            g_object_set(t, "underline", PANGO_UNDERLINE_SINGLE, nullptr);
+            std::vector<std::string> tags{name};
+            if (indented) tags.push_back("ev-indent");
+            add(text, std::move(tags));
+        };
+        add((i ? "\n" : "") + std::to_string(i + 1) + "  ", {"ev-muted"});
+        if (c.desc.empty()) add("(no description)", {"ev-muted"});
+        else add(c.desc, {"ev-bold"});
         if (c.isTest) {
             add("   ", {});
             add(" TEST " + c.testName + " ", {"ev-test", "ev-bold"});
@@ -370,7 +401,7 @@ void EvidencePage::render() {
         add("   ", {});
         link("Open in Terminal", "ev:terminal:" + n, false);
         add("\n", {});
-        add("$ " + c.command + (c.commandCut ? " …(cut)" : "") + "\n", {"ev-mono", "ev-muted", "ev-indent"});
+        add("$ " + c.command + (c.commandCut ? " …(cut)" : "") + "\n", {"ev-muted", "ev-indent"});
         if (c.isTest && c.answered)
             add((c.summary.empty() ? "no test summary found in its output" : c.summary) + "\n",
                 {"ev-bold", "ev-indent",
@@ -380,7 +411,7 @@ void EvidencePage::render() {
         } else if (!c.loaded) {
             add("Reading the output…\n", {"ev-muted", "ev-indent"});
         } else if (c.haveFull) {
-            add(c.full, {"ev-mono", "ev-indent"});
+            add(c.full, {"ev-indent"});
             if (c.full.empty() || c.full.back() != '\n') add("\n", {});
             if (c.fullCut) add("(cut at 1 MB)\n", {"ev-muted", "ev-indent"});
             link("Show less", "ev:less:" + n, true);
@@ -388,16 +419,124 @@ void EvidencePage::render() {
         } else if (c.head.empty() && c.tail.empty()) {
             add("(no output)\n", {"ev-muted", "ev-indent"});
         } else {
-            for (const std::string& l : c.head) add(l + "\n", {"ev-mono", "ev-indent"});
+            std::string head;
+            for (const std::string& l : c.head) head += l + "\n";
+            add(head, {"ev-indent"});
             if (!c.whole) {
                 add("⋯ " + AgentView::moreLinesText(c.omitted) + "  ", {"ev-muted", "ev-indent"});
                 link("Show all", "ev:expand:" + n, true);
                 add("\n", {});
             }
-            for (const std::string& l : c.tail) add(l + "\n", {"ev-mono", "ev-indent"});
+            std::string tail;
+            for (const std::string& l : c.tail) tail += l + "\n";
+            add(tail, {"ev-indent"});
+        }
+        out.push_back(std::move(p));
+    }
+    return out;
+}
+
+void EvidencePage::render() {
+    gtk_label_set_text(GTK_LABEL(info_), info2_.c_str());
+    gtk_widget_set_tooltip_text(info_, info2_.c_str());   // whole, when shortened
+    write(parts());
+}
+
+void EvidencePage::insertRuns(int at, const std::vector<Run>& runs) {
+    for (const Run& r : runs) {
+        if (r.text.empty()) continue;
+        GtkTextIter it;
+        gtk_text_buffer_get_iter_at_offset(buffer_, &it, at);
+        gtk_text_buffer_insert(buffer_, &it, r.text.c_str(), (int)r.text.size());
+        const int end = gtk_text_iter_get_offset(&it);
+        GtkTextIter a, b;
+        gtk_text_buffer_get_iter_at_offset(buffer_, &a, at);
+        gtk_text_buffer_get_iter_at_offset(buffer_, &b, end);
+        // Text put in before a part takes the tags that begin there (the
+        // next part's heading made a rewritten message bold): none but its own.
+        gtk_text_buffer_remove_all_tags(buffer_, &a, &b);
+        for (const std::string& t : r.tags) {
+            gtk_text_buffer_get_iter_at_offset(buffer_, &a, at);
+            gtk_text_buffer_get_iter_at_offset(buffer_, &b, end);
+            gtk_text_buffer_apply_tag_by_name(buffer_, t.c_str(), &a, &b);
+        }
+        at = end;
+    }
+}
+
+// Puts `parts` in the buffer, rewriting only the parts that changed (the
+// last first, so the offsets before each stay right). Text rewritten above
+// the view leaves it where it was (the text view keeps its top paragraph in
+// place); when the part at the top of the view is itself rewritten (its
+// output arrived, Show all, Show less), the view goes back to the same
+// place in it, or to its start when that place is gone.
+void EvidencePage::write(std::vector<Part> parts) {
+    for (Part& p : parts) {
+        p.sum = 14695981039346656037ull;
+        p.chars = 0;
+        for (const Run& r : p.runs) {
+            sumIn(p.sum, r.text);
+            for (const std::string& t : r.tags) sumIn(p.sum, t);
+            sumIn(p.sum, "\x01");
+            p.chars += (int)g_utf8_strlen(r.text.c_str(), (gssize)r.text.size());
         }
     }
-    gtk_adjustment_set_value(adj, place);
+    std::vector<int> start(shown_.size() + 1, 0);
+    for (size_t i = 0; i < shown_.size(); i++) start[i + 1] = start[i] + shown_[i].chars;
+    // The view's top, as a part and a place in it.
+    int topPart = -1, topOffset = 0;
+    if (gtk_widget_get_mapped(commands_)) {
+        GdkRectangle r;
+        gtk_text_view_get_visible_rect(GTK_TEXT_VIEW(commands_), &r);
+        GtkTextIter it;
+        gtk_text_view_get_iter_at_location(GTK_TEXT_VIEW(commands_), &it, 0, r.y);
+        const int top = gtk_text_iter_get_offset(&it);
+        for (size_t i = 0; i < shown_.size(); i++)
+            if (top >= start[i] && top < start[i + 1]) {
+                topPart = (int)i;
+                topOffset = top - start[i];
+            }
+    }
+    bool topRewritten = false;
+    const size_t common = std::min(parts.size(), shown_.size());
+    GtkTextIter a, b;
+    if (shown_.size() > common) {   // parts gone from the end
+        gtk_text_buffer_get_iter_at_offset(buffer_, &a, start[common]);
+        gtk_text_buffer_get_end_iter(buffer_, &b);
+        gtk_text_buffer_delete(buffer_, &a, &b);
+        if (topPart >= (int)common) topRewritten = true;
+    }
+    for (size_t i = common; i < parts.size(); i++) {   // new parts at the end
+        gtk_text_buffer_get_end_iter(buffer_, &b);
+        insertRuns(gtk_text_iter_get_offset(&b), parts[i].runs);
+    }
+    for (size_t i = common; i-- > 0;) {
+        if (parts[i].sum == shown_[i].sum && parts[i].chars == shown_[i].chars) continue;
+        gtk_text_buffer_get_iter_at_offset(buffer_, &a, start[i]);
+        gtk_text_buffer_get_iter_at_offset(buffer_, &b, start[i + 1]);
+        gtk_text_buffer_delete(buffer_, &a, &b);
+        insertRuns(start[i], parts[i].runs);
+        if ((int)i == topPart) topRewritten = true;
+    }
+    shown_ = std::move(parts);
+    for (Part& p : shown_) std::vector<Run>().swap(p.runs);   // the buffer has the text
+    std::vector<int> now(shown_.size() + 1, 0);
+    for (size_t i = 0; i < shown_.size(); i++) now[i + 1] = now[i] + shown_[i].chars;
+    for (size_t i = 0; i < 3 && i < shown_.size(); i++) {
+        gtk_text_buffer_get_iter_at_offset(buffer_, &a, now[i]);
+        gtk_text_buffer_move_mark_by_name(buffer_, kMarks[i], &a);
+    }
+    if (topRewritten) {
+        int at = 0;
+        if (topPart < (int)shown_.size())
+            at = now[(size_t)topPart] + (topOffset < shown_[(size_t)topPart].chars ? topOffset : 0);
+        else
+            at = now.back();
+        gtk_text_buffer_get_iter_at_offset(buffer_, &a, at);
+        GtkTextMark* place = gtk_text_buffer_get_mark(buffer_, "ev-place");
+        gtk_text_buffer_move_mark(buffer_, place, &a);
+        gtk_text_view_scroll_to_mark(GTK_TEXT_VIEW(commands_), place, 0, TRUE, 0, 0);
+    }
 }
 
 void EvidencePage::expand(size_t index) {

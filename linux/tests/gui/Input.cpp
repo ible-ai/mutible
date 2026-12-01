@@ -737,8 +737,8 @@ void MCGuiDragThrough(GtkWidget* widget, const std::vector<std::pair<double, dou
     play(g);
 }
 
-void MCGuiScroll(GtkWidget* widget, int clicks) {
-    MCGuiMoveTo(widget);
+void MCGuiScroll(GtkWidget* widget, int clicks, double x, double y) {
+    MCGuiMoveTo(widget, x, y);
     const int b = clicks > 0 ? 5 : 4;
     for (int i = 0; i < (clicks > 0 ? clicks : -clicks); i++) {
         button(b, true);

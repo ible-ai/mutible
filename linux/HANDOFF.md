@@ -48,6 +48,9 @@ session releases what is listed and clears it.
   as on the Mac (a tree nudged sideways went blank when its rows grew). The
   Mac's half after (ROADMAP.md); the Evidence page's wiring waits for its
   rewrite (item 184).
+- GTK: the Evidence page is one document in one scroll: the final message and
+  the last test run show whole above the commands, and the place being read
+  stays put while the session's transcript grows (item 184; the Mac's after).
 
 ## Where it stands
 
@@ -9870,3 +9873,80 @@ station after it), in a run of font_sizes alone. Unit group
 `theme:font-sizes` (no fixed px left in the stylesheet, the rules' text).
 What needs a person: the proportions on the real screen, under Wayland
 with the real text scaling, and at a large workbench.font-size.
+
+### 184. The Evidence page in one scroll (November 2026)
+
+The owner's report (2026-11-30): an Evidence page's Commands sat in a
+sub-window and seemed to show one command a page. At 1100x760 the page gave
+the commands 223 of its 662 px, under two boxes of at least 140 px (the final
+message and the last test run, each its own scroller), and a command whose
+output is cut to its ends is 43 lines, about 690 px: less than one command
+was in view. The reader was never the cause: `AgentEvidence::Reader` lists
+every Bash call (the 246 transcripts on this machine hold 2 to 2,810 each,
+none one; the fixtures' main session has one, which is all the GUI checks
+saw). The page lists only the Bash calls, not the Mac's entries (A6).
+
+Now the title and the line under it stay above, shortened with "…" as
+before (the page's least width), and everything else is one `GtkTextView`,
+the `GtkScrolledWindow`'s own child and the page's only scroller: "What the
+agent said", "The last test run" and "Commands" are headings in its buffer
+(marks `ev-claim`, `ev-test`, `ev-commands`), the message and the last test
+whole, then the commands as they were. The view's font is the fixed-width
+one (its `monospace` class, as the list's was); the prose has `ev-prose`,
+the interface font's family (`gtk-font-name`). No tag sets a size and
+`title-3` is relative, so every size follows the root's font: one rule on
+`.minicode-evidence` (`EvidencePage::kCssClass`) scales the page, which is
+where `agents.font-size` goes (in `ThemeCss.cpp`, as `tabs.font-size` is)
+once the core has it. The indents and heading spaces are pixels and stay.
+
+Following the transcript: the page was rebuilt whole (`set_text`) on every
+change, which sent the commands back to their top every two seconds while a
+session ran, and each read showed every output as "Reading the output…"
+first. Now the worker's first step carries the outputs already read, and
+the buffer is rewritten a part at a time (`Part`: the message, the last
+test, the heading, one per command), only where a part's sum changed. A
+part rewritten above the view leaves it in place (the text view keeps its
+top paragraph); when the part at the top is itself rewritten (Show all,
+Show less, its output arriving), the view goes back to the same place in
+it, or to its start.
+
+Traps: text put in before tagged text takes the tags that begin there (the
+message, rewritten in place, came out bold with the next heading's
+spacing), so `insertRuns` takes every tag off what it put in first. A text
+view under a box in the scroller lays its whole buffer out at once: tried,
+Show all on the 1 MB output cost 11.9 s of the main thread's CPU with a
+1.09 s stall, against about 1.3 s and 12 to 35 ms as the scroller's own
+child. Timings on the ThinkPad vary twofold with its load; compare by
+running the old binary and the new one in turn.
+
+Timings, the main thread's CPU over the suite's transcript, the binaries
+before and after run in turn four times: opening the page 114 to 121 ms
+before, 81 to 82 after (the old page drew everything twice); Show all on 1
+MB 1,098 to 1,341 ms before, 1,188 to 1,389 after (about 600 ms each on a
+quieter run): GTK laying 20,000 lines out, the same either way.
+
+Checks: the new `evidence_page` suite (`EvidencePageSuite.cpp`): one
+scroller, the text view its child and the only scrollable; the message,
+the last test and the commands in order, each its whole height, at 1100
+and 640 px wide; the message untagged but `ev-prose`, the headings bold,
+an output in the view's own font; the wheel over the message and Page Down
+scroll the page; Show all and Show less clicked, the page's scroll growing
+by the output and giving it back; the top line kept while a command is
+appended to the transcript and while a longer final message comes above
+it (the old page went back to the top); the title and info line
+shortened, the page no wider than its slot; a font size on
+`.minicode-evidence` making the title, the message and an output larger;
+the CPU bounds and the longest stall (a 5 ms timer's CPU gaps). `agents`
+checks the message is in the page's text and the scroller's child is the
+text view. `MCGuiScroll` takes a point. From a worktree, `shell_integration`
+and `remote_ssh` fail on the scratch world's long path (item 174); with
+`MC_GUI_ROOT=/tmp`, as CI's layout, they pass. What needs a person: the
+look on a real screen, real trackpad scrolling over a long page, a real
+session growing while read.
+
+The Mac's `MCEvidencePage` (`mac/src/AgentPages.mm`) has the same split:
+boxes up to 190 pt (the message in its own `NSScrollView`, the last test in
+a label) over the commands' scroll view. To match: one text view in one
+scroll view under the title and info line, the message, the last test and
+the entries as its paragraphs at their whole height, and an update that
+keeps the place being read (check whether its rebuild jumps, as GTK's did).
