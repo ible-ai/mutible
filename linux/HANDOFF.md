@@ -9810,6 +9810,14 @@ bar 80 px tall); its least width stays 467 at any size. The panels look as
 they did: the default pictures, before and after, differ only in the
 scratch folder's name in the status bar and Find in Folder's header (the
 Agents picture's forecast was still reading in the old one).
+Find in Folder's window, a window of its own, grew the same way: with its
+replace row and its files to include and exclude shown, as earlier suites
+leave it, search.font-size = 30 took it from 680 x 460 to 680 x 546 (a
+`FLAKY [font_sizes]` in the first whole run with the window checks, which
+passed on its retry, the rows hidden in a fresh run). Its rows and results
+are in a scroller of their own now, as the sidebar's panels; font_sizes
+shows every row before it looks, so the check fails alone against the old
+window.
 
 The tree never scrolls sideways (the `FLAKY [font_sizes]` of item 184's
 session): in the whole list as CI runs it, font_sizes failed in the first

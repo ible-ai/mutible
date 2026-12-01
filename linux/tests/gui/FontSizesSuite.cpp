@@ -282,6 +282,7 @@ void visitAll(const std::string& phase, const Want& want, bool popups) {
 
 int gUsualW = 0, gUsualH = 0;   // the window as the suite found it
 int gSearchW = 0, gSearchH = 0; // Find in Folder's window with nothing set
+bool gSearchHadReplace = false, gSearchHadDetails = false;
 int gWantW = 0, gWantH = 0;     // the size the phase holds it at
 gint64 gFrameAt = 0;            // the window's frame count at the last change
 
@@ -584,6 +585,18 @@ MC_GUI_SUITE(font_sizes) {
                 MCGuiWait(at + " " + how + ": " + kNames[e] + " drawn at 30 points", 10,
                           [e, want] { return matches(e, want); });
             };
+            // Find in Folder with its replace row and the files to include
+            // and exclude shown, its tallest (as earlier suites leave it).
+            if (e == kSearch) {
+                MCGuiStep("Find in Folder with every row", [] {
+                    SearchPanel* sp = MCGuiApp().search;
+                    gSearchHadReplace = sp->replaceShown();
+                    gSearchHadDetails = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(sp->detailsButton()));
+                    sp->showReplace();
+                    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(sp->detailsButton()), TRUE);
+                });
+                leave(AtSearch);
+            }
             // Written while hidden, then shown.
             if (hides) {
                 showElement(e, false);
@@ -615,6 +628,13 @@ MC_GUI_SUITE(font_sizes) {
             closePopups();
             writeSettings(at + " taken out", "");
             showElement(kProblems, true);
+            if (e == kSearch)
+                MCGuiStep("Find in Folder's rows as they were", [] {
+                    SearchPanel* sp = MCGuiApp().search;
+                    if (sp->replaceShown() != gSearchHadReplace)
+                        g_signal_emit_by_name(sp->replaceToggle(), "clicked");
+                    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(sp->detailsButton()), gSearchHadDetails);
+                });
         }
         goTo(AtTree);
     }
