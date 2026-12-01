@@ -1,5 +1,46 @@
 # CI: what runs, how a failure reads, and keeping main green
 
+## Since 2026-12-01: the checks run on the Mac, overnight
+
+GitHub stopped running the account's Actions on 2026-11-28 (every job of
+the Release 1.6.28 run was cancelled with "owner marked spammy"), and the
+owner chose to drop the requirement rather than wait: main's branch
+protection no longer requires **CI passed**, and the checks run on this
+Mac instead.
+
+- **Each night at 00:00** launchd runs `scripts/ci-nightly-mac.sh`
+  (installed by `scripts/ci-nightly-install-mac.sh`, label
+  `ai.ible.mutible.nightly-checks`). It runs `scripts/ci-local.sh --gui`
+  in full (core tests with clang and g++-16, ASan and UBSan, TSan, the
+  app, check-minos, the LaTeX sweep, the GUI checks, the release zip and
+  the GTK port's GTK-free tests) on origin/main, then on each open pull
+  request's head, in a worktree of its own (`~/.cache/mutible-nightly/tree`),
+  never the checkout anyone works in. It runs only between 00:00 and
+  05:59 and only after 10 minutes with no keyboard or mouse (a Mac asleep
+  at midnight runs the job when it wakes, in the morning, and it is
+  skipped), starts no new run after 05:30, and skips a tree that passed
+  before.
+- **Its results**: `~/.cache/mutible-nightly/runs/summary.txt` (the last
+  night), `runs/<date>-<ref>/` (ci-local.sh's logs), `nightly.log`, a
+  notification, and the status **local CI (Mac)** on each commit it ran,
+  which a pull request shows. `passed` lists every tree that passed;
+  `scripts/release.sh` skips its own `make guitest` for a tree there (a
+  merge commit of an up-to-date branch has the branch's tree).
+- **Not run**: the GTK GUI checks and the Android builds (Docker and a
+  JDK; Docker is never started unattended on this Mac). The GTK GUI
+  checks run on the ThinkPad or by Docker when asked (docs/notes/verification.md).
+- **Merging**: a pull request merges once `scripts/ci-local.sh --quick`
+  and the GUI suites it touches pass here, or once the night's run has
+  posted local CI (Mac) green on its head. Main red in the morning's
+  summary: its fix goes first. **Releasing**: after the night's run passed
+  on main's tree, or release.sh runs the GUI checks itself (they take the
+  keyboard: ask first).
+- `.github/workflows/` is kept as it was, for if GitHub runs the account's
+  jobs again; the sections below describe it.
+
+Try the plumbing without the GUI checks: `scripts/ci-nightly-mac.sh --now
+--quick --main-only` (about 10 minutes from a fresh worktree).
+
 CI is `.github/workflows/ci.yml`: six jobs (macOS app, GTK4 port, the core
 tests under ASan and UBSan, under ThreadSanitizer, the Android debug APK with
 the Kotlin checks, and the Android release APK) and a seventh, **CI passed**,
@@ -535,6 +576,10 @@ longer on disk, in any window, and closes it unasked before it checks
 the settings file (docs/notes/verification.md, "What a suite leaves").
 
 ## Branch protection (on since 2026-11-14)
+
+**Since 2026-12-01 no status check is required** (see the top: GitHub
+stopped running the jobs); force pushes and deletions are still refused.
+As it stood until then:
 
 The owner turned on classic branch protection for `main`:
 

@@ -100,6 +100,19 @@ a trap.
   `settings:*` count of keys in the default settings file.
 - `make test-asan` (ASan and UBSan, the `fuzz:*` groups, `MC_FUZZ_SCALE`) and
   `make test-tsan` (ThreadSanitizer, `tests/tsan.supp`): `docs/notes/build.md`.
+- **Since 2026-12-01 the gate is this Mac, overnight** (`docs/ci.md`, top):
+  GitHub stopped running the account's Actions ("owner marked spammy"),
+  and main no longer requires CI passed. launchd runs
+  `scripts/ci-nightly-mac.sh` at 00:00 (`ci-local.sh --gui` in full on
+  main and each open PR head, in `~/.cache/mutible-nightly/tree`, only
+  while nobody has touched the Mac for 10 minutes), posts **local CI
+  (Mac)** on each commit, and writes `~/.cache/mutible-nightly/runs/summary.txt`;
+  read it first in a session. A PR merges once `ci-local.sh --quick`
+  and the suites it touches pass here, or once the night's run is green
+  on its head; release after the night's run passed on main's tree
+  (else release.sh runs the GUI checks, which take the keyboard: ask).
+  What follows describes GitHub's CI as it ran until then, kept for
+  if it runs again.
 - CI (`.github/workflows/ci.yml`, six jobs: macOS, GTK4, sanitizers, tsan,
   Android debug plus Kotlin checks, Android release; **Android is frozen**
   since 2026-11-17: its jobs run only when CI is started by hand, CI passed
@@ -146,7 +159,7 @@ a trap.
   `Contents/Resources/skills`, so a Homebrew copy can install it too), `make dist-zip`,
   `make dmg`.
 - `scripts/release.sh 1.2.0` cuts a release from a clean `main`: runs the
-  core tests, and `make guitest` unless CI passed on that very commit, builds
+  core tests, and `make guitest` unless the nightly run passed on that very tree, builds
   the signed APK before anything is stamped, stamps the version into `Info.plist` and `packaging/mutible.rb` and
   commits that, builds the zip as a release (`make dist-zip RELEASE=1`: no
   `Demo.mm` or `Bench.mm`, main.mm gets their stubs, checked with `nm`) and
