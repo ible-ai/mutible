@@ -139,7 +139,12 @@ std::string fontSizeRules(const Settings& s) {
          ".minicode-git, .minicode-git-page, popover.minicode-line-history-popover",
          ".minicode-git popover"},
         {FontElement::Search, "window.minicode-search", "window.minicode-search popover"},
-        {FontElement::Agents, ".minicode-agents", ".minicode-agents popover"},
+        // The panel and the Evidence page it opens in the editor's slot
+        // (EvidencePage::kCssClass), the whole page: its title, the prose,
+        // and the commands with their output, whose sizes all follow the
+        // page's root.
+        {FontElement::Agents, ".minicode-agents, .minicode-evidence",
+         ".minicode-agents popover, .minicode-evidence popover"},
         {FontElement::Processes, ".minicode-processes", ".minicode-processes popover"},
         {FontElement::Problems, ".minicode-problems", ".minicode-problems popover"},
     };

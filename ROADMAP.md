@@ -58,8 +58,9 @@ says what each built and what is left.
   panel's default reads like its neighbours (`AgentsPanel.mm` draws 9.5 to
   12.5 pt and `AgentPages.mm` 10 to 15 pt), secondary text kept in
   proportion; and make the agent's Evidence page one scroll, with Commands
-  no longer in a scroller of its own (GTK's on branch
-  `linux-evidence-one-scroll`).
+  no longer in a scroller of its own, every size on it following
+  agents.font-size, the commands' fixed-width text included (GTK's on
+  branch `linux-evidence-one-scroll`, HANDOFF item 184).
 - **One text storage per tab** (M). The window has one text view and swaps
   each tab's text into it, so a switch colors and lays out the file again.
   A long tab shown again far down already lays out only its place and fills

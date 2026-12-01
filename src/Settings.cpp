@@ -2053,7 +2053,7 @@ const char* Settings::defaultFileText() {
 # one below that doesn't set its own, and of the tab titles when
 # tabs.font-size is not set. auto, the same as leaving the line out, is the
 # size mutible picks for that part on each system. A panel's smaller text,
-# such as counts and captions, stays in proportion to its size, and code
+# such as counts and captions, stays in proportion to its size, and a diff
 # shown in a page keeps editor.font-size.
 # workbench.font-size = auto
 # The names in the file tree.
@@ -2063,8 +2063,8 @@ const char* Settings::defaultFileText() {
 # git.font-size = auto
 # Find in Folder and Replace in Folder.
 # search.font-size = auto
-# The Agents panel and the pages it opens (a session's Evidence, and what a
-# session changed in a file).
+# The Agents panel and the pages it opens (a session's Evidence, its
+# commands and their output too, and what a session changed in a file).
 # agents.font-size = auto
 # The Processes panel.
 # processes.font-size = auto
