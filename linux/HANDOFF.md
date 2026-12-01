@@ -9978,7 +9978,18 @@ here first and fixed in item 183: with agents.font-size = 20 the window
 grew from 720 to 990 px tall at once, with the tree on show (the hidden
 Agents panel's least height, through the sidebar's homogeneous stack); the
 page's own share was the editor's slot, homogeneous too, so the page in a
-tab behind the file's held the editor 104 px taller at 30 points.
+tab behind the file's held the editor 104 px taller at 30 points. And on
+show the page itself, a box, had its title's and info line's least height,
+which agents.font-size grows: at 30 points it made a 640 x 420 window 445
+px tall. Its root now lays its two parts out itself (a `GtkCustomLayout`:
+the header at its height, the scroll in the rest, a least height of none,
+overflow hidden), so in a pane shorter than the two lines the page is cut
+off at the bottom and the window keeps its size; the scroll stays the
+page's only one. `font_sizes`' window phase covers the page:
+agents.font-size = 30 written while the page is a tab behind the file's and
+then shown, and while shown and then put behind, at 1100 x 720 and 640 x
+420, the window keeping its size (against the box, the three checks with
+the page on show at 640 x 420 fail, the window 640 x 445).
 
 Also seen here first, and found and fixed in item 183: in the whole list as
 CI runs it, `MC_GUI_ROOT=/tmp`, font_sizes failed in the first half (52

@@ -489,8 +489,15 @@ void writeSettings(const std::string& what, const std::string& extra) {
 }
 
 // Queues the element `e` shown (its station; the Problems list on) or
-// hidden (the tree on show; the Problems list off; the popup closed).
+// hidden (the tree on show; the Problems list off; the popup closed; the
+// Evidence page a tab behind the file's).
 void showElement(El e, bool shown) {
+    if (e == kEvTitle) {
+        MCGuiStep("(the frame count before the change)", [] { gFrameAt = frames(); });
+        if (shown) goTo(AtEvidence);
+        else leave(AtEvidence);
+        return;
+    }
     if (e == kProblems) {
         MCGuiStep(std::string("the Problems list ") + (shown ? "on" : "off"), [shown] {
             gFrameAt = frames();
@@ -770,10 +777,11 @@ MC_GUI_SUITE(font_sizes) {
         else MCGuiStep("held at its usual size", [] { gWantW = gUsualW, gWantH = gUsualH; });
         goTo(AtTree);
         checkWindow(small ? "640x420, nothing set" : "nothing set");
-        for (int ei = -1; ei < kKeys; ei++) {
+        for (int ei = -1; ei <= kKeys; ei++) {
             // -1: workbench.font-size, every element at once (hidden: the
-            // tree on show; shown: the Agents panel).
-            const El e = ei < 0 ? kAgents : (El)ei;
+            // tree on show; shown: the Agents panel). kKeys: agents.font-size
+            // again, for the Evidence page (hidden: a tab behind the file's).
+            const El e = ei < 0 ? kAgents : ei == kKeys ? kEvTitle : (El)ei;
             const std::string key = ei < 0 ? "workbench.font-size" : Settings::fontSizeKey(kElement[e]);
             const std::string at = (small ? std::string("640x420, ") : std::string()) + key + " = 30";
             const bool hides = e != kStatus && e != kTabs;

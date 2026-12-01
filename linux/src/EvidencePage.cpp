@@ -52,12 +52,59 @@ std::string interfaceFamily() {
 const char* const kMarks[] = {"ev-claim", "ev-test", "ev-commands"};
 }  // namespace
 
+namespace {
+
+// The page's least height is none of the window's: the title and the line
+// under it at their height, the scroll in the rest, and in a pane shorter
+// than the two lines the page cut off at the bottom. As a box, its least
+// height was theirs, which agents.font-size grows (title-3 is 150% of it),
+// so the page on show at 30 points made a 640 x 420 window 445 px tall
+// (HANDOFF item 183's window checks).
+void pageMeasure(GtkWidget* w, GtkOrientation o, int forSize, int* min, int* nat, int* minBase,
+                 int* natBase) {
+    *minBase = *natBase = -1;
+    *min = *nat = 0;
+    for (GtkWidget* c = gtk_widget_get_first_child(w); c; c = gtk_widget_get_next_sibling(c)) {
+        if (!gtk_widget_should_layout(c)) continue;
+        int cmin = 0, cnat = 0;
+        gtk_widget_measure(c, o, o == GTK_ORIENTATION_VERTICAL ? forSize : -1, &cmin, &cnat,
+                           nullptr, nullptr);
+        if (o == GTK_ORIENTATION_HORIZONTAL) {
+            *min = std::max(*min, cmin);
+            *nat = std::max(*nat, cnat);
+        } else {
+            *nat += cnat;   // the least height stays none
+        }
+    }
+}
+
+void pageAllocate(GtkWidget* w, int width, int height, int) {
+    int y = 0;
+    GtkWidget* last = nullptr;
+    for (GtkWidget* c = gtk_widget_get_first_child(w); c; c = gtk_widget_get_next_sibling(c))
+        if (gtk_widget_should_layout(c)) last = c;
+    for (GtkWidget* c = gtk_widget_get_first_child(w); c; c = gtk_widget_get_next_sibling(c)) {
+        if (!gtk_widget_should_layout(c)) continue;
+        int cmin = 0;
+        gtk_widget_measure(c, GTK_ORIENTATION_VERTICAL, width, &cmin, nullptr, nullptr, nullptr);
+        const int h = c == last ? std::max(cmin, height - y) : cmin;
+        const GtkAllocation a = {0, y, width, h};
+        gtk_widget_size_allocate(c, &a, -1);
+        y += h;
+    }
+}
+
+}  // namespace
+
 EvidencePage::EvidencePage(const std::string& transcript, const std::string& name)
     : transcript_(transcript), name_(name) {
     reader_ = std::make_unique<AgentEvidence::Reader>(transcript);
     root_ = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     g_object_ref_sink(root_);
     gtk_widget_add_css_class(root_, kCssClass);
+    gtk_widget_set_layout_manager(root_, gtk_custom_layout_new(
+        [](GtkWidget*) { return GTK_SIZE_REQUEST_HEIGHT_FOR_WIDTH; }, pageMeasure, pageAllocate));
+    gtk_widget_set_overflow(root_, GTK_OVERFLOW_HIDDEN);
     // The title and the line under it (the session's folder, its counts)
     // stay above the scroll, and shorten with "…" rather than set the page's
     // least width: unshortened, a long folder made the page, and every page
