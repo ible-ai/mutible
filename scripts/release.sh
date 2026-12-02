@@ -299,6 +299,10 @@ fi
 rm -rf "$TMP"
 # rename-mutible: keep-end
 [ -n "$APK" ] && rm -f "$APK"
+# The Codeberg mirror, which the website sends people to while GitHub hides
+# ible-ai (since 2026-12-01). A failure here leaves GitHub's release as it is.
+scripts/codeberg-publish.sh "$VERSION" ||
+    echo "warning: Codeberg is not at $VERSION yet; see above, then scripts/codeberg-publish.sh $VERSION" >&2
 
 PPA_FAILED=""
 if [ -n "${MINICODE_NO_PPA:-}" ]; then

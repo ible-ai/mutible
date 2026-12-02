@@ -37,6 +37,21 @@ found through that list.
 
 ## Distribution
 
+- **Since 2026-12-01 GitHub hides ible-ai** from anyone not signed in (the
+  "owner marked spammy" flag; `docs/ci.md`): the repo, every release's zip
+  and the GitHub tap answer 404, so `brew` through the GitHub tap fails for
+  everyone but a signed-in owner. The website tells people to tap
+  `codeberg.org/ible/homebrew-tap`, whose cask downloads
+  `https://mut.ible.ai/releases/download/vX/Mutible.zip` (Cloudflare Pages,
+  set up by hand on 2026-11-29 and holding only the zips uploaded there; a
+  missing path answers the home page, 200). `release.sh` runs
+  `scripts/codeberg-publish.sh X` last: it pushes main and the tag to
+  `codeberg.org/ible/mutible` over SSH, and bumps the Codeberg tap only once
+  mut.ible.ai serves the zip with the cask's checksum (else exits 3: upload
+  the zip, run it again). Uploading the zip to mut.ible.ai is not scripted
+  yet. The owner's own copy: `gh release download vX -p Mutible.zip`, check
+  its sha256, move it to `$(brew --cache --cask ible-ai/tap/mutible)`, then
+  `brew upgrade`.
 - `ible-ai/mutible` (public); each `vX.Y.Z` GitHub Release carries the zip
   and the signed APK.
 - `ible-ai/homebrew-tap` holds only `Casks/mutible.rb`, written by
