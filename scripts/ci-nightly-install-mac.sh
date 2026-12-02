@@ -1,6 +1,8 @@
 #!/bin/bash
 # ci-nightly-install-mac.sh — has launchd run scripts/ci-nightly-mac.sh from
-# this checkout every night at 00:00, as a LaunchAgent of the logged-in user
+# this checkout every half hour from 00:00 to 05:30 (a try finds the Mac in
+# use, or the night's run going, or the trees passed already, and does
+# nothing), as a LaunchAgent of the logged-in user
 # (the GUI checks need the user's window server session).
 #
 #   scripts/ci-nightly-install-mac.sh             install, or update it
@@ -46,7 +48,11 @@ cat >"$PLIST" <<EOF
         <string>$STATE/launch.sh</string>
     </array>
     <key>StartCalendarInterval</key>
-    <dict><key>Hour</key><integer>0</integer><key>Minute</key><integer>0</integer></dict>
+    <array>
+$(for h in 0 1 2 3 4 5; do for m in 0 30; do
+    echo "        <dict><key>Hour</key><integer>$h</integer><key>Minute</key><integer>$m</integer></dict>"
+done; done)
+    </array>
     <key>EnvironmentVariables</key>
     <dict>
         <key>PATH</key><string>/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
@@ -61,5 +67,5 @@ cat >"$PLIST" <<EOF
 EOF
 plutil -lint "$PLIST" >/dev/null
 launchctl bootstrap "$domain" "$PLIST"
-echo "Installed $LABEL: main's scripts/ci-nightly-mac.sh, on $REPO's .git, at 00:00 each night."
+echo "Installed $LABEL: main's scripts/ci-nightly-mac.sh, on $REPO's .git, every half hour, 00:00 to 05:30."
 echo "Its log: $STATE/nightly.log; the last night's results: $STATE/runs/summary.txt"

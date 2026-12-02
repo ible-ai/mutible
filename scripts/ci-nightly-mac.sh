@@ -3,7 +3,8 @@
 # this Mac overnight instead (since 2026-12-01: GitHub stopped running the
 # account's Actions, and main no longer requires "CI passed"; docs/ci.md).
 #
-# launchd starts it at midnight (scripts/ci-nightly-install-mac.sh). It runs
+# launchd tries it every half hour from midnight to 05:30
+# (scripts/ci-nightly-install-mac.sh). It runs
 # scripts/ci-local.sh in full (the core tests with clang and g++, ASan,
 # UBSan and TSan, the app, check-minos, the LaTeX sweep, the GUI checks and
 # the release zip) on origin/main, then on the head of each open pull
@@ -20,7 +21,12 @@
 #                                      no sanitizers): to try the plumbing
 #   --main-only                        not the pull requests
 #
+# Until 2026-12-02 launchd tried once, at midnight, and a Mac used at
+# 00:15 missed the night.
+#
 # What it leaves, under $STATE (~/.cache/mutible-nightly):
+#   failed       one line per tree that failed: tree night commit ref
+#                (not run again the same night)
 #   passed       one line per tree that passed: tree commit ref date
 #                (scripts/release.sh skips its GUI checks for a tree here;
 #                a merge commit of an up-to-date branch has its tree)
@@ -93,8 +99,11 @@ status() {   # status SHA STATE DESCRIPTION: the commit's "local CI (Mac)" statu
 }
 
 tree="$STATE/tree"
-summary="$STATE/runs/summary.txt"
+# The night's summary is written aside, and replaces the last one only when
+# a tree ran: a later try that finds nothing new keeps it.
+summary="$STATE/runs/summary.next"
 : >"$summary"
+night="$(date +%Y-%m-%d)"
 passed=0 failed=0
 for t in "${targets[@]}"; do
     ref="${t%% *}" sha="${t#* }"
@@ -102,6 +111,12 @@ for t in "${targets[@]}"; do
     if [ "$quick" = 0 ] && grep -q "^$treesha " "$STATE/passed" 2>/dev/null; then
         log "$ref ${sha:0:8}: this tree passed before"
         echo "same    $ref ${sha:0:8}" >>"$summary"
+        continue
+    fi
+    # A tree that failed tonight is not run again tonight (--now runs it).
+    if [ "$now" = 0 ] && grep -q "^$treesha $night" "$STATE/failed" 2>/dev/null; then
+        log "$ref ${sha:0:8}: failed earlier tonight"
+        echo "failed  $ref ${sha:0:8}: earlier tonight" >>"$summary"
         continue
     fi
     # No new run starts late in the night: a full one takes about 25 minutes.
@@ -137,6 +152,7 @@ for t in "${targets[@]}"; do
         status "$sha" success "passed overnight ($took min)"
     else
         failed=$((failed + 1))
+        [ "$quick" = 0 ] && echo "$treesha $night $sha $ref" >>"$STATE/failed"
         log "$ref ${sha:0:8}: FAILED ($took min), logs in $runlogs"
         {
             echo "FAILED  $ref ${sha:0:8} ($took min): $runlogs"
@@ -147,6 +163,10 @@ for t in "${targets[@]}"; do
 done
 
 log "done: $passed passed, $failed failed"
+# The half-hourly tries after a night's run find nothing new: no notice.
+[ $((passed + failed)) = 0 ] && { rm -f "$summary"; exit 0; }
+mv "$summary" "$STATE/runs/summary.txt"
+summary="$STATE/runs/summary.txt"
 msg="$passed passed, $failed failed"
 [ "$failed" -gt 0 ] && msg="$msg: $STATE/runs/summary.txt"
 osascript -e "display notification \"$msg\" with title \"mutible nightly checks\"" >/dev/null 2>&1
