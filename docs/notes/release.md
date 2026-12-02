@@ -118,6 +118,23 @@ found through that list.
   `ible/homebrew-tap`, whose `Casks/mutible.rb` is `packaging/mutible.rb`
   with its url on mut.ible.ai. The website tells people to
   `brew tap ible-ai/tap https://codeberg.org/ible/homebrew-tap.git`.
+- **Codeberg links to Codeberg, GitHub to GitHub** (the owner's rule,
+  2026-12-02). GitHub's repositories keep their GitHub links. Codeberg's
+  copies (`ible/mutible`, `graphible`, `adaptible`, `vizible`, and `ible.ai`,
+  which is `ible-ai.github.io` on GitHub) are published by
+  `scripts/codeberg-mirror.sh NAME [GITHUB-NAME]`: GitHub's main with its
+  links rewritten by `scripts/codeberg-links.py` (`github.com/ible-ai/X`
+  to `codeberg.org/ible/X`, `/blob/main/` to `/src/branch/main/`,
+  mutible's releases to mut.ible.ai, "on GitHub" beside them to "on
+  Codeberg"), pushed as one commit whose parents are Codeberg's main and
+  GitHub's main, so Codeberg's main fast-forwards and differs from
+  GitHub's only by the links. In mutible that includes the app's own clone
+  URL (`kRepository`) and its tests, which pass rewritten. Never push
+  GitHub's main to Codeberg directly, and never commit on Codeberg: the
+  script refuses to run over a commit that is not GitHub's or its own.
+  Tags are GitHub's, links and all. `codeberg-publish.sh` runs it for
+  mutible; the other four only when someone runs it after a change on
+  GitHub. The ible.ai page's link icons are still GitHub's logo.
 - **The other ible sites** are Cloudflare Pages projects of the same
   account, deployed the same way (direct upload, production branch
   `main`): `graphible` (graph.ible.ai), `adaptible` (adapt.ible.ai),
@@ -125,7 +142,8 @@ found through that list.
   www.ible.ai). `npx wrangler@4 pages project list`, with the token below,
   lists them. `site-release.py --copy <dir> graph.ible.ai` copies one.
 - **A release** (`scripts/codeberg-publish.sh X`, run by `release.sh`;
-  safe to run again): pushes main and `vX` to Codeberg over SSH (this Mac's
+  safe to run again): mirrors main and the tags to Codeberg over SSH
+  (`codeberg-mirror.sh mutible`) (this Mac's
   key is Codeberg's user `ible`); if mut.ible.ai does not already serve
   vX's zip, downloads it from the GitHub release with `gh`, checks it
   against the cask, builds the site with `scripts/site-release.py X <zip>

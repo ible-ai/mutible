@@ -9,8 +9,9 @@
 #
 #   scripts/codeberg-publish.sh 1.6.29
 #
-# 1. pushes origin's main and the tag vX to codeberg.org/ible/mutible (SSH,
-#    the key Codeberg knows as the user ible);
+# 1. publishes GitHub's main on codeberg.org/ible/mutible with its links
+#    pointing to Codeberg (scripts/codeberg-mirror.sh), and the tags, vX
+#    among them (SSH, the key Codeberg knows as the user ible);
 # 2. puts vX's zip on mut.ible.ai, unless it is there already: downloads it
 #    from the GitHub release (gh, signed in), checks its checksum, copies the
 #    site as served and adds the zip (scripts/site-release.py), and deploys
@@ -33,8 +34,9 @@ ZIP_URL="https://mut.ible.ai/releases/download/v$VERSION/Mutible.zip"
 cd "$REPO"
 
 git fetch -q origin main "refs/tags/v$VERSION:refs/tags/v$VERSION"
-echo "==> Pushing main and v$VERSION to Codeberg"
-git push -q "$CB_APP" origin/main:refs/heads/main "refs/tags/v$VERSION"
+"$REPO/scripts/codeberg-mirror.sh" mutible
+git ls-remote --exit-code "$CB_APP" "refs/tags/v$VERSION" >/dev/null ||
+    { echo "error: Codeberg has no tag v$VERSION after the mirror" >&2; exit 1; }
 
 sha="$(git show "v$VERSION:packaging/mutible.rb" | sed -n 's/^ *sha256 "\([0-9a-f]*\)".*/\1/p')"
 [ -n "$sha" ] || { echo "error: no sha256 in v$VERSION's packaging/mutible.rb" >&2; exit 1; }
