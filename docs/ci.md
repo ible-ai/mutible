@@ -8,7 +8,7 @@ owner chose to drop the requirement rather than wait: main's branch
 protection no longer requires **CI passed**, and the checks run on this
 Mac instead.
 
-- **Each night at 00:00** launchd runs `scripts/ci-nightly-mac.sh`
+- **Every half hour from 00:00 to 05:30** launchd tries `scripts/ci-nightly-mac.sh`
   (installed by `scripts/ci-nightly-install-mac.sh`, label
   `ai.ible.mutible.nightly-checks`). It runs `scripts/ci-local.sh --gui`
   in full (core tests with clang and g++-16, ASan and UBSan, TSan, the
@@ -19,7 +19,10 @@ Mac instead.
   05:59 and only after 10 minutes with no keyboard or mouse (a Mac asleep
   at midnight runs the job when it wakes, in the morning, and it is
   skipped), starts no new run after 05:30, and skips a tree that passed
-  before.
+  before or failed earlier that night (`failed`). Until 2026-12-02 it
+  tried once, at midnight, and one use of the Mac at 00:15 cost the
+  night. A try that runs nothing leaves the summary and sends no
+  notification.
 - **Its results**: `~/.cache/mutible-nightly/runs/summary.txt` (the last
   night), `runs/<date>-<ref>/` (ci-local.sh's logs), `nightly.log`, a
   notification, and the status **local CI (Mac)** on each commit it ran,

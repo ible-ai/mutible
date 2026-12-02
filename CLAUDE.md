@@ -103,7 +103,7 @@ a trap.
 - **Since 2026-12-01 the gate is this Mac, overnight** (`docs/ci.md`, top):
   GitHub stopped running the account's Actions ("owner marked spammy"),
   and main no longer requires CI passed. launchd runs
-  `scripts/ci-nightly-mac.sh` at 00:00 (`ci-local.sh --gui` in full on
+  `scripts/ci-nightly-mac.sh` every half hour, 00:00 to 05:30 (`ci-local.sh --gui` in full on
   main and each open PR head, in `~/.cache/mutible-nightly/tree`, only
   while nobody has touched the Mac for 10 minutes), posts **local CI
   (Mac)** on each commit, and writes `~/.cache/mutible-nightly/runs/summary.txt`;
