@@ -40,19 +40,15 @@ found through that list.
 - **Since 2026-12-01 GitHub hides ible-ai** from anyone not signed in (the
   "owner marked spammy" flag; `docs/ci.md`): the repo, every release's zip
   and the GitHub tap answer 404, so `brew` through the GitHub tap fails for
-  everyone but a signed-in owner. The website tells people to tap
-  `codeberg.org/ible/homebrew-tap`, whose cask downloads
-  `https://mut.ible.ai/releases/download/vX/Mutible.zip` (Cloudflare Pages,
-  set up by hand on 2026-11-29 and holding only the zips uploaded there; a
-  missing path answers the home page, 200). `release.sh` runs
-  `scripts/codeberg-publish.sh X` last: it pushes main and the tag to
-  `codeberg.org/ible/mutible` over SSH, and bumps the Codeberg tap only once
-  mut.ible.ai serves the zip with the cask's checksum (else exits 3: upload
-  the zip, run it again). Uploading the zip to mut.ible.ai is not scripted
-  yet. The owner's own copy: `gh release download vX -p Mutible.zip`, check
-  its sha256, move it to `$(brew --cache --cask ible-ai/tap/mutible)`, then
-  `brew upgrade`.
-- `ible-ai/mutible` (public); each `vX.Y.Z` GitHub Release carries the zip
+  everyone but a signed-in owner. Public installs go through Codeberg and
+  mut.ible.ai instead ("The website" below), and `release.sh` ends with
+  `scripts/codeberg-publish.sh X`, which does all of it. The owner's own
+  copy, while it is tapped from GitHub: `gh release download vX -R
+  ible-ai/mutible -p Mutible.zip`, check its sha256 against the cask, move it
+  to `$(brew --cache --cask ible-ai/tap/mutible)`, then `brew upgrade --cask
+  ible-ai/tap/mutible`.
+
+- `ible-ai/mutible` (public until 2026-12-01, above); each `vX.Y.Z` GitHub Release carries the zip
   and the signed APK.
 - `ible-ai/homebrew-tap` holds only `Casks/mutible.rb`, written by
   `release.sh` from `packaging/mutible.rb` (the only copy anyone edits). The
@@ -74,7 +70,8 @@ found through that list.
   the rename. Both casks load with
   `brew ruby -e 'Cask::CaskLoader::FromPathLoader.new(Pathname(ARGV[0])).load(config: nil)' <file>`
   (`brew info` refuses a path).
-- The homepage, https://mut.ible.ai (2026-11-18), is the README:
+- **Until 2026-11-29** (since then: "The website" below, by hand on
+  Cloudflare) the homepage, https://mut.ible.ai (2026-11-18), was the README:
   `.github/workflows/pages.yml` renders it with GitHub's Markdown API
   (`gh api markdown -F text=@README.md`, which keeps the page as
   github.com shows it) and `site/build.py` puts it in `site/template.html`
@@ -103,6 +100,69 @@ found through that list.
   Traps: macOS `tar` adds `._*` files `dpkg-source` rejects (`git archive`);
   `tar` fails with ENOSYS under Docker Desktop's amd64 emulation; gpg-agent
   cannot be forwarded into Docker Desktop, so signing is on the host.
+
+### The website, mut.ible.ai, and the Codeberg mirror
+
+- **What serves what.** mut.ible.ai is the Cloudflare Pages project
+  **`mutible`** (account `CF_ACCOUNT_ID`, production branch `main`, no git
+  connection: every deploy is a direct upload with wrangler; also
+  `mutible.pages.dev`). It holds the homepage, `/releases/` (the downloads
+  page), `/releases/download/vX/Mutible.zip`, `/linux/`, `/linux/desktop/`,
+  `/android/`, `/docs/REFERENCE.html`, `/BUILD-LINUX.html`, `/ROADMAP.html`,
+  the demo GIFs and the brand pictures. It was made by hand on 2026-11-29
+  from the README, with every link sent to Codeberg instead of GitHub; its
+  files are **not in this repository**. `site/build.py` and
+  `.github/workflows/pages.yml` built the GitHub Pages version before that
+  and no longer deploy anything. Codeberg's user `ible` holds
+  `ible/mutible` (main and every tag; not a pull mirror, pushed to) and
+  `ible/homebrew-tap`, whose `Casks/mutible.rb` is `packaging/mutible.rb`
+  with its url on mut.ible.ai. The website tells people to
+  `brew tap ible-ai/tap https://codeberg.org/ible/homebrew-tap.git`.
+- **The other ible sites** are Cloudflare Pages projects of the same
+  account, deployed the same way (direct upload, production branch
+  `main`): `graphible` (graph.ible.ai), `adaptible` (adapt.ible.ai),
+  `vizible` (viz.ible.ai, `vizible-aw5.pages.dev`) and `ible-ai` (ible.ai,
+  www.ible.ai). `npx wrangler@4 pages project list`, with the token below,
+  lists them. `site-release.py --copy <dir> graph.ible.ai` copies one.
+- **A release** (`scripts/codeberg-publish.sh X`, run by `release.sh`;
+  safe to run again): pushes main and `vX` to Codeberg over SSH (this Mac's
+  key is Codeberg's user `ible`); if mut.ible.ai does not already serve
+  vX's zip, downloads it from the GitHub release with `gh`, checks it
+  against the cask, builds the site with `scripts/site-release.py X <zip>
+  <dir>` and deploys it; then bumps version and sha256 in the Codeberg tap,
+  only once mut.ible.ai serves the zip with the cask's checksum (else it
+  exits 3 and says what is missing). The Codeberg tap is never ahead of its
+  download.
+- **Any other change to the site** (wording, a page, a link):
+  `python3 -I scripts/site-release.py --copy <dir>` copies the site exactly
+  as served (checked: wrangler then finds every file already uploaded),
+  edit the files there, and deploy:
+  `CLOUDFLARE_API_TOKEN="$CF_TOKEN" CLOUDFLARE_ACCOUNT_ID="$CF_ACCOUNT_ID" npx --yes wrangler@4 pages deploy <dir> --project-name mutible --branch main --commit-dirty=true`.
+  Run it from a folder that is not a git checkout, or pass `--branch main`
+  as here, or the deploy goes to a preview branch. Each deploy prints its
+  own `https://<id>.mutible.pages.dev`; look there before trusting
+  mut.ible.ai's cache. To undo one: `wrangler pages deployment list
+  --project-name mutible`, then roll back to the previous id in the
+  Cloudflare dashboard (Pages, mutible, Deployments).
+- **Traps** (2026-12-02):
+  - The shell has three Cloudflare variables. **`CF_TOKEN` with
+    `CF_ACCOUNT_ID`** can deploy Pages; `CLOUDFLARE_API_TOKEN`, which
+    wrangler reads by itself, answers "Authentication error [code: 10000]"
+    for Pages, so pass `CF_TOKEN` as `CLOUDFLARE_API_TOKEN` on the command.
+    No `wrangler login` is needed. `.wrangler/cache/pages.json` in the
+    checkout names the project `graphible` (graph.ible.ai), left by another
+    deploy: ignore it.
+  - A deploy **replaces the whole site**: a file left out of the folder is
+    gone. The copy holds only what a page or stylesheet links to, so every
+    zip stays listed on `/releases/` (site-release.py adds the new one on
+    top and keeps the rest).
+  - A path the site lacks answers **the home page with 200**, not 404:
+    check a download by its checksum or content type, never by status.
+  - Cloudflare's **email obfuscation** rewrites anything that looks like an
+    address as it serves a page (`getty@tty1.service` on `/linux/desktop/`
+    came back as `[email protected]` with a `/cdn-cgi/` script). A copy taken
+    by `curl` has the rewriting in it; site-release.py undoes it, and
+    stops if any is left.
 
 ## Traps
 
