@@ -81,14 +81,20 @@ log "start ($([ "$quick" = 1 ] && echo quick || echo full))"
 git fetch --quiet origin '+refs/heads/*:refs/remotes/origin/*' || { log "git fetch failed"; exit 1; }
 
 # What to run: main, then each open pull request's head, oldest first.
+# The list comes from REST's pulls, not gh pr list: while GitHub has the
+# account flagged (since 2026-11-28), GraphQL's pullRequests and search
+# count no open pull request at all, and the REST list still has every
+# one, so with gh pr list the nights of 2026-12-01 and 12-02 ran no pull
+# request.
 targets=("main $(git rev-parse origin/main)")
 if [ "$prs" = 1 ]; then
     while read -r num sha; do
         [ -n "$num" ] || continue
         git fetch --quiet origin "pull/$num/head" 2>/dev/null || continue
         targets+=("pr$num $sha")
-    done < <(gh pr list --repo "$APP_REPO" --state open --limit 30 \
-                 --json number,headRefOid --jq 'sort_by(.number)[] | "\(.number) \(.headRefOid)"' 2>/dev/null)
+    done < <(gh api "repos/$APP_REPO/pulls?state=open&per_page=30" \
+                 --jq 'sort_by(.number)[] | "\(.number) \(.head.sha)"' 2>/dev/null)
+    log "open pull requests: $(( ${#targets[@]} - 1 ))"
 fi
 
 status() {   # status SHA STATE DESCRIPTION: the commit's "local CI (Mac)" status on GitHub
