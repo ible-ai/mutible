@@ -22,7 +22,14 @@ Mac instead.
   before or failed earlier that night (`failed`). Until 2026-12-02 it
   tried once, at midnight, and one use of the Mac at 00:15 cost the
   night. A try that runs nothing leaves the summary and sends no
-  notification.
+  notification. Since 2026-12-04 it skips a Mac on battery (caffeinate
+  cannot keep one awake with its lid shut), and a run the Mac slept
+  through is "slept" in the summary, not failed, and is run again at the
+  next try (`kern.sleeptime` later than the run's start): that night
+  main's run crept for 530 minutes in maintenance wakes, and every wait
+  that crossed a sleep timed out (term:credit, hostgit:sync,
+  sessionweb:in-process, find:regex-long-lines, zoomfit), all of which
+  passed in the day.
 - **Its results**: `~/.cache/mutible-nightly/runs/summary.txt` (the last
   night), `runs/<date>-<ref>/` (ci-local.sh's logs), `nightly.log`, a
   notification, and the status **local CI (Mac)** on each commit it ran,
