@@ -32,12 +32,12 @@ MARK="Codeberg: links point to Codeberg"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 w="$TMP/$NAME"
-gh repo clone "ible-ai/$GH_NAME" "$w" -- -q --filter=blob:none --no-checkout
+gh repo clone "ible-ai/$GH_NAME" "$w" -- -q --no-checkout
 cd "$w"
 gh_main="$(git rev-parse origin/HEAD)"
 branch="$(git symbolic-ref --short refs/remotes/origin/HEAD)"; branch="${branch#origin/}"
 cb_main=""
-if git fetch -q --filter=blob:none "$CB" "+refs/heads/$branch:refs/remotes/codeberg/$branch" 2>/dev/null; then
+if git fetch -q "$CB" "+refs/heads/$branch:refs/remotes/codeberg/$branch" 2>/dev/null; then
     cb_main="$(git rev-parse "codeberg/$branch")"
     # Codeberg's own commits must all be this script's.
     while read -r c; do
