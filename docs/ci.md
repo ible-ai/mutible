@@ -38,6 +38,12 @@ Mac instead.
   summary: its fix goes first. **Releasing**: after the night's run passed
   on main's tree, or release.sh runs the GUI checks itself (they take the
   keyboard: ask first).
+- **While the account is flagged**, GitHub's lists of pull requests come
+  back empty: `gh pr list`, `gh search prs` and GraphQL's `pullRequests`
+  find none open (found 2026-12-03; the nightly runs before that ran main
+  alone). `gh api "repos/ible-ai/mutible/pulls?state=open"`, `gh pr view
+  N` and `refs/pull/N/head` still work, so a script lists pull requests by
+  the REST call.
 - `.github/workflows/` is kept as it was, for if GitHub runs the account's
   jobs again; the sections below describe it.
 
