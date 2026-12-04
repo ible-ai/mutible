@@ -51,7 +51,8 @@ constexpr int kSurfaceCount = 6;
 //   Search     search.font-size: Find in Folder (and Replace in Folder).
 //   Agents     agents.font-size: the Agents panel with its usage forecast,
 //              and the pages it opens in the editor's slot (a session's
-//              Evidence, what a session changed in a file).
+//              Evidence, the commands and their output in their fixed-width
+//              font included; what a session changed in a file).
 //   Processes  processes.font-size: the Processes panel.
 //   Problems   problems.font-size: the Problems list.
 //   Palette    palette.font-size: the command palette, Quick Open, and the
@@ -63,8 +64,9 @@ constexpr int kSurfaceCount = 6;
 //              browser's tab titles (the key it always was, which
 //              tabsFontSize() still reads alone).
 // The editor's and the terminal's text keep editor.font-size and
-// terminal.font-size, and their zoom; code shown in these pages (a diff's
-// lines) keeps the editor's size. The size is the element's main text: its
+// terminal.font-size, and their zoom; a diff's lines shown in these pages
+// keep the editor's size (an Evidence page's commands are the page's text,
+// and follow agents.font-size). The size is the element's main text: its
 // secondary text (captions, counts, dim lines, headings) stays relative to
 // it, which is each port's work, as is its default when nothing is set.
 enum class FontElement { Tree, Git, Search, Agents, Processes, Problems, Palette, Hints,

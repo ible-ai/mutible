@@ -1636,7 +1636,9 @@ desktop's interface font, with counts, captions and headings a little
 smaller, and the status bar a little under the panels. Then write
 `workbench.font-size = 14` and see every one of them, the tab titles and
 the shortcut hints move at once, and `agents.font-size = 18` move only the
-Agents panel; take both lines out again. Say whether any default looks too
+Agents panel and a session's Evidence page (click a session), the whole
+page, its commands and their output too (item 184); take both lines out
+again. Say whether any default looks too
 large or too small beside the rest, and whether Source Control's rows,
 drawn by hand, sit well at 14.
 

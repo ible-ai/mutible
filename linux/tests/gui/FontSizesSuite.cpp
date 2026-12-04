@@ -21,15 +21,25 @@
 //     their own and the shared phases below);
 //   - workbench.font-size moves every element; an element's own key beats
 //     it; `auto` on every key puts every element back;
-//   - Source Control's drawn rows grow with git.font-size (a row's height).
+//   - Source Control's drawn rows grow with git.font-size (a row's height);
+//   - the Evidence page, which the Agents panel opens, follows
+//     agents.font-size whole (EvidencePage::kCssClass, HANDOFF item 184):
+//     with nothing set its text is the desktop's size and its title GTK's
+//     title-3 of it, as before it had a key; in every phase above, its
+//     title, a line of the final message and a command's line are laid out
+//     at agents.font-size's points and no other key's but
+//     workbench.font-size's (the runs' widths and heights from the text
+//     view's own layout, the title's from its label's).
 // Pictures (MC_GUI_SNAPSHOTS): fonts-tree, fonts-git, fonts-agents,
-// fonts-processes, fonts-palette, fonts-search and fonts-hints, at the
-// default sizes, for judging the proportions by eye.
+// fonts-processes, fonts-evidence, fonts-palette, fonts-search and
+// fonts-hints, at the default sizes, for judging the proportions by eye;
+// fonts-evidence-agents-20 at agents.font-size = 20.
 #include "Harness.h"
 
 #include "AgentsPanel.h"
 #include "AppSeam.h"
 #include "Editor.h"
+#include "EvidencePage.h"
 #include "FileTree.h"
 #include "FontPx.h"
 #include "GitPanel.h"
@@ -47,7 +57,9 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <fstream>
 #include <functional>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -56,13 +68,18 @@ namespace {
 const char* kBase = "lsp.enabled = false\n";
 const char* kAgentRow = "Placeholder request for the main session.";
 
-enum El { kTree, kGit, kAgents, kProcesses, kProblems, kStatus, kTabs, kPalette, kSearch, kHints, kEls };
-const char* kNames[kEls] = {"tree", "git", "agents", "processes", "problems",
-                            "statusbar", "tabs", "palette", "search", "hints"};
+// The first kKeys are an element each, with a key of its own; the Evidence
+// page's title and text, after them, are agents.font-size's too.
+enum El { kTree, kGit, kAgents, kProcesses, kProblems, kStatus, kTabs, kPalette, kSearch, kHints,
+          kEvTitle, kEvText, kEls };
+const int kKeys = kEvTitle;
+const char* kNames[kEls] = {"tree",      "git",     "agents",         "processes",
+                            "problems",  "statusbar", "tabs",         "palette",
+                            "search",    "hints",   "evidence title", "evidence text"};
 const FontElement kElement[kEls] = {
     FontElement::Tree,     FontElement::Git,       FontElement::Agents,  FontElement::Processes,
     FontElement::Problems, FontElement::Statusbar, FontElement::Tabs,    FontElement::Palette,
-    FontElement::Search,   FontElement::Hints};
+    FontElement::Search,   FontElement::Hints,     FontElement::Agents,  FontElement::Agents};
 bool popup(El e) { return e == kPalette || e == kSearch || e == kHints; }
 
 std::string gOldSettings, gOldProjects, gOldTmp;
@@ -71,6 +88,13 @@ gchar* gOldFont = nullptr;
 int gOldDpi = -1;
 double gBase[kEls] = {};   // px with nothing set, measured in the first pass
 int gGitRowBefore = 0;
+
+// The Evidence page, over a transcript of its own: a request, one command,
+// a one-line final message.
+std::shared_ptr<EvidencePage> gEvidence;
+std::string gEvPath;
+const char* kEvMessage = "Every panel reads at one size now.";
+const char* kEvCommand = "git status --short";
 
 std::string F() { return MCGuiProjectFile("fonts.txt"); }
 // A name far wider than the sidebar.
@@ -125,6 +149,61 @@ void revealAgentRow() {
     if (port && !MCGuiOnScreen(l)) gtk_viewport_scroll_to(GTK_VIEWPORT(port), l, nullptr);
 }
 
+EvidencePage* evidence() {
+    const MCGuiAppWindow w = MCGuiApp();
+    auto* p = w.editor ? dynamic_cast<EvidencePage*>(w.editor->currentPage()) : nullptr;
+    return p && p->loaded() && MCGuiOnScreen(p->widget()) ? p : nullptr;
+}
+GtkWidget* evidenceTitle() {
+    EvidencePage* p = evidence();
+    std::function<GtkWidget*(GtkWidget*)> find = [&](GtkWidget* root) -> GtkWidget* {
+        for (GtkWidget* c = gtk_widget_get_first_child(root); c; c = gtk_widget_get_next_sibling(c)) {
+            if (GTK_IS_LABEL(c) && gtk_widget_has_css_class(c, "title-3")) return c;
+            if (GtkWidget* l = find(c)) return l;
+        }
+        return nullptr;
+    };
+    return p ? find(p->widget()) : nullptr;
+}
+
+// What GTK laid out of the Evidence page: the width of a run's first `n`
+// characters and the height of its line, from the text view's own layout
+// (zero while the run is not there or not on one line); the title's height
+// from its label's layout.
+struct Drawn {
+    int msgW = 0, msgH = 0, cmdW = 0, cmdH = 0, titleH = 0;
+    bool ok() const { return msgW > 0 && msgH > 0 && cmdW > 0 && cmdH > 0 && titleH > 0; }
+};
+Drawn gDrawn0;   // with nothing set
+void drawnRun(const char* text, int n, int* w, int* h) {
+    *w = *h = 0;
+    EvidencePage* p = evidence();
+    if (!p) return;
+    GtkTextView* v = GTK_TEXT_VIEW(p->commandsView());
+    GtkTextBuffer* b = gtk_text_view_get_buffer(v);
+    GtkTextIter start, a, z;
+    gtk_text_buffer_get_start_iter(b, &start);
+    if (!gtk_text_iter_forward_search(&start, text, GTK_TEXT_SEARCH_TEXT_ONLY, &a, &z, nullptr)) return;
+    z = a;
+    gtk_text_iter_forward_chars(&z, n);
+    GdkRectangle ra, rz;
+    gtk_text_view_get_iter_location(v, &a, &ra);
+    gtk_text_view_get_iter_location(v, &z, &rz);
+    if (rz.y != ra.y) return;
+    *w = rz.x - ra.x;
+    *h = ra.height;
+}
+Drawn drawnEvidence() {
+    Drawn d;
+    drawnRun(kEvMessage, 17, &d.msgW, &d.msgH);   // "Every panel reads"
+    drawnRun(kEvCommand, 10, &d.cmdW, &d.cmdH);   // "git status", in the fixed-width font
+    if (GtkWidget* t = evidenceTitle()) {
+        int tw = 0;
+        pango_layout_get_pixel_size(gtk_label_get_layout(GTK_LABEL(t)), &tw, &d.titleH);
+    }
+    return d;
+}
+
 // An element's text size in px as drawn now, or -1 while it is not on show.
 double measure(El e) {
     const MCGuiAppWindow w = MCGuiApp();
@@ -162,21 +241,31 @@ double measure(El e) {
         return w.hintsPanel && gtk_widget_get_visible(w.hintsPanel) && w.hintsColumns &&
                        w.hintsColumns->points() > 0
                    ? pointsPx(w.hintsColumns->points()) : -1;
+    case kEvTitle: {
+        GtkWidget* t = evidenceTitle();
+        return t ? fontPx(t) : -1;
+    }
+    // The text view's font, which every run of the page is laid out in: no
+    // tag sets a size (the prose's tag sets only its family).
+    case kEvText: return evidence() ? fontPx(evidence()->commandsView()) : -1;
     default: return -1;
     }
 }
 
 // What a value of `pt` points draws an element at: the hints at the
-// editor's zoom, to the half point, as main.cpp lays them out.
+// editor's zoom, to the half point, as main.cpp lays them out; the
+// Evidence page's title at title-3's share of its page's font, as measured
+// with nothing set.
 double wantPx(El e, double pt) {
     if (e == kHints) pt = std::round(pt * Zoom::previewScale() * 2) / 2;
+    if (e == kEvTitle && gBase[kEvText] > 0) return pointsPx(pt) * gBase[kEvTitle] / gBase[kEvText];
     return pointsPx(pt);
 }
 
 // The places where the elements show: a side panel each, then the popups.
-enum Station { AtTree, AtGit, AtAgents, AtProcesses, AtPalette, AtSearch, AtHints };
-const char* kStationNames[] = {"the tree", "Source Control", "the Agents panel", "Processes",
-                               "the palette", "Find in Folder", "the hints"};
+enum Station { AtTree, AtGit, AtAgents, AtProcesses, AtEvidence, AtPalette, AtSearch, AtHints };
+const char* kStationNames[] = {"the tree",    "Source Control", "the Agents panel", "Processes",
+                               "the Evidence page", "the palette", "Find in Folder", "the hints"};
 std::vector<El> shownAt(Station s) {
     std::vector<El> out = {kProblems, kStatus, kTabs};
     switch (s) {
@@ -184,6 +273,7 @@ std::vector<El> shownAt(Station s) {
     case AtGit: out.push_back(kGit); break;
     case AtAgents: out.push_back(kAgents); break;
     case AtProcesses: out.push_back(kProcesses); break;
+    case AtEvidence: out.push_back(kEvTitle), out.push_back(kEvText); break;
     case AtPalette: out = {kPalette}; break;
     case AtSearch: out = {kSearch}; break;
     case AtHints: out = {kHints}; break;
@@ -208,6 +298,10 @@ void goTo(Station s) {
         case AtGit: if (!w.gitShown) MCGuiKey("ctrl+shift+g"); break;
         case AtAgents: if (!w.agentsShown) MCGuiKey("ctrl+shift+a"); break;
         case AtProcesses: if (!w.procsShown) toggleProcesses(); break;
+        case AtEvidence:
+            if (!gEvidence) gEvidence = std::make_shared<EvidencePage>(gEvPath, "One size for every panel");
+            w.editor->showPage(gEvidence);
+            break;
         case AtPalette: MCGuiKey("ctrl+shift+p"); break;
         case AtSearch: MCGuiKey("ctrl+shift+f"); break;
         case AtHints: MCGuiKey("ctrl+shift+h"); break;
@@ -222,8 +316,17 @@ void goTo(Station s) {
     }
 }
 
-// Queues closing a popup station.
+// Queues closing a popup station, and going back to the file from the
+// Evidence page.
 void leave(Station s) {
+    if (s == AtEvidence) {
+        MCGuiStep("back to the file's tab", [] { MCGuiOpenFileKept(F()); });
+        MCGuiWait("the file's tab on show", 10, [] {
+            const MCGuiAppWindow w = MCGuiApp();
+            return w.editor->currentPath() == F() && !w.editor->currentPage();
+        });
+        return;
+    }
     if (s < AtPalette) return;
     MCGuiStep(std::string("close ") + kStationNames[s], [s] {
         const MCGuiAppWindow w = MCGuiApp();
@@ -249,6 +352,44 @@ bool matches(El e, const Want& want) {
     return got > 0 && std::fabs(got - want(e)) < 0.35;
 }
 
+// Whether what GTK laid out of the Evidence page is what `want` asks: each
+// run's width and line height, and the title's height, its size with
+// nothing set scaled by the font wanted over that size; the same when the
+// font is (it is laid out again in the same font), else within 5% for a
+// width and 10% for a height, which hinting rounds per glyph and per line.
+// The lines name each value when `report` has a phase.
+bool drawnMatches(const Want& want, const std::string& report = "") {
+    const Drawn d = drawnEvidence(), &d0 = gDrawn0;
+    if (!d.ok() || !d0.ok() || gBase[kEvText] <= 0 || gBase[kEvTitle] <= 0) {
+        if (!report.empty())
+            MCGuiCheck(false, report + ": the Evidence page's runs laid out (" +
+                                  std::to_string(d.msgW) + "," + std::to_string(d.cmdW) + "," +
+                                  std::to_string(d.titleH) + ")", __FILE__, __LINE__);
+        return false;
+    }
+    const double r = want(kEvText) / gBase[kEvText], rt = want(kEvTitle) / gBase[kEvTitle];
+    bool all = true;
+    auto one = [&](const char* what, int got, int base, double ratio, double slack) {
+        const double w = base * ratio;
+        const bool ok = std::fabs(ratio - 1) < 0.01 ? got == base
+                                                    : std::fabs(got - w) <= std::max(1.0, w * slack);
+        if (!report.empty()) {
+            char line[240];
+            std::snprintf(line, sizeof line,
+                          "%s: the Evidence page's %s laid out at %d px, want %.1f (%d with nothing set)",
+                          report.c_str(), what, got, w, base);
+            MCGuiCheck(ok, line, __FILE__, __LINE__);
+        }
+        all = all && ok;
+    };
+    one("message run's width", d.msgW, d0.msgW, r, 0.05);
+    one("message line's height", d.msgH, d0.msgH, r, 0.10);
+    one("command run's width", d.cmdW, d0.cmdW, r, 0.05);
+    one("command line's height", d.cmdH, d0.cmdH, r, 0.10);
+    one("title's height", d.titleH, d0.titleH, rt, 0.10);
+    return all;
+}
+
 // Queues a visit to every station (the popups when `popups`), waiting at
 // each until what shows there is drawn at `want`, then checking it with the
 // values printed.
@@ -260,7 +401,7 @@ void visitAll(const std::string& phase, const Want& want, bool popups) {
         MCGuiWait(phase + ": " + kStationNames[s] + " drawn as expected", 10, [s, want] {
             for (El e : shownAt(s))
                 if (!matches(e, want)) return false;
-            return true;
+            return s != AtEvidence || drawnMatches(want);
         });
         MCGuiStep(phase + ": " + kStationNames[s] + ", each size", [s, want, phase] {
             for (El e : shownAt(s)) {
@@ -270,6 +411,10 @@ void visitAll(const std::string& phase, const Want& want, bool popups) {
                               phase.c_str(), kStationNames[s], kNames[e], got, w);
                 MCGuiCheck(got > 0 && std::fabs(got - w) < 0.35, what, __FILE__, __LINE__);
             }
+            if (s != AtEvidence) return;
+            drawnMatches(want, phase);
+            if (phase == "agents.font-size = 20")
+                MCGuiSnapshot(GTK_WIDGET(MCGuiApp().window), "fonts-evidence-agents-20");
         });
         leave(s);
     }
@@ -344,8 +489,15 @@ void writeSettings(const std::string& what, const std::string& extra) {
 }
 
 // Queues the element `e` shown (its station; the Problems list on) or
-// hidden (the tree on show; the Problems list off; the popup closed).
+// hidden (the tree on show; the Problems list off; the popup closed; the
+// Evidence page a tab behind the file's).
 void showElement(El e, bool shown) {
+    if (e == kEvTitle) {
+        MCGuiStep("(the frame count before the change)", [] { gFrameAt = frames(); });
+        if (shown) goTo(AtEvidence);
+        else leave(AtEvidence);
+        return;
+    }
     if (e == kProblems) {
         MCGuiStep(std::string("the Problems list ") + (shown ? "on" : "off"), [shown] {
             gFrameAt = frames();
@@ -424,6 +576,24 @@ MC_GUI_SUITE(font_sizes) {
         EnvLock::envSet("MUTIBLE_CLAUDE_PROJECTS", (claude + "/projects").c_str(), TRUE);
         EnvLock::envSet("MUTIBLE_CLAUDE_TMP", (claude + "/tmp").c_str(), TRUE);
         MCGuiWriteFile(F(), "the panels' font sizes\n");
+        // The Evidence page's transcript: a request, a command and its
+        // output, a final message of one line.
+        auto head = [&](const char* type) {
+            return std::string("{\"parentUuid\":null,\"isSidechain\":false,\"type\":\"") + type +
+                   "\",\"timestamp\":\"2026-11-30T12:00:00.000Z\",\"cwd\":\"" + proj +
+                   "\",\"sessionId\":\"sess-fonts\",\"version\":\"9.9.9\",\"gitBranch\":\"main\",";
+        };
+        gEvPath = MCGuiScratch() + "/evidence-fonts/sess-fonts.jsonl";
+        g_mkdir_with_parents((MCGuiScratch() + "/evidence-fonts").c_str(), 0755);
+        std::ofstream(gEvPath, std::ios::trunc)
+            << head("user") + "\"message\":{\"role\":\"user\",\"content\":\"Make the panels one size\"}}\n"
+            << head("assistant") + "\"message\":{\"id\":\"msg_c0\",\"role\":\"assistant\",\"content\":"
+                   "[{\"type\":\"tool_use\",\"id\":\"c0\",\"name\":\"Bash\",\"input\":{\"command\":\"" +
+                   std::string(kEvCommand) + "\",\"description\":\"Look at the tree\"}}]}}\n"
+            << head("user") + "\"message\":{\"role\":\"user\",\"content\":[{\"tool_use_id\":\"c0\","
+                   "\"type\":\"tool_result\",\"content\":\" M linux/src/ThemeCss.cpp\\n\",\"is_error\":false}]}}\n"
+            << head("assistant") + "\"message\":{\"id\":\"msg_final\",\"role\":\"assistant\",\"content\":"
+                   "[{\"type\":\"text\",\"text\":\"" + std::string(kEvMessage) + "\"}]}}\n";
         GtkSettings* gs = gtk_settings_get_default();
         g_object_get(gs, "gtk-font-name", &gOldFont, "gtk-xft-dpi", &gOldDpi, nullptr);
         g_object_set(gs, "gtk-font-name", "Ubuntu Sans 11", "gtk-xft-dpi",
@@ -462,6 +632,7 @@ MC_GUI_SUITE(font_sizes) {
         MCGuiWait(std::string("the default sizes at ") + kStationNames[s], 15, [s] {
             for (El e : shownAt(s))
                 if (measure(e) <= 0) return false;
+            if (s == AtEvidence) return drawnEvidence().ok();
             // Source Control's rows, once git's status is in, as tall as
             // the font asks (a heading's 1.95 em, a file's 1.65).
             if (s != AtGit) return true;
@@ -474,9 +645,9 @@ MC_GUI_SUITE(font_sizes) {
                 MCGuiNote("default: %s at %.2f px (%.2f pt at %.0f dpi)", kNames[e], gBase[e],
                           gBase[e] * 72 / dpi(), dpi());
             }
-            static const char* pictures[] = {"fonts-tree",    "fonts-git",    "fonts-agents",
-                                             "fonts-processes", "fonts-palette", "fonts-search",
-                                             "fonts-hints"};
+            static const char* pictures[] = {"fonts-tree",      "fonts-git",      "fonts-agents",
+                                             "fonts-processes", "fonts-evidence", "fonts-palette",
+                                             "fonts-search",    "fonts-hints"};
             const MCGuiAppWindow w = MCGuiApp();
             GtkWidget* shot = s == AtSearch ? w.search->window() : GTK_WIDGET(w.window);
             MCGuiSnapshot(shot, pictures[s]);
@@ -486,6 +657,12 @@ MC_GUI_SUITE(font_sizes) {
             if (s == AtSearch) {
                 gSearchW = gtk_widget_get_width(w.search->window());
                 gSearchH = gtk_widget_get_height(w.search->window());
+            }
+            if (s == AtEvidence) {
+                gDrawn0 = drawnEvidence();
+                MCGuiNote("default: the Evidence page's message run %d px wide, its line %d tall; "
+                          "the command run %d wide, its line %d; the title %d tall",
+                          gDrawn0.msgW, gDrawn0.msgH, gDrawn0.cmdW, gDrawn0.cmdH, gDrawn0.titleH);
             }
         });
         leave(s);
@@ -509,13 +686,41 @@ MC_GUI_SUITE(font_sizes) {
                    __FILE__, __LINE__);
         GCHECK(gGitRowBefore >= 22);
     });
+    // As before agents.font-size reached it: the page's root had no size,
+    // so its text took the desktop's font and its title GTK's title-3 of
+    // it; a plain label and a title-3 one in a window of their own say what
+    // those are.
+    MCGuiStep("the Evidence page at the sizes it had before its key", [] {
+        GtkWidget* win = gtk_window_new();
+        GtkWidget* box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+        GtkWidget* plain = gtk_label_new("Plain");
+        GtkWidget* title = gtk_label_new("Title");
+        gtk_widget_add_css_class(title, "title-3");
+        gtk_box_append(GTK_BOX(box), plain);
+        gtk_box_append(GTK_BOX(box), title);
+        gtk_window_set_child(GTK_WINDOW(win), box);
+        const double plainPx = fontPx(plain), titlePx = fontPx(title);
+        gtk_window_destroy(GTK_WINDOW(win));
+        char what[200];
+        std::snprintf(what, sizeof what,
+                      "the Evidence page's text at %.2f px, a plain label's %.2f, the tree's %.2f",
+                      gBase[kEvText], plainPx, gBase[kTree]);
+        MCGuiCheck(std::fabs(gBase[kEvText] - plainPx) < 0.35 &&
+                       std::fabs(gBase[kEvText] - gBase[kTree]) < 0.35,
+                   what, __FILE__, __LINE__);
+        std::snprintf(what, sizeof what, "the Evidence page's title at %.2f px, a title-3 label's %.2f",
+                      gBase[kEvTitle], titlePx);
+        MCGuiCheck(titlePx > plainPx && std::fabs(gBase[kEvTitle] - titlePx) < 0.35, what, __FILE__,
+                   __LINE__);
+    });
 
     // ---- Each key alone moves its element and nothing else.
-    for (int ei = 0; ei < kEls; ei++) {
+    for (int ei = 0; ei < kKeys; ei++) {
         const El e = (El)ei;
         const std::string key = Settings::fontSizeKey(kElement[e]);
         MCGuiStep(key + " = 20 written", [key] { MCGuiSetSettings(std::string(kBase) + key + " = 20\n"); });
-        visitAll(key + " = 20", [e](El x) { return x == e ? wantPx(x, 20) : gBase[x]; }, popup(e));
+        visitAll(key + " = 20", [e](El x) { return kElement[x] == kElement[e] ? wantPx(x, 20) : gBase[x]; },
+                 popup(e));
     }
 
     // ---- Source Control's rows: their height follows git.font-size.
@@ -545,13 +750,13 @@ MC_GUI_SUITE(font_sizes) {
                          "workbench.font-size = 15\nagents.font-size = 19\nstatusbar.font-size = 9\n");
     });
     visitAll("own keys over workbench", [](El x) {
-        return wantPx(x, x == kAgents ? 19 : x == kStatus ? 9 : 15);
+        return wantPx(x, kElement[x] == FontElement::Agents ? 19 : x == kStatus ? 9 : 15);
     }, true);
 
     // ---- auto on every key is nothing set.
     MCGuiStep("every key auto", [] {
         std::string text = std::string(kBase) + "workbench.font-size = auto\n";
-        for (FontElement fe : kElement) text += std::string(Settings::fontSizeKey(fe)) + " = auto\n";
+        for (int i = 0; i < kKeys; i++) text += std::string(Settings::fontSizeKey(kElement[i])) + " = auto\n";
         MCGuiSetSettings(text);
     });
     visitAll("every key auto", [](El x) { return gBase[x]; }, true);
@@ -572,10 +777,11 @@ MC_GUI_SUITE(font_sizes) {
         else MCGuiStep("held at its usual size", [] { gWantW = gUsualW, gWantH = gUsualH; });
         goTo(AtTree);
         checkWindow(small ? "640x420, nothing set" : "nothing set");
-        for (int ei = -1; ei < kEls; ei++) {
+        for (int ei = -1; ei <= kKeys; ei++) {
             // -1: workbench.font-size, every element at once (hidden: the
-            // tree on show; shown: the Agents panel).
-            const El e = ei < 0 ? kAgents : (El)ei;
+            // tree on show; shown: the Agents panel). kKeys: agents.font-size
+            // again, for the Evidence page (hidden: a tab behind the file's).
+            const El e = ei < 0 ? kAgents : ei == kKeys ? kEvTitle : (El)ei;
             const std::string key = ei < 0 ? "workbench.font-size" : Settings::fontSizeKey(kElement[e]);
             const std::string at = (small ? std::string("640x420, ") : std::string()) + key + " = 30";
             const bool hides = e != kStatus && e != kTabs;
@@ -641,6 +847,9 @@ MC_GUI_SUITE(font_sizes) {
     resizeWindow(0, 0);
 
     MCGuiStep("(cleanup) the settings, the desktop's font, the session, the repository", [] {
+        if (gEvidence)
+            if (Document* d = MCGuiApp().editor->showPage(gEvidence)) MCGuiApp().editor->closeTab(d);
+        gEvidence.reset();
         MCGuiSetSettings(gOldSettings);
         GtkSettings* gs = gtk_settings_get_default();
         g_object_set(gs, "gtk-font-name", gOldFont, "gtk-xft-dpi", gOldDpi, nullptr);

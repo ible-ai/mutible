@@ -60,8 +60,11 @@ found through that list.
   read the key alone; editor.font-size and terminal.font-size are not elements
   and workbench.font-size never touches them (nor `editorFontSizeSet`).
   A panel's secondary text (captions, counts, dim lines) stays relative to
-  its element's size, and code in a page (a diff) keeps the editor's: both
-  the ports' work. The panels that had no surface got one (`agents`,
+  its element's size, and a diff in a page keeps the editor's: both the
+  ports' work. A session's Evidence page follows agents.font-size whole,
+  its commands and their output (fixed width) included: it is the Agents
+  panel's page, and a reader who enlarges it wants the commands larger
+  too (2026-11-30). The panels that had no surface got one (`agents`,
   `processes`, `problems`, `search`, `palette`, `hints`), each opening at
   its font size, so View > Adjust Settings reaches every key; the ports'
   right-click menus on those panels should name them (the Mac's Agents and
@@ -71,8 +74,11 @@ found through that list.
   `font-size: <n>pt` on each element's root only when `fontSizeSet` (the
   tree and its Focus on Folder bar, `.minicode-git` with
   `.minicode-git-page` on the review page's bars and Line History's
-  popover, `window.minicode-search`, `.minicode-agents` and
-  `.minicode-processes`, which share `.minicode-procs`, `.minicode-problems`,
+  popover, `window.minicode-search`, `.minicode-agents` with
+  `.minicode-evidence` on the Evidence page's root (`EvidencePage::kCssClass`:
+  every size on the page, its text view's runs and title-3 title, is
+  relative to it, item 184), `.minicode-processes`, which shares
+  `.minicode-procs` with the Agents panel, `.minicode-problems`,
   `.minicode-status`, `.minicode-tab`), and a panel's menus go back to
   `font-size: initial`; PalettePanel's own sheet does the palette, main.cpp's
   `showHintsText` the hints (`fontSize(Hints, desktopPoints) * zoom`).

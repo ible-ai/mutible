@@ -406,14 +406,16 @@ void testThemeCss() {
     CHECK(theme::cssPoints(13) == "13pt");
     CHECK(theme::cssPoints(13.5) == "13.5pt");
     CHECK(theme::cssPoints(9.25) == "9.25pt");
-    CHECK(!has(d, ".minicode-agents {") && !has(d, ".minicode-tree, .minicode-tree-focus-bar {"));
+    CHECK(!has(d, ".minicode-agents") && !has(d, ".minicode-evidence") &&
+          !has(d, ".minicode-tree, .minicode-tree-focus-bar {"));
     CHECK(has(d, ".minicode-status { font-size: 92%; }"));
     for (const char* fixed : {"font-size: 9px", "font-size: 10px", "font-size: 11px",
                               "font-size: 11.5px", "font-size: 12px"})
         CHECK(!has(d, fixed));
     const std::string ag = theme::stylesheet(Settings::parse("agents.font-size = 14\n"));
-    CHECK(has(ag, ".minicode-agents { font-size: 14pt; }"));
-    CHECK(has(ag, ".minicode-agents popover { font-size: initial; }"));
+    // The Evidence page (EvidencePage::kCssClass) is the Agents panel's.
+    CHECK(has(ag, ".minicode-agents, .minicode-evidence { font-size: 14pt; }"));
+    CHECK(has(ag, ".minicode-agents popover, .minicode-evidence popover { font-size: initial; }"));
     CHECK(!has(ag, ".minicode-processes {") && !has(ag, ".minicode-tab { font-size"));
     const std::string wb = theme::stylesheet(Settings::parse(
         "workbench.font-size = 13.5\nstatusbar.font-size = 10\n"));

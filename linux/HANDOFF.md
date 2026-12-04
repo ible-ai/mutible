@@ -46,8 +46,13 @@ session releases what is listed and clears it.
   are one scroll. The file tree no longer scrolls sideways: a name wider
   than the sidebar is shortened with "…", the whole name in its tooltip,
   as on the Mac (a tree nudged sideways went blank when its rows grew). The
-  Mac's half after (ROADMAP.md); the Evidence page's wiring waits for its
-  rewrite (item 184).
+  Mac's half after (ROADMAP.md); the Evidence page follows agents.font-size
+  (item 184).
+- GTK: the Evidence page is one document in one scroll: the final message and
+  the last test run show whole above the commands, and the place being read
+  stays put while the session's transcript grows; agents.font-size (or
+  workbench.font-size) sizes the whole page, the commands and their output
+  included (item 184; the Mac's after).
 
 ## Where it stands
 
@@ -9776,13 +9781,12 @@ Settings at their own surfaces (were "tree"), the Problems list has one
 with it ("search"; the window is its own, so the button activates the
 editor window's `win.adjustsettings`).
 
-Not here: the Evidence page (EvidencePage.cpp is being rewritten as one
-scroll on `linux-evidence-one-scroll`, item 184). Once both are in, its
-chrome (title, summary, the session's rows, its headings) takes a class
-such as `minicode-agents-page`, added to the Agents element's roots in
-`fontSizeRules`, with its smaller lines in em and its code at the editor's
-size. GTK has no page of what a session changed in a file
-(LineHistoryView.h), so there is nothing else for agents.font-size.
+Not here: the Evidence page, rewritten as one scroll in item 184, which
+wires it: its root's class `minicode-evidence` is among the Agents
+element's roots, and the whole page follows it, its commands' fixed-width
+text included (not the editor's size). GTK has no page of what a session
+changed in a file (LineHistoryView.h), so there is nothing else for
+agents.font-size.
 
 No font key changes the window's size (found while item 184 was built):
 agents.font-size = 20, written with the tree on show, made the window grow
@@ -9870,3 +9874,136 @@ station after it), in a run of font_sizes alone. Unit group
 `theme:font-sizes` (no fixed px left in the stylesheet, the rules' text).
 What needs a person: the proportions on the real screen, under Wayland
 with the real text scaling, and at a large workbench.font-size.
+
+### 184. The Evidence page in one scroll (November 2026)
+
+The owner's report (2026-11-30): an Evidence page's Commands sat in a
+sub-window and seemed to show one command a page. At 1100x760 the page gave
+the commands 223 of its 662 px, under two boxes of at least 140 px (the final
+message and the last test run, each its own scroller), and a command whose
+output is cut to its ends is 43 lines, about 690 px: less than one command
+was in view. The reader was never the cause: `AgentEvidence::Reader` lists
+every Bash call (the 246 transcripts on this machine hold 2 to 2,810 each,
+none one; the fixtures' main session has one, which is all the GUI checks
+saw). The page lists only the Bash calls, not the Mac's entries (A6).
+
+Now the title and the line under it stay above, shortened with "…" as
+before (the page's least width), and everything else is one `GtkTextView`,
+the `GtkScrolledWindow`'s own child and the page's only scroller: "What the
+agent said", "The last test run" and "Commands" are headings in its buffer
+(marks `ev-claim`, `ev-test`, `ev-commands`), the message and the last test
+whole, then the commands as they were. The view's font is the fixed-width
+one (its `monospace` class, as the list's was); the prose has `ev-prose`,
+the interface font's family (`gtk-font-name`). No tag sets a size and
+`title-3` is relative (150% in GTK's theme), so every size follows the
+root's font: one rule on `.minicode-evidence` (`EvidencePage::kCssClass`)
+scales the page. **agents.font-size** is that rule: `theme::fontSizeRules`
+lists `.minicode-evidence` with `.minicode-agents` (and its popovers, the
+text view's right-click menu, back at `font-size: initial`), so
+agents.font-size, else workbench.font-size, sizes the whole page live on a
+settings write, the commands and what they printed included: it is the
+Agents panel's page, and a reader who enlarges it wants the commands
+larger too (the owner's decision passed on, 2026-11-30; a diff in Source
+Control's pages keeps the editor's size). Unset, the root has no size, so
+the page is as it was: its text the desktop's interface font, its title
+title-3 of it. The indents and heading spaces are pixels and stay; no
+size on the page is in px.
+
+Following the transcript: the page was rebuilt whole (`set_text`) on every
+change, which sent the commands back to their top every two seconds while a
+session ran, and each read showed every output as "Reading the output…"
+first. Now the worker's first step carries the outputs already read, and
+the buffer is rewritten a part at a time (`Part`: the message, the last
+test, the heading, one per command), only where a part's sum changed. A
+part rewritten above the view leaves it in place (the text view keeps its
+top paragraph); when the part at the top is itself rewritten (Show all,
+Show less, its output arriving), the view goes back to the same place in
+it, or to its start.
+
+Traps: text put in before tagged text takes the tags that begin there (the
+message, rewritten in place, came out bold with the next heading's
+spacing), so `insertRuns` takes every tag off what it put in first. A text
+view under a box in the scroller lays its whole buffer out at once: tried,
+Show all on the 1 MB output cost 11.9 s of the main thread's CPU with a
+1.09 s stall, against about 1.3 s and 12 to 35 ms as the scroller's own
+child. Timings on the ThinkPad vary twofold with its load; compare by
+running the old binary and the new one in turn.
+
+Timings, the main thread's CPU over the suite's transcript, the binaries
+before and after run in turn four times: opening the page 114 to 121 ms
+before, 81 to 82 after (the old page drew everything twice); Show all on 1
+MB 1,098 to 1,341 ms before, 1,188 to 1,389 after (about 600 ms each on a
+quieter run): GTK laying 20,000 lines out, the same either way.
+
+Checks: the new `evidence_page` suite (`EvidencePageSuite.cpp`): one
+scroller, the text view its child and the only scrollable; the message,
+the last test and the commands in order, each its whole height, at 1100
+and 640 px wide; the message untagged but `ev-prose`, the headings bold,
+an output in the view's own font; the wheel over the message and Page Down
+scroll the page; Show all and Show less clicked, the page's scroll growing
+by the output and giving it back; the top line kept while a command is
+appended to the transcript and while a longer final message comes above
+it (the old page went back to the top); the title and info line
+shortened, the page no wider than its slot; a font size on
+`.minicode-evidence` making the title, the message and an output larger;
+the CPU bounds and the longest stall (a 5 ms timer's CPU gaps). `agents`
+checks the message is in the page's text and the scroller's child is the
+text view. `MCGuiScroll` takes a point. From a worktree, `shell_integration`
+and `remote_ssh` fail on the scratch world's long path (item 174); with
+`MC_GUI_ROOT=/tmp`, as CI's layout, they pass. What needs a person: the
+look on a real screen, real trackpad scrolling over a long page, a real
+session growing while read.
+
+agents.font-size's checks are in `font_sizes` (item 183's suite), the
+Evidence page a station of its own beside the side panels, over a
+transcript of one command and a one-line final message, at the owner's
+font and scaling: with nothing set its text view's font is the tree's
+19.89 px (a plain label's in a window of its own) and its title 29.83 px
+(a title-3 label's there), as before it had a key; in every phase the
+title's and the text view's font are measured from their Pango contexts,
+and what GTK laid out from the text view's own layout
+(`gtk_text_view_get_iter_location`): the width of "Every panel reads" in
+the message and of "git status" in the command's line, each line's
+height, and the title label's layout height, against their sizes with
+nothing set times the font wanted over that size (the same, to the
+pixel, when the font is). agents.font-size = 20 written while the page
+is open makes it 36.16 px and the title 54.23 (the message run 157 to
+about 285 px wide, the command run 120 to about 218, the lines 24 and 23
+to about 43 and 42 tall); every other key alone, tree.font-size among
+them, leaves it as it was; workbench.font-size = 15 moves it to 27.12;
+agents.font-size = 19 over it wins (34.35); `auto` on every key puts it
+back. With the rule taken out of `fontSizeRules`, those three phases fail
+(24 checks) and the rest pass. Picture: `fonts-evidence-agents-20`. Seen
+here first and fixed in item 183: with agents.font-size = 20 the window
+grew from 720 to 990 px tall at once, with the tree on show (the hidden
+Agents panel's least height, through the sidebar's homogeneous stack); the
+page's own share was the editor's slot, homogeneous too, so the page in a
+tab behind the file's held the editor 104 px taller at 30 points. And on
+show the page itself, a box, had its title's and info line's least height,
+which agents.font-size grows: at 30 points it made a 640 x 420 window 445
+px tall. Its root now lays its two parts out itself (a `GtkCustomLayout`:
+the header at its height, the scroll in the rest, a least height of none,
+overflow hidden), so in a pane shorter than the two lines the page is cut
+off at the bottom and the window keeps its size; the scroll stays the
+page's only one. `font_sizes`' window phase covers the page:
+agents.font-size = 30 written while the page is a tab behind the file's and
+then shown, and while shown and then put behind, at 1100 x 720 and 640 x
+420, the window keeping its size (against the box, the three checks with
+the page on show at 640 x 420 fail, the window 640 x 445).
+
+Also seen here first, and found and fixed in item 183: in the whole list as
+CI runs it, `MC_GUI_ROOT=/tmp`, font_sizes failed in the first half (52
+checks, every tree station: "fonts.txt's row on screen") and passed on its
+retry alone. remote_ssh, the suite before it, was only the suspect:
+tree_drags, eleven suites earlier, left the tree scrolled 9 px sideways,
+and font_sizes' font change carried that to 236 px, every name out of view
+(item 183 has the rest).
+
+The Mac's `MCEvidencePage` (`mac/src/AgentPages.mm`) has the same split:
+boxes up to 190 pt (the message in its own `NSScrollView`, the last test in
+a label) over the commands' scroll view. To match: one text view in one
+scroll view under the title and info line, the message, the last test and
+the entries as its paragraphs at their whole height, and an update that
+keeps the place being read (check whether its rebuild jumps, as GTK's did);
+and every size on it from agents.font-size, the commands' fixed-width text
+included (AgentPages.mm's 10 to 15 pt as proportions of it).
