@@ -24,6 +24,14 @@
 # Until 2026-12-02 launchd tried once, at midnight, and a Mac used at
 # 00:15 missed the night.
 #
+# A Mac on battery is not run (caffeinate cannot keep it awake: it sleeps
+# with its lid shut and wakes for a few seconds at a time), and a run the
+# Mac slept through is not a failure: on 2026-12-04 main's run crept for
+# 530 minutes in maintenance wakes, and every wait that crossed a sleep
+# timed out (term:credit, hostgit:sync, sessionweb, zoomfit, ...). Such a
+# run is "slept" in the summary, its status "error", and the next try runs
+# it again.
+#
 # What it leaves, under $STATE (~/.cache/mutible-nightly):
 #   failed       one line per tree that failed: tree night commit ref
 #                (not run again the same night)
@@ -65,7 +73,13 @@ if [ "$now" = 0 ]; then
     if [ "$hour" -ge 6 ]; then log "skipped: $(date +%H:%M) is not night"; exit 0; fi
     idle="$(idle_seconds)"
     if [ "${idle:-0}" -lt 600 ]; then log "skipped: in use (idle ${idle:-?} s)"; exit 0; fi
+    if pmset -g ps | head -1 | grep -q "Battery Power"; then log "skipped: on battery"; exit 0; fi
 fi
+
+# When the Mac last went to sleep, in seconds since 1970 (0 if unknown).
+slept_at() {
+    sysctl -n kern.sleeptime 2>/dev/null | sed -n 's/.*sec = \([0-9]*\),.*/\1/p' | grep . || echo 0
+}
 
 # One at a time.
 lock="$STATE/lock"
@@ -110,7 +124,7 @@ tree="$STATE/tree"
 summary="$STATE/runs/summary.next"
 : >"$summary"
 night="$(date +%Y-%m-%d)"
-passed=0 failed=0
+passed=0 failed=0 interrupted=0
 for t in "${targets[@]}"; do
     ref="${t%% *}" sha="${t#* }"
     treesha="$(git rev-parse "$sha^{tree}" 2>/dev/null)" || { log "$ref: no commit $sha"; continue; }
@@ -140,10 +154,14 @@ for t in "${targets[@]}"; do
     status "$sha" pending "running overnight on the Mac"
     if [ "$quick" = 1 ]; then args=(--quick); else args=(--gui); fi
     t0=$SECONDS
-    # caffeinate: no idle sleep in the middle of a run.
-    (cd "$tree" && caffeinate -i scripts/ci-local.sh "${args[@]}") >"$STATE/runs/last-output.log" 2>&1
+    began=$(date +%s)
+    # caffeinate: no idle sleep in the middle of a run, and none on power
+    # with the lid shut (-s).
+    (cd "$tree" && caffeinate -i -s scripts/ci-local.sh "${args[@]}") >"$STATE/runs/last-output.log" 2>&1
     result=$?
     took=$(( (SECONDS - t0) / 60 ))
+    slept=0
+    [ "$(slept_at)" -ge "$began" ] && slept=1
     mkdir -p "$runlogs"
     cp -R "$tree/build/ci-local/." "$runlogs/" 2>/dev/null
     cp "$STATE/runs/last-output.log" "$runlogs/output.log"
@@ -156,6 +174,12 @@ for t in "${targets[@]}"; do
         log "$ref ${sha:0:8}: passed ($took min)"
         echo "passed  $ref ${sha:0:8} ($took min)" >>"$summary"
         status "$sha" success "passed overnight ($took min)"
+    elif [ "$slept" = 1 ]; then
+        # Not recorded in failed: the next try runs it again.
+        log "$ref ${sha:0:8}: the Mac slept during the run ($took min), not counted, logs in $runlogs"
+        echo "slept   $ref ${sha:0:8} ($took min): the Mac slept during the run; tried again later" >>"$summary"
+        status "$sha" error "interrupted: the Mac slept during the run"
+        interrupted=$((interrupted + 1))
     else
         failed=$((failed + 1))
         [ "$quick" = 0 ] && echo "$treesha $night $sha $ref" >>"$STATE/failed"
@@ -168,12 +192,13 @@ for t in "${targets[@]}"; do
     fi
 done
 
-log "done: $passed passed, $failed failed"
+log "done: $passed passed, $failed failed, $interrupted slept through"
 # The half-hourly tries after a night's run find nothing new: no notice.
-[ $((passed + failed)) = 0 ] && { rm -f "$summary"; exit 0; }
+[ $((passed + failed + interrupted)) = 0 ] && { rm -f "$summary"; exit 0; }
 mv "$summary" "$STATE/runs/summary.txt"
 summary="$STATE/runs/summary.txt"
 msg="$passed passed, $failed failed"
+[ "$interrupted" -gt 0 ] && msg="$msg, $interrupted slept through"
 [ "$failed" -gt 0 ] && msg="$msg: $STATE/runs/summary.txt"
 osascript -e "display notification \"$msg\" with title \"mutible nightly checks\"" >/dev/null 2>&1
 [ "$failed" = 0 ]
