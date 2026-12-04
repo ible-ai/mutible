@@ -44,6 +44,11 @@ static NSString *const kKeepUnsavedDetail = @"Keep Unsaved leaves your changes u
         add(@"Keep Open", @selector(keepTabFromMenu:), YES);
         [m addItem:[NSMenuItem separatorItem]];
     }
+    // Two tabs selected (Command-click), this one among them (+MultiSelect).
+    if ([self tabMenuComparesTab:t]) {
+        add(@"Compare Selected", @selector(compareSelected:), YES);
+        [m addItem:[NSMenuItem separatorItem]];
+    }
     add(@"Close", @selector(closeTabFromMenu:), YES);
     add(@"Close Other Tabs", @selector(closeOtherTabsFromMenu:), count > 1);
     add(@"Close Tabs to the Right", @selector(closeTabsToTheRightFromMenu:), i < count - 1);
@@ -234,8 +239,13 @@ static NSString *const kKeepUnsavedDetail = @"Keep Unsaved leaves your changes u
     __weak EditorController *weakSelf = self;
     __weak MCTabStrip *weakStrip = strip;
     strip.onSelect = ^(NSInteger i) {
+        [weakSelf clearSelectedTabs];   // a plain click ends a Command-click selection
         [weakSelf focusGroupOfStrip:weakStrip];
         [weakSelf selectTabAtIndex:i];
+    };
+    // No group focus: the tabs selected may be in both groups (+MultiSelect).
+    strip.onCommandClick = ^(NSInteger i) {
+        [weakSelf strip:weakStrip commandClickedTab:i];
     };
     strip.onClose = ^(NSInteger i) {
         [weakSelf focusGroupOfStrip:weakStrip];
@@ -287,6 +297,7 @@ static NSString *const kKeepUnsavedDetail = @"Keep Unsaved leaves your changes u
     const BOOL wasShown = !self.tabStrip.hidden;
     self.tabStrip.items = [self stripItemsForGroup:_win->focused()];
     self.tabStrip.activeIndex = _win->activeIndex();
+    self.tabStrip.selectedIndexes = [self selectedTabIndexesInGroup:_win->focused()];
     [self reloadParkedStrip];
     if (wasShown != (_win->count() > 0)) [self relayoutRightArea];
 }

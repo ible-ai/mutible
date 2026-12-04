@@ -195,6 +195,9 @@ static const NSInteger kTreeFocusedMenuTag = 7705;
 // while several folders are focused.
 static const NSInteger kAddFocusMenuTag = 7706;
 static const NSInteger kRemoveFocusMenuTag = 7707;
+// Compare Selected (and the line after it), shown when the rows a right
+// click acts on are two files (EditorController+MultiSelect.mm).
+static const NSInteger kCompareSelectedMenuTag = 7708;
 
 // ---------------------------------------------------------------------------
 // The instance variables more than one category uses. A variable only one
@@ -577,6 +580,8 @@ typedef NS_ENUM(NSInteger, MCPane) { MCPaneNone, MCPaneEditor, MCPaneBrowser, MC
 - (NSString *)promptForName:(NSString *)title default:(NSString *)initial;
 - (void)renamePath:(NSString *)path;
 - (void)trashPath:(NSString *)path;
+// The same with no question, the tree not listed again: nil, or why not.
+- (NSString *)moveToTrashNow:(NSString *)path;
 - (void)revealPathInFinder:(NSString *)path;
 - (void)copyText:(NSString *)text;
 - (NSString *)pathFromRoot:(NSString *)path;
@@ -612,6 +617,33 @@ typedef NS_ENUM(NSInteger, MCPane) { MCPaneNone, MCPaneEditor, MCPaneBrowser, MC
 // observeValueForKeyPath: hands every change here first: YES when it was
 // this category's.
 - (BOOL)windowTitleObserved:(NSString *)keyPath of:(id)object context:(void *)context;
+@end
+
+// EditorController+MultiSelect.mm: several tree rows or tabs selected at
+// once (MultiSelect.h), and Compare Selected. Its state is in
+// EditorController+MultiSelectIvars.h.
+@interface EditorController (MultiSelect)
+// The tree rows a command acts on: on a right click, the selection when
+// the clicked row is in it, else the clicked row; from a key or the menu
+// bar, the selection. In the order picked.
+- (NSArray<FileItem *> *)treeActedOnItems;
+- (NSArray<NSString *> *)treeActedOnPaths;
+// Several rows to the Trash, after one question.
+- (void)trashTreeItems:(NSArray<FileItem *> *)items;
+// Paths to move or trash without those inside another of them.
+- (NSArray<NSString *> *)outermostPaths:(NSArray<NSString *> *)paths;
+// Exactly two files (no folder, no worktree row): what Compare Selected takes.
+- (BOOL)treeItemsCompare:(NSArray<FileItem *> *)items;
+// A tab strip's Command-click on its tab `i`: that tab joins the selected
+// tabs, or leaves them; a plain click clears them.
+- (void)strip:(MCTabStrip *)strip commandClickedTab:(NSInteger)i;
+- (void)clearSelectedTabs;
+// The indexes of the selected tabs among `group`'s strip items, to draw.
+- (NSIndexSet *)selectedTabIndexesInGroup:(int)group;
+// A tab's right click offers Compare Selected: two tabs are selected and
+// `t` is one of them.
+- (BOOL)tabMenuComparesTab:(MCTab *)t;
+- (BOOL)validateMultiSelectItem:(NSMenuItem *)item enabled:(BOOL *)enabled;
 @end
 
 // EditorController+TreeReveal.mm: the tree follows the active tab

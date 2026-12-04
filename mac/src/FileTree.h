@@ -116,4 +116,11 @@ extern BOOL gShowHidden;
 @property(nonatomic, readonly) NSInteger clickCount;
 @property(nonatomic, readonly) BOOL sameRowAsLastPress;
 @property(nonatomic, readonly) BOOL commandClick;
+// Shift was held: with Command, the click only changes the selection
+// (several rows at once, MultiSelect.h) and opens nothing.
+@property(nonatomic, readonly) BOOL shiftClick;
+// The selected rows' items in the order they were picked: a Command-click
+// adds after the rest, a Shift-click's range comes in row order
+// (MultiSelect::ordered). Kept after every click and key.
+- (NSArray *)orderedSelectedItems;
 @end

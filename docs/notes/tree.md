@@ -517,6 +517,32 @@ found through that list.
   first save makes, as before. Reveal in Finder and the TODO list still
   say they do not work over SSH (`refuseOverSsh:`).
 
+- **Several rows, and Compare Selected** (2026-12-04, the owner: "diff two
+  arbitrary files ... both highlighted within the file tree ... or the
+  tabs"; `EditorController+MultiSelect.mm`, its state in
+  `+MultiSelectIvars.h`, core `MultiSelect.h`, `multiselect:*`): the
+  outline allows multiple selection. Command-click and Shift-click only
+  select (`handleRowClick:` returns on `commandClick`/`shiftClick`), so
+  Command-click no longer keeps a tab (VS Code's explorer selects with it
+  too; double-click keeps). `ClickOutline orderedSelectedItems` keeps the
+  order picked (`MultiSelect::ordered`, reconciled after each mouseDown
+  and keyDown, by path). `treeActedOnItems` is what a command takes: the
+  selection when the right-clicked row is in it, else that row
+  (`MultiSelect::actedOn`); Move to Trash (`trashTreeItems:`, one question,
+  `moveToTrashNow:` each; over SSH each asks, as the host's Delete does),
+  Copy Path and Copy Relative Path (a path a line), Reveal in Finder, and
+  drags (`outermostPaths:`, so a folder and a file inside it are one move)
+  take them all; Rename takes one. Tabs: `MCTabStrip onCommandClick` and
+  `selectedIndexes` (drawn tinted with a fainter accent bar);
+  `_selectedTabs` starts with the tab on show at the first Command-click,
+  holds either group's tabs, and a plain click empties it.
+  `compareSelected:` (`compareSelected`, Option+Shift+Cmd+D: Option+Cmd+D is
+  the system's Dock hiding) takes the tree for its own right click or
+  while the tree has the keyboard, else the tabs when two are selected;
+  a side open in a tab is its `sourceText`, else read with
+  `MCReadDiskText` off the main thread (16 MB), then `showComparison:
+  preview:NO`. Checked by the `compare` suite.
+
 ## The file tree (GTK) over SSH (2026-11-21)
 
 A window over SSH builds its tree with a `RemoteWorkspace` (`FileTree`'s

@@ -243,6 +243,13 @@
 - (void)refreshTree:(id)sender;
 @end
 
+// EditorController+MultiSelect.mm: Compare Selected, two files side by
+// side: the two tree rows or two tabs selected by Command-click, the first
+// picked on the left, a tab's text as it stands (unsaved changes included).
+@interface EditorController (MultiSelect)
+- (void)compareSelected:(id)sender;
+@end
+
 // EditorController+TreeFocus.mm: Focus on Folder, the tree rooted at one
 // folder inside the window's (the selected folder, or the selected file's
 // or the active file's folder), with a breadcrumb back up; Add to Focus,

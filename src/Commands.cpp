@@ -382,6 +382,11 @@ const std::vector<Command>& all() {
         {"renameFile", "Rename…", "File", "f2", R, "renameSelected:", 0, 0, nullptr},
         {"moveFileToTrash", "Move to Trash", "File", "cmd+backspace cmd+delete", R,
          "deleteSelected:", 0, 0, nullptr},
+        // Two files side by side: the two tree rows or tabs selected by
+        // Command-click. VS Code's id, which has no key; Option+Cmd+D is
+        // the system's Dock hiding.
+        {"compareSelected", "Compare Selected", "File", "alt+shift+cmd+d", A, "compareSelected:",
+         0, 0, nullptr},
         {"revealFileInOS", "Reveal in Finder", "File", "", A, "revealInFinder:", 0, 0, nullptr},
         {"copyFilePath", "Copy Path", "File", "", A, "copyPath:", 0, 0, nullptr},
         {"copyRelativeFilePath", "Copy Relative Path", "File", "", A, "copyRelativePath:", 0, 0,

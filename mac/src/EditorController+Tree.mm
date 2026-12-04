@@ -48,6 +48,12 @@
           keyEquivalent:@""].tag = kBookmarkFolderMenuTag;
     [m addItemWithTitle:@"Open as Text" action:@selector(openBookmarkAsText:)
           keyEquivalent:@""].tag = kBookmarkFileMenuTag;
+    // Two files selected (Command-click): side by side (+MultiSelect).
+    [m addItemWithTitle:@"Compare Selected" action:@selector(compareSelected:)
+          keyEquivalent:@""].tag = kCompareSelectedMenuTag;
+    NSMenuItem *compareLine = [NSMenuItem separatorItem];
+    compareLine.tag = kCompareSelectedMenuTag;
+    [m addItem:compareLine];
     [m addItemWithTitle:@"New File…" action:@selector(newFile:) keyEquivalent:@""];
     [m addItemWithTitle:@"New Folder…" action:@selector(newFolder:) keyEquivalent:@""];
     [m addItem:[NSMenuItem separatorItem]];
@@ -155,7 +161,8 @@ static NSString *const kShowHiddenFilesKey = @"MCShowHiddenFiles";
     ((ClickOutline *)ov).dragBegan = YES;
     NSMutableArray<NSString *> *paths = [NSMutableArray array];
     for (FileItem *it in items) [paths addObject:it.path];
-    _draggedPaths = paths;
+    // Several rows: a file inside a folder also dragged goes with it.
+    _draggedPaths = [self outermostPaths:paths];
 }
 
 - (void)outlineView:(NSOutlineView *)ov draggingSession:(NSDraggingSession *)session
@@ -308,6 +315,9 @@ static BOOL MCCanDropPath(NSString *src, NSString *dir) {
     if (row < 0) return;
     FileItem *node = [self.outline itemAtRow:row];
     if (!node) return;
+    // Command-click and Shift-click only select (several rows, as in
+    // Finder and VS Code): nothing opens, no folder toggles.
+    if (self.outline.commandClick || self.outline.shiftClick) return;
     if (node.isDir) {
         // Clicking the disclosure triangle: let the native handler toggle it.
         // Clicking the folder name: toggle it ourselves (VS Code behavior).
@@ -318,7 +328,7 @@ static BOOL MCCanDropPath(NSString *src, NSString *dir) {
         return;
     }
     // A single click opens the file in the preview tab; a double-click on
-    // it, or Cmd+click, in a kept tab (EditorTabs::treeClick).
+    // it in a kept tab (EditorTabs::treeClick).
     ClickOutline *tree = self.outline;
     [self treeOpensPath:node.path];   // the row clicked: the tree does not scroll for it
     [self openFileAtPath:node.path
@@ -850,9 +860,14 @@ static void FSCallback(ConstFSEventStreamRef stream, void *info, size_t n,
     const BOOL keep = [self isWorktreeRowOrNode:clicked];
     const BOOL folderRow = clicked.isDir && !keep;   // Focus on Folder's
     const BOOL focused = self.treeFocus.length > 0;  // Show Whole Folder in Tree's
+    NSArray<FileItem *> *acted = [self treeActedOnItems];   // the rows a right click acts on
+    const BOOL comparable = [self treeItemsCompare:acted];
     for (NSMenuItem *item in menu.itemArray) {
+        if (item.tag == kCompareSelectedMenuTag) item.hidden = !comparable;
+        if (item.action == @selector(renameSelected:)) item.hidden = keep || acted.count > 1;
         if (item.tag == kWorktreeMenuTag) item.hidden = !wt;
-        if (item.tag == kNotOnWorktreeMenuTag) item.hidden = keep;
+        if (item.tag == kNotOnWorktreeMenuTag && item.action != @selector(renameSelected:))
+            item.hidden = keep;
         if (item.tag == kBookmarkFolderMenuTag) item.hidden = !self.canOpenBookmarksInTabs;
         if (item.tag == kBookmarkFileMenuTag) item.hidden = !self.canOpenBookmarkAsText;
         // Focus on Folder, and the line after it, which stays for Show
@@ -944,7 +959,9 @@ static void FSCallback(ConstFSEventStreamRef stream, void *info, size_t n,
 }
 
 - (void)renameSelected:(id)sender {
-    FileItem *node = [self clickedOrSelectedItem];
+    NSArray<FileItem *> *items = [self treeActedOnItems];
+    if (items.count > 1) { [self showStatusNote:@"Rename works on one file at a time."]; return; }
+    FileItem *node = items.firstObject;
     if (!node) { NSBeep(); return; }
     if ([self refuseWorktree:node doing:@"renamed"]) return;
     [self renamePath:node.path];
@@ -973,7 +990,9 @@ static void FSCallback(ConstFSEventStreamRef stream, void *info, size_t n,
 }
 
 - (void)deleteSelected:(id)sender {
-    FileItem *node = [self clickedOrSelectedItem];
+    NSArray<FileItem *> *items = [self treeActedOnItems];
+    if (items.count > 1) { [self trashTreeItems:items]; return; }   // +MultiSelect
+    FileItem *node = items.firstObject;
     if (!node) { NSBeep(); return; }
     if ([self refuseWorktree:node doing:@"moved to the Trash"]) return;
     [self trashPath:node.path];
@@ -993,12 +1012,19 @@ static void FSCallback(ConstFSEventStreamRef stream, void *info, size_t n,
     [a addButtonWithTitle:@"Move to Trash"];
     [a addButtonWithTitle:@"Cancel"];
     if ([a runModal] != NSAlertFirstButtonReturn) return;
+    NSString *why = [self moveToTrashNow:path];
+    if (why) { [self warn:why]; return; }
+    [self refreshTree:nil];
+}
+
+// Moves `path` to the Trash with no question, and closes the clean tabs of
+// what went; nil, or why it could not. The tree is not listed again.
+- (NSString *)moveToTrashNow:(NSString *)path {
     NSError *err = nil;
     NSURL *url = [NSURL fileURLWithPath:path];
     if (![[NSFileManager defaultManager] trashItemAtURL:url
-                                       resultingItemURL:nil error:&err]) {
-        [self warn:err.localizedDescription]; return;
-    }
+                                       resultingItemURL:nil error:&err])
+        return err.localizedDescription ?: @"Could not move it to the Trash.";
     [self.navigator pathRemoved:path];
     // Tabs of what went away close, a folder's too, unless they hold unsaved
     // changes: those stay open, and saving writes the file again.
@@ -1008,12 +1034,19 @@ static void FSCallback(ConstFSEventStreamRef stream, void *info, size_t n,
         if ([t.currentPath isEqualToString:path] || [t.currentPath hasPrefix:prefix])
             [self closeTabEverywhere:t prompt:NO];   // in both editor groups
     }
-    [self refreshTree:nil];
+    return nil;
 }
 
 - (void)revealInFinder:(id)sender {
-    FileItem *node = [self clickedOrSelectedItem];
-    [self revealPathInFinder:node ? node.path : [self treeDefaultFolder].path];
+    NSArray<NSString *> *paths = [self treeActedOnPaths];
+    if (paths.count > 1) {   // Finder selects them all
+        if ([self refuseOverSsh:@"Reveal in Finder"]) return;
+        NSMutableArray<NSURL *> *urls = [NSMutableArray array];
+        for (NSString *p in paths) [urls addObject:[NSURL fileURLWithPath:p]];
+        [[NSWorkspace sharedWorkspace] activateFileViewerSelectingURLs:urls];
+        return;
+    }
+    [self revealPathInFinder:paths.firstObject ?: [self treeDefaultFolder].path];
 }
 
 - (void)revealPathInFinder:(NSString *)path {
@@ -1024,16 +1057,20 @@ static void FSCallback(ConstFSEventStreamRef stream, void *info, size_t n,
 
 // Puts an absolute path on the clipboard as plain text: the clicked item's,
 // else the selected one's, else the open folder's (as Reveal in Finder picks).
+// Several rows: one path a line, in the order they were picked (VS Code's).
 - (void)copyPath:(id)sender {
-    FileItem *node = [self clickedOrSelectedItem];
-    [self copyText:node ? node.path : [self treeDefaultFolder].path];
+    NSArray<NSString *> *paths = [self treeActedOnPaths];
+    [self copyText:paths.count ? [paths componentsJoinedByString:@"\n"]
+                               : [self treeDefaultFolder].path];
 }
 
 // The same path from the open folder ("mac/src/main.mm"); "." for the folder.
 - (void)copyRelativePath:(id)sender {
-    FileItem *node = [self clickedOrSelectedItem];
-    NSString *p = node ? node.path : [self treeDefaultFolder].path;
-    [self copyText:[self pathFromRoot:p] ?: p];
+    NSArray<NSString *> *paths = [self treeActedOnPaths];
+    if (!paths.count) paths = @[[self treeDefaultFolder].path ?: @""];
+    NSMutableArray<NSString *> *lines = [NSMutableArray array];
+    for (NSString *p in paths) [lines addObject:[self pathFromRoot:p] ?: p];
+    [self copyText:[lines componentsJoinedByString:@"\n"]];
 }
 
 - (void)copyText:(NSString *)text {
