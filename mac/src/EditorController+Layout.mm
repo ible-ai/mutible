@@ -77,6 +77,10 @@
     self.outline.indentationPerLevel = 14;
     self.outline.floatsGroupRows = NO;
     self.outline.menu = [self buildTreeContextMenu];
+    // Command-click and Shift-click select several rows, as in Finder and
+    // VS Code: Move to Trash, a drag, Copy Path and Reveal in Finder take
+    // them all, and Compare Selected compares two (EditorController+MultiSelect.mm).
+    self.outline.allowsMultipleSelection = YES;
     // Drag and drop: rows move into folders; files from Finder are copied in,
     // and rows dragged out to Finder are copies. Inside the app a row may
     // move (onto the tree's own folders) or copy: the terminal types its

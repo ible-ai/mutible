@@ -74,6 +74,7 @@
 #include "PageMeasure.h"
 #include "HintsSearch.h"
 #include "TermDrop.h"
+#include "MultiSelect.h"
 #include "LegacyHighlighter.h"
 #include <algorithm>
 #include <atomic>
@@ -11981,6 +11982,7 @@ static void testMultiCaretOccurrences() {
 #include "window_title_tests.inc"
 #include "sidebar_panels_tests.inc"
 #include "remote_cache_tests.inc"
+#include "multi_select_tests.inc"
 
 int main() {
     std::printf("Running Mutible core tests...\n");
@@ -12055,6 +12057,7 @@ int main() {
     testGettingAround();
     testAdjustSettings();
     testBrowserTabs();
+    testMultiSelect();
     testWebBookmarks();
     testSnippets();
     testRunnables();

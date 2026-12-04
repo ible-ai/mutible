@@ -2,7 +2,7 @@
 // tab (workbench.enable-preview, EditorTabs.h "The preview tab"). A single
 // click on a file in the tree opens it in the preview tab, its title in
 // italics, which the next single click replaces, so tabs do not pile up; a
-// double-click on the file, Cmd+click, an edit, a save, a double-click on
+// double-click on the file (Cmd+click only selects), an edit, a save, a double-click on
 // the tab's title or Keep Open keeps it. Quick Open opens kept unless
 // workbench.enable-preview-from-quick-open; Go to Definition's file opens in
 // preview and keeps the preview tab it started from; a single click on a
@@ -130,13 +130,20 @@ MC_GUI_SUITE(preview_tabs) {
         GCHECK(ClickFile(c, F(@"d.txt"), 2, 0));
         GCHECK_EQ_STR(Row(c), @"b.txt [d.txt]");
     });
-    MCGuiStep(@"Cmd+click opens a kept tab and leaves the preview tab alone", ^{
+    MCGuiStep(@"Cmd+click only selects (several rows, Compare Selected): nothing opens", ^{
         GCHECK(ClickFile(c, F(@"c.txt"), 1, NSEventModifierFlagCommand));
+        GCHECK_EQ_STR(Row(c), @"b.txt [d.txt]");
+        GCHECK([Active(c).currentPath isEqualToString:F(@"d.txt")]);
+        GCHECK(c.outline.selectedRowIndexes.count == 2);
+    });
+    MCGuiStep(@"a double-click opens a kept tab and leaves the preview tab alone", ^{
+        GCHECK(ClickFile(c, F(@"c.txt"), 2, 0));   // the press before was on c.txt
         GCHECK_EQ_STR(Row(c), @"b.txt [d.txt] c.txt");
         GCHECK([Active(c).currentPath isEqualToString:F(@"c.txt")] && !Active(c).preview);
         GCHECK(c.outline.selectedRow == RowOf(c, F(@"c.txt")));
-        // Cmd+click on the preview tab's file keeps it.
-        GCHECK(ClickFile(c, F(@"d.txt"), 1, NSEventModifierFlagCommand));
+        // A double-click on the preview tab's file keeps it.
+        GCHECK(ClickFile(c, F(@"d.txt"), 1, 0));
+        GCHECK(ClickFile(c, F(@"d.txt"), 2, 0));
         GCHECK_EQ_STR(Row(c), @"b.txt d.txt c.txt");
         GCHECK(StripAgrees(c));
     });

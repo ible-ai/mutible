@@ -282,6 +282,7 @@ static const NSUInteger kMirrorColorLimit = 2u << 20;
     const int other = _win->other();
     _parkedStrip.items = [self stripItemsForGroup:other];
     _parkedStrip.activeIndex = _win->indexOf(_win->active(other), other);
+    _parkedStrip.selectedIndexes = [self selectedTabIndexesInGroup:other];
 }
 
 // A press on a strip: the other group's takes the keyboard there first.

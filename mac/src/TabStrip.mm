@@ -246,10 +246,16 @@ static std::string TabUTF8(NSString *s) { return s.length ? std::string(s.UTF8St
         if (NSIsEmptyRect(r)) continue;
         MCTabStripItem *item = _items[(NSUInteger)i];
         const BOOL active = i == _activeIndex;
+        const BOOL selected = !active && [_selectedIndexes containsIndex:(NSUInteger)i];
         if (active) {
             [(self.activeColor ?: TabHex(0x1E1E1E, 1)) set];
             NSRectFill(r);
             [accent set];
+            NSRectFill(NSMakeRect(NSMinX(r), 0, NSWidth(r), 2));
+        } else if (selected) {   // Command-clicked: tinted, with a fainter bar
+            [[accent colorWithAlphaComponent:0.16] set];
+            NSRectFillUsingOperation(r, NSCompositingOperationSourceOver);
+            [[accent colorWithAlphaComponent:0.7] set];
             NSRectFill(NSMakeRect(NSMinX(r), 0, NSWidth(r), 2));
         }
         // A line between tabs, and under the inactive ones.
@@ -257,7 +263,7 @@ static std::string TabUTF8(NSString *s) { return s.length ? std::string(s.UTF8St
         NSRectFill(NSMakeRect(NSMaxX(r) - 1, 0, 1, NSHeight(r)));
         if (!active) NSRectFill(NSMakeRect(NSMinX(r), NSMaxY(r) - 1, NSWidth(r), 1));
 
-        NSColor *text = active ? (self.activeText ?: TabHex(0xE0E0E0, 1))
+        NSColor *text = active || selected ? (self.activeText ?: TabHex(0xE0E0E0, 1))
                                : (self.inactiveText ?: TabHex(0x9D9D9D, 1));
         NSFont *font = [self fontForItem:item];
         NSDictionary *attrs = @{NSFontAttributeName: font,
@@ -402,6 +408,12 @@ static std::string TabUTF8(NSString *s) { return s.length ? std::string(s.UTF8St
     self.needsDisplay = YES;
 }
 
+- (void)setSelectedIndexes:(NSIndexSet *)selected {
+    if ([_selectedIndexes isEqualToIndexSet:selected] || (!_selectedIndexes && !selected.count)) return;
+    _selectedIndexes = [selected copy];
+    self.needsDisplay = YES;
+}
+
 - (NSMenu *)menuForEvent:(NSEvent *)event {
     NSInteger i = [self tabAtPoint:[self convertPoint:event.locationInWindow fromView:nil]];
     NSMenu *m = i >= 0 && self.menuForTab ? self.menuForTab(i) : nil;
@@ -420,6 +432,10 @@ static std::string TabUTF8(NSString *s) { return s.length ? std::string(s.UTF8St
     if (i < 0) return;
     if (NSPointInRect(p, [self closeRectForTab:i])) {
         _pressedClose = i;   // closes on release over the same button
+        return;
+    }
+    if ((event.modifierFlags & NSEventModifierFlagCommand) && self.onCommandClick) {
+        self.onCommandClick(i);   // selects; neither shows the tab nor drags it
         return;
     }
     if (self.onMove) {
