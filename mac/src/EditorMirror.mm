@@ -106,6 +106,12 @@ static const NSUInteger kMirrorMinDigits = 3;
         self.reservedThicknessForMarkers = 0;
         self.reservedThicknessForAccessoryView = 0;
         self.wantsLayer = YES;
+        // A ruler sits on its scroll view, which is no clip view, and since
+        // macOS 14 nothing clips a view to its bounds by default: the
+        // numbers of lines scrolled past the edges were drawn over the tab
+        // strip above the group and the terminal below it, which sit under
+        // this group's views (it is made at the first split).
+        if (@available(macOS 14, *)) self.clipsToBounds = YES;
         tv.usesRuler = NO;
         scroll.verticalRulerView = self;
         scroll.hasVerticalRuler = YES;
