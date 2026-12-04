@@ -4120,8 +4120,9 @@ void testSettings() {
     // editor.session-host, and explorer.auto-reveal, and
     // editor.session-web-idle-minutes, and editor.wrapping-indent, and
     // terminal.mac-style-keys, and terminal.close-on-exit, and
-    // files.hot-exit, and workbench.sidebar-icons.
-    CHECK(std::count(keys.begin(), keys.end(), '\n') == 147);
+    // files.hot-exit, and workbench.sidebar-icons, and workbench.font-size
+    // with the nine panels' font-size keys.
+    CHECK(std::count(keys.begin(), keys.end(), '\n') == 157);
     {
         GROUP("settings:key-table");
         // Every key of the table is documented in the default file (a new
@@ -5688,8 +5689,11 @@ void testSettingsColorEditing() {
                 rotten++;
                 std::printf("    surface %s: %s is not in the default file\n", s.id, key);
             }
-            bool fallback = std::string(key).rfind("window.", 0) == 0 &&
-                            std::string(s.id) != "window";
+            // window.* and, after them, workbench.font-size under a
+            // panel's own font-size key.
+            bool fallback = (std::string(key).rfind("window.", 0) == 0 &&
+                             std::string(s.id) != "window") ||
+                            std::string(key) == "workbench.font-size";
             if (fallback) {
                 inFallback = true;
                 if (at < lastFallback) misordered++;
@@ -5706,11 +5710,13 @@ void testSettingsColorEditing() {
     CHECK(ownAfterFallback == 0);
     for (const char *id : {"tree", "editor", "markdown", "syntax", "terminal", "browser",
                            "statusbar", "titlebar", "window", "git", "tabs",
-                           "terminal-tabs"})
+                           "terminal-tabs", "agents", "processes", "search", "problems",
+                           "palette", "hints"})
         CHECK(Settings::appearanceSurface(id) != nullptr);
     CHECK(Settings::appearanceSurface("nothing") == nullptr);
     CHECK(std::string(Settings::appearanceSurface("tree")->keys[0]) == "sidebar.background");
-    CHECK(std::string(Settings::appearanceSurface("tree")->keys.back()) == "window.text");
+    CHECK(std::string(Settings::appearanceSurface("tree")->keys.back()) == "workbench.font-size");
+    CHECK(std::string(*(Settings::appearanceSurface("tree")->keys.end() - 2)) == "window.text");
 
     GROUP("settings:missing-surface-lines");
     {

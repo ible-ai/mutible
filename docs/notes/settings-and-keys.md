@@ -26,9 +26,11 @@ found through that list.
   target, so later changes of the shared panel are no picks.
 - **Adjust Settings…** ends every surface's context menu and opens the file at
   that surface's keys (`Settings::appearanceSurfaces()`: `tree`, `git`,
-  `editor`, `syntax`, `markdown`, `terminal`, `browser`, `statusbar`,
-  `titlebar`, `window`, placeholders `tabs` and `terminal-tabs`; own keys, then
-  the `window.*` fallbacks). A new view adds it with
+  `agents`, `processes`, `search`, `editor`, `syntax`, `markdown`,
+  `terminal`, `problems`, `browser`, `statusbar`, `titlebar`, `window`,
+  `tabs`, `terminal-tabs`, `palette`, `hints`; own keys, then the
+  `window.*` fallbacks, then `workbench.font-size` where the surface has a
+  font-size key). A new view adds it with
   `MCAddAdjustSettingsItem(menu, @"surface", self)` at the end of
   `menuForEvent:` (`willOpenMenu:withEvent:` for WKWebView) or `view.menu =
   MCAdjustSettingsMenu(...)`; `MCSurfaceTextField` does it for a field's
@@ -38,6 +40,33 @@ found through that list.
   appended under one "# Added by Adjust Settings" line, one undo step, saved at
   once only if it had no unsaved changes. The ruler is left out of the map on
   purpose (old files would get new lines).
+- **The panels' font sizes** (2026-11-30, the owner's: "the size of
+  different fonts should be adjustable by a font size per-panel or element
+  within settings.conf", the Agents panel's text tiny beside the others).
+  The core's half (`settings:font-sizes`): `enum class FontElement` in
+  Settings.h (Tree, Git, Search, Agents, Processes, Problems, Palette,
+  Hints, Statusbar, Tabs; what each covers is in its comment), each with a
+  key named for its panel by a prefix the file already uses
+  (`Settings::fontSizeKey`: tree., git., search., agents., processes.,
+  problems., palette., hints., statusbar. and the old tabs.font-size), and
+  `workbench.font-size` under them all. `fontSize(e, platformDefault)` is
+  the element's key, else workbench.font-size, else the port's own tuned
+  size; `fontSizeSet(e)` says whether the file decides it at all (a port
+  that follows the desktop's font while unset, as GTK's tab titles do, asks
+  this). Each takes 6 to 72 or `auto` (unset: the default file documents
+  `auto`, so the documented value is the real default, and Adjust Settings
+  appends honest lines; tabs.font-size takes `auto` too, though its line
+  still shows the Mac's 12). tabs.font-size keeps its own accessors, which
+  read the key alone; editor.font-size and terminal.font-size are not elements
+  and workbench.font-size never touches them (nor `editorFontSizeSet`).
+  A panel's secondary text (captions, counts, dim lines) stays relative to
+  its element's size, and code in a page (a diff) keeps the editor's: both
+  the ports' work. The panels that had no surface got one (`agents`,
+  `processes`, `problems`, `search`, `palette`, `hints`), each opening at
+  its font size, so View > Adjust Settings reaches every key; the ports'
+  right-click menus on those panels should name them (the Mac's Agents and
+  Processes panels say `tree`, its Problems `terminal`, until its half is
+  done: ROADMAP.md).
 - **Themes**: `theme = <id>` (`kThemes`: dark-modern, dark-plus, monokai,
   solarized-dark, tomorrow-night-blue, light-modern, light-plus, quiet-light,
   solarized-light, mapped by hand from VS Code's files) gives every color; any

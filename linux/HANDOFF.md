@@ -29,7 +29,14 @@ The last release is v1.6.28 (db8e6a4, 2026-11-28), which carried #381 to
 download). Each Linux PR merged since adds its line here; the next Mac
 session releases what is listed and clears it.
 
-(none yet)
+- Core only: the panels' font sizes in settings.conf, workbench.font-size
+  under tree., git., search., agents., processes., problems., palette.,
+  hints., statusbar. and tabs.font-size (`Settings::fontSize(FontElement,
+  platformDefault)`, `docs/notes/settings-and-keys.md`). Visible so far only
+  in the default file and in View > Adjust Settings, which lists Agents,
+  Processes, Find in Folder, Problems, Command Palette and Shortcut Hints,
+  each opening at its key, on both systems; GTK's panels apply the keys in
+  the next PR, the Mac's after (ROADMAP.md).
 
 ## Where it stands
 

@@ -424,6 +424,153 @@ static void testGettingAround() {
         CHECK(s.editorFontSizeSet());
     }
 
+    GROUP("settings:font-sizes");
+    {
+        // The panels' and pages' text sizes (FontElement): the element's
+        // key, then workbench.font-size, then the port's own size.
+        const std::vector<FontElement> all = {
+            FontElement::Tree,     FontElement::Git,      FontElement::Search,
+            FontElement::Agents,   FontElement::Processes, FontElement::Problems,
+            FontElement::Palette,  FontElement::Hints,    FontElement::Statusbar,
+            FontElement::Tabs};
+        CHECK((int)all.size() == kFontElementCount);
+        // Each element's key: its own, a table key, documented in the default
+        // file; Tabs keeps the key it always had.
+        const std::vector<std::string> table = Settings::tableKeys();
+        const std::string defaults = Settings::defaultFileText();
+        std::set<std::string> names;
+        for (FontElement e : all) {
+            const std::string key = Settings::fontSizeKey(e);
+            CHECK(key.size() > 10 && key.compare(key.size() - 10, 10, ".font-size") == 0);
+            CHECK(names.insert(key).second);
+            CHECK(std::find(table.begin(), table.end(), key) != table.end());
+            CHECK(Settings::findKeyLine(defaults, key) >= 0);
+        }
+        CHECK(std::string(Settings::fontSizeKey(FontElement::Agents)) == "agents.font-size");
+        CHECK(std::string(Settings::fontSizeKey(FontElement::Statusbar)) ==
+              "statusbar.font-size");
+        CHECK(std::string(Settings::fontSizeKey(FontElement::Tabs)) == "tabs.font-size");
+        CHECK(std::find(table.begin(), table.end(), "workbench.font-size") != table.end());
+
+        // An empty file sets none: each gives the port's size back.
+        std::vector<SettingsError> errs;
+        Settings s = Settings::parse("", &errs);
+        for (FontElement e : all) CHECK(!s.fontSizeSet(e) && s.fontSize(e, 11.5) == 11.5);
+
+        // An element's own key sets it alone, decimals and both ends of the
+        // range included.
+        for (FontElement e : all) {
+            for (const char *v : {"15", "6", "72", "12.5"}) {
+                errs.clear();
+                s = Settings::parse(std::string(Settings::fontSizeKey(e)) + " = " + v + "\n",
+                                    &errs);
+                CHECK(errs.empty() && s.fontSizeSet(e) && s.fontSize(e, 11) == std::atof(v));
+                for (FontElement o : all)
+                    if (o != e) CHECK(!s.fontSizeSet(o) && s.fontSize(o, 11) == 11);
+            }
+        }
+
+        // workbench.font-size alone: every element, the tab titles too, and
+        // nothing else (the editor's and terminal's sizes, the tab key's own
+        // accessors).
+        errs.clear();
+        s = Settings::parse("workbench.font-size = 14\n", &errs);
+        CHECK(errs.empty());
+        for (FontElement e : all) CHECK(s.fontSizeSet(e) && s.fontSize(e, 11) == 14);
+        CHECK(!s.tabsFontSizeSet() && s.tabsFontSize() == 12);
+        CHECK(!s.editorFontSizeSet() && !s.terminalFontSizeSet());
+        CHECK(s.editorFontSize() == 13 && s.terminalFontSize() == 12);
+
+        // An element's key wins over workbench.font-size, wherever it is.
+        errs.clear();
+        s = Settings::parse("agents.font-size = 16\nworkbench.font-size = 14\n"
+                            "tabs.font-size = 10\n",
+                            &errs);
+        CHECK(errs.empty());
+        CHECK(s.fontSize(FontElement::Agents, 11) == 16);
+        CHECK(s.fontSize(FontElement::Tabs, 11) == 10 && s.tabsFontSize() == 10);
+        CHECK(s.fontSize(FontElement::Tree, 11) == 14 && s.fontSize(FontElement::Hints, 11) == 14);
+
+        // auto is the same as leaving the line out, in any case, and the last
+        // line wins either way.
+        errs.clear();
+        s = Settings::parse("tree.font-size = auto\nworkbench.font-size = AUTO\n", &errs);
+        CHECK(errs.empty() && !s.fontSizeSet(FontElement::Tree) &&
+              s.fontSize(FontElement::Tree, 9) == 9);
+        s = Settings::parse("tree.font-size = 14\ntree.font-size = auto\n", &errs);
+        CHECK(errs.empty() && !s.fontSizeSet(FontElement::Tree));
+        s = Settings::parse("tree.font-size = auto\ntree.font-size = 14\n", &errs);
+        CHECK(errs.empty() && s.fontSize(FontElement::Tree, 9) == 14);
+        s = Settings::parse("workbench.font-size = 14\nworkbench.font-size = auto\n", &errs);
+        CHECK(errs.empty() && !s.fontSizeSet(FontElement::Git));
+        // tabs.font-size takes auto as well, its own accessors following.
+        s = Settings::parse("tabs.font-size = 14\ntabs.font-size = auto\n", &errs);
+        CHECK(errs.empty() && !s.tabsFontSizeSet() && s.tabsFontSize() == 12 &&
+              !s.fontSizeSet(FontElement::Tabs) && s.fontSize(FontElement::Tabs, 11) == 11);
+        // Keys are case-insensitive, a comment may follow, and a commented
+        // line is no setting.
+        s = Settings::parse("Problems.Font-Size = 13 # bigger\n# palette.font-size = 20\n",
+                            &errs);
+        CHECK(errs.empty() && s.fontSize(FontElement::Problems, 11) == 13 &&
+              !s.fontSizeSet(FontElement::Palette));
+
+        // Out of range or not a number: an error on its line naming the
+        // range and auto, and the element left unset.
+        for (const char *bad : {"5", "73", "0", "-12", "big", "12pt", "1e1"}) {
+            errs.clear();
+            s = Settings::parse(std::string("# a note\nprocesses.font-size = ") + bad + "\n",
+                                &errs);
+            CHECK(errs.size() == 1 && errs[0].line == 2 &&
+                  errs[0].message.find("from 6 to 72, or auto") != std::string::npos);
+            CHECK(!s.fontSizeSet(FontElement::Processes) &&
+                  s.fontSize(FontElement::Processes, 11) == 11);
+        }
+        errs.clear();
+        s = Settings::parse("workbench.font-size = 100\n", &errs);
+        CHECK(errs.size() == 1 && !s.fontSizeSet(FontElement::Search));
+        // A bad line leaves an earlier good one standing.
+        errs.clear();
+        s = Settings::parse("search.font-size = 14\nsearch.font-size = 200\n", &errs);
+        CHECK(errs.size() == 1 && s.fontSize(FontElement::Search, 11) == 14);
+        errs.clear();
+        s = Settings::parse("search.font-size = 14 pt\n", &errs);
+        CHECK(errs.size() == 1 && !s.fontSizeSet(FontElement::Search));
+
+        // The default file documents each with auto, its real default: all of
+        // it uncommented sets none of them (tabs.font-size documents 12).
+        CHECK(defaults.find("\n# workbench.font-size = auto\n") != std::string::npos);
+        for (FontElement e : all)
+            if (e != FontElement::Tabs)
+                CHECK(defaults.find("\n# " + std::string(Settings::fontSizeKey(e)) +
+                                    " = auto\n") != std::string::npos);
+        errs.clear();
+        s = Settings::parse(uncommentKeys(defaults), &errs);
+        CHECK(errs.empty());
+        for (FontElement e : all)
+            CHECK(e == FontElement::Tabs ? s.fontSize(e, 11) == 12
+                                         : !s.fontSizeSet(e) && s.fontSize(e, 11) == 11);
+
+        // Adjust Settings reaches every element's key, with
+        // workbench.font-size last; the Agents panel's opens at its size.
+        for (FontElement e : all) {
+            bool reached = false;
+            for (const AppearanceSurface &a : Settings::appearanceSurfaces()) {
+                bool has = false;
+                for (const char *k : a.keys) has = has || std::string(k) == Settings::fontSizeKey(e);
+                if (!has) continue;
+                reached = true;
+                CHECK(std::string(a.keys.back()) == "workbench.font-size");
+            }
+            CHECK(reached);
+        }
+        CHECK(std::string(Settings::appearanceSurface("agents")->keys[0]) == "agents.font-size");
+        const std::string added = Settings::missingSurfaceLines("", "agents");
+        CHECK(added.find("# agents.font-size = auto\n") != std::string::npos &&
+              added.find("# workbench.font-size = auto\n") != std::string::npos &&
+              added.find("# sidebar.background = ") != std::string::npos &&
+              added.find("# tree.font-size") == std::string::npos);
+    }
+
     GROUP("commands:linux-getting-around");
     {
         using namespace Commands;
