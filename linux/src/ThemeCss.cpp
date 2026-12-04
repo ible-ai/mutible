@@ -104,6 +104,63 @@ HintsModifierColors hintsModifierColors(const Settings& s) {
     return {taken[0], taken[1], taken[2]};
 }
 
+std::string cssPoints(double points) {
+    long hundredths = std::lround(points * 100);
+    if (hundredths < 0) hundredths = 0;
+    std::string out = std::to_string(hundredths / 100);
+    if (const long frac = hundredths % 100) {
+        std::string f = std::to_string(frac);
+        f.insert(0, 2 - f.size(), '0');
+        if (f.back() == '0') f.pop_back();
+        out += "." + f;
+    }
+    return out + "pt";
+}
+
+std::string fontSizeDecl(const Settings& s, FontElement e, const std::string& unset) {
+    if (!s.fontSizeSet(e)) return unset;
+    return " font-size: " + cssPoints(s.fontSize(e, 0)) + ";";
+}
+
+std::string fontSizeRules(const Settings& s) {
+    std::string css;
+    // An element the file sizes gets it on its root, which its labels,
+    // lists and drawn rows inherit (GitPanel's rows measure their font).
+    // Unset, the root has no size, so the desktop's interface font applies,
+    // as it does to the file tree: the side panels read at one size. A
+    // right click's menu, parented to its panel, keeps the desktop's size
+    // as every other menu does (`menus`).
+    const struct { FontElement e; const char* roots; const char* menus; } elements[] = {
+        {FontElement::Tree, ".minicode-tree, .minicode-tree-focus-bar", ".minicode-tree popover"},
+        // The panel, the bars of the pages it opens (ChangeReviewPage's
+        // title and summary; their diff keeps the editor's size), and Show
+        // Line History's box beside the gutter.
+        {FontElement::Git,
+         ".minicode-git, .minicode-git-page, popover.minicode-line-history-popover",
+         ".minicode-git popover"},
+        {FontElement::Search, "window.minicode-search", "window.minicode-search popover"},
+        {FontElement::Agents, ".minicode-agents", ".minicode-agents popover"},
+        {FontElement::Processes, ".minicode-processes", ".minicode-processes popover"},
+        {FontElement::Problems, ".minicode-problems", ".minicode-problems popover"},
+    };
+    for (const auto& el : elements) {
+        const std::string decl = fontSizeDecl(s, el.e);
+        if (decl.empty()) continue;
+        css += std::string(el.roots) + " {" + decl + " }";
+        css += std::string(el.menus) + " { font-size: initial; }";
+    }
+    // The status bar a little under the desktop's font by default, VS
+    // Code's 12 to its 13 (it was a fixed 12px, which a desktop's text
+    // scaling never reached).
+    css += ".minicode-status {" + fontSizeDecl(s, FontElement::Statusbar, " font-size: 92%;") +
+           " }";
+    // The tab titles: tabs.font-size, else workbench.font-size, when the
+    // file sets either, else the desktop's interface font.
+    const std::string tabs = fontSizeDecl(s, FontElement::Tabs);
+    if (!tabs.empty()) css += ".minicode-tab {" + tabs + " }";
+    return css;
+}
+
 std::string stylesheet(const Settings& s) {
     auto bg = [&](Surface x) { return cssColor(s.background(x)); };
     auto fg = [&](Surface x) { return cssColor(s.text(x)); };
@@ -200,15 +257,9 @@ std::string stylesheet(const Settings& s) {
     // Lit under the pointer by a tint over that color, never instead of it.
     css += "button.minicode-tabs-plus:hover { box-shadow: inset 0 0 0 100px " +
            std::string(dark ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.06)") + "; }";
-    // The title's size is tabs.font-size when the file sets it, else the
-    // desktop's interface font (no size here, so GTK's own applies).
-    css += ".minicode-tab { padding: 5px 6px 5px 12px; border-right: 1px solid #333333;";
-    if (s.tabsFontSizeSet()) {
-        char pt[32];
-        std::snprintf(pt, sizeof pt, " font-size: %gpt;", s.tabsFontSize());
-        css += pt;
-    }
-    css += " }";
+    // The title's size is fontSizeRules' (tabs.font-size, else
+    // workbench.font-size, else the desktop's interface font).
+    css += ".minicode-tab { padding: 5px 6px 5px 12px; border-right: 1px solid #333333; }";
     css += ".minicode-tab label { color: " + cssColor(dim) + "; }";
     css += ".minicode-tab.active { background-color: " + bg(Surface::Editor) +
            "; box-shadow: inset 0 2px #4EA1F7; }";
@@ -240,7 +291,7 @@ std::string stylesheet(const Settings& s) {
     css += ".minicode-media-note { color: " + fg(Surface::Editor) + "; font-size: 12pt; }";
     // The zoom level, for a moment after it changes, in a PDF's corner.
     css += ".minicode-zoom-badge { background-color: rgba(30,30,30,0.85); color: #E0E0E0;"
-           " border-radius: 6px; padding: 4px 10px; font-size: 12px; }";
+           " border-radius: 6px; padding: 4px 10px; font-size: 0.92em; }";
     // Markdown preview and plain messages: proportional body text at the
     // macOS body size (15pt). Code and table runs re-apply monospace via
     // their GtkTextTags.
@@ -290,7 +341,7 @@ std::string stylesheet(const Settings& s) {
     css += ".minicode-sidebar-icon-mark { background-color: #0078D4; min-width: 16px;"
            " min-height: 2px; }";
     css += ".minicode-sidebar-icon-badge { background-color: #0078D4; color: #FFFFFF;"
-           " font-size: 9px; font-weight: 600; border-radius: 6px; min-width: 12px;"
+           " font-size: 0.7em; font-weight: 600; border-radius: 6px; min-width: 12px;"
            " min-height: 12px; padding: 0 3px; margin: 2px 1px 0 0; }";
     css += ".minicode-sidebar-icon-dot { background-color: #E8A33D; min-width: 7px;"
            " min-height: 7px; border-radius: 4px; margin: 4px 4px 0 0; }";
@@ -361,42 +412,54 @@ std::string stylesheet(const Settings& s) {
     // painted once by the panel. Its accents are the Mac's inline hex.
     css += ".minicode-git { background-color: " + bg(Surface::Sidebar) + "; color: " +
            fg(Surface::Sidebar) + "; }";
-    // The Processes panel, in the same place with the same colors.
+    // The Processes panel, in the same place with the same colors, and the
+    // Agents panel, which shares its classes (minicode-agents and
+    // minicode-processes tell them apart for their font sizes). Their text
+    // is the desktop's interface font, as the tree's, unless the file sizes
+    // it (fontSizeRules); the smaller lines are in em of it. A fixed 12px
+    // here drew both at about 60% of the tree under a desktop's text
+    // scaling of 1.36 (2026-11-30, the owner's "tiny" Agents panel).
     css += ".minicode-procs, .minicode-procs list, .minicode-procs row { background-color: " +
            bg(Surface::Sidebar) + "; color: " + fg(Surface::Sidebar) + "; }";
     css += ".minicode-procs row:selected { background-color: " + selection + "; }";
-    css += ".minicode-procs label { color: " + fg(Surface::Sidebar) + "; font-size: 12px; }";
-    css += ".minicode-procs label.minicode-procs-info { color: #9CA3AF; font-size: 11px; }";
-    css += ".minicode-procs label.minicode-procs-port { color: #4EA1F7; font-size: 11px; }";
+    css += ".minicode-procs label { color: " + fg(Surface::Sidebar) + "; }";
+    css += ".minicode-procs label.minicode-procs-info { color: #9CA3AF; font-size: 0.9em; }";
+    css += ".minicode-procs label.minicode-procs-port { color: #4EA1F7; font-size: 0.9em; }";
     css += ".minicode-procs label.minicode-procs-gone { color: #6B7280; }";
     css += ".minicode-procs label.minicode-procs-group { font-weight: 600; }";
-    css += ".minicode-procs label.minicode-procs-heading { color: #9CA3AF; font-size: 10px;"
+    css += ".minicode-procs label.minicode-procs-heading { color: #9CA3AF; font-size: 0.8em;"
            " font-weight: 600; letter-spacing: 0.6px; }";
     // The Agents panel's plan usage section (UsageView.h): the forecast in
     // the sidebar's text a little faded, the action as a link, as the Mac's.
     css += ".minicode-procs label.minicode-usage-text { color: alpha(" + fg(Surface::Sidebar) +
-           ", 0.8); font-size: 11px; }";
+           ", 0.8); font-size: 0.9em; }";
     css += ".minicode-procs button.minicode-usage-action { padding: 0; min-height: 0;"
            " background: none; border: none; box-shadow: none; }";
-    css += ".minicode-procs button.minicode-usage-action label { color: #4EA1F7; font-size: 11.5px; }";
+    css += ".minicode-procs button.minicode-usage-action label { color: #4EA1F7; font-size: 0.95em; }";
     css += ".minicode-procs button.minicode-usage-action:hover label { text-decoration: underline; }";
     css += ".minicode-git label { color: " + fg(Surface::Sidebar) + "; }";
-    css += ".minicode-git label.minicode-git-branch { font-weight: 600; font-size: 12px; }";
-    css += ".minicode-git label.minicode-git-error { color: #F48771; font-size: 11px; }";
+    // Source Control's text is the desktop's font too (fontSizeRules), its
+    // smaller lines in em; GitPanel's drawn rows measure the panel's font.
+    css += ".minicode-git label.minicode-git-branch { font-weight: 600; }";
+    css += ".minicode-git label.minicode-git-error { color: #F48771; font-size: 0.9em; }";
     css += ".minicode-git label.minicode-git-info,"
-           " .minicode-git label.minicode-git-summary { color: #9CA3AF; font-size: 11px; }";
-    css += ".minicode-git label.minicode-git-notice { color: #9CA3AF; font-size: 12px; }";
-    css += ".minicode-git label.minicode-git-heading { color: #9CA3AF; font-size: 10px;"
+           " .minicode-git label.minicode-git-summary { color: #9CA3AF; font-size: 0.9em; }";
+    css += ".minicode-git label.minicode-git-notice { color: #9CA3AF; }";
+    css += ".minicode-git label.minicode-git-heading { color: #9CA3AF; font-size: 0.8em;"
            " font-weight: 600; letter-spacing: 0.6px; }";
-    css += ".minicode-git label.minicode-git-placeholder { color: #6B7280; font-size: 12px; }";
+    css += ".minicode-git label.minicode-git-placeholder { color: #6B7280; }";
+    // A page Source Control opens (ChangeReviewPage): its title a size up
+    // and its captions a size down from the bar's, which git.font-size sets.
+    css += ".minicode-git-page label.title-4 { font-size: 1.15em; }";
+    css += ".minicode-git-page label.caption { font-size: 0.85em; }";
     css += ".minicode-git-message { border: 1px solid #3C3C3C; border-radius: 4px;"
            " background-color: " + bg(Surface::Editor) + "; }";
     css += ".minicode-git-message:focus-within { border-color: #007ACC; }";
     css += ".minicode-git-message scrolledwindow, .minicode-git-message textview,"
            " .minicode-git-message text { background-color: transparent; color: " +
-           fg(Surface::Sidebar) + "; font-size: 12px; }";
+           fg(Surface::Sidebar) + "; }";
     css += ".minicode-git-message text selection { background-color: " + selection + "; }";
-    css += ".minicode-git checkbutton label { color: #9CA3AF; font-size: 11px; }";
+    css += ".minicode-git checkbutton label { color: #9CA3AF; font-size: 0.9em; }";
     // The button and the check box would otherwise take the desktop theme's
     // light look on the dark sidebar; tints of the sidebar's text fit any.
     css += ".minicode-git button.minicode-git-commit { background-image: none;"
@@ -426,12 +489,12 @@ std::string stylesheet(const Settings& s) {
     // it shares, with the sidebar's for its heading, as on the Mac.
     css += ".minicode-problems { background-color: " + bg(Surface::Terminal) + "; color: " +
            fg(Surface::Terminal) + "; border-top: 1px solid #333333; }";
-    css += ".minicode-problems label { color: " + fg(Surface::Terminal) + "; font-size: 12px; }";
+    css += ".minicode-problems label { color: " + fg(Surface::Terminal) + "; }";
     css += ".minicode-problems-header { background-color: " + bg(Surface::Sidebar) +
            "; padding: 2px 6px 2px 12px; min-height: 22px; }";
     css += ".minicode-problems-header label { color: " + fg(Surface::Sidebar) + "; }";
-    css += ".minicode-problems label.minicode-problems-title { font-size: 11px; font-weight: 600; }";
-    css += ".minicode-problems label.minicode-problems-counts { font-size: 11px; opacity: 0.7; }";
+    css += ".minicode-problems label.minicode-problems-title { font-size: 0.9em; font-weight: 600; }";
+    css += ".minicode-problems label.minicode-problems-counts { font-size: 0.9em; opacity: 0.7; }";
     css += ".minicode-problems button.minicode-problems-close { min-height: 0; min-width: 0;"
            " padding: 0 6px; background: none; box-shadow: none; color: " +
            fg(Surface::Sidebar) + "; }";
@@ -449,7 +512,7 @@ std::string stylesheet(const Settings& s) {
 
     css += ".minicode-status { background-color: " + bg(Surface::Statusbar) +
            "; color: " + fg(Surface::Statusbar) +
-           "; padding: 2px 8px; font-size: 12px; }";
+           "; padding: 2px 8px; }";   // its size: fontSizeRules
     css += ".minicode-status label { color: " + fg(Surface::Statusbar) + "; }";
     // The LaTeX preview's own status line carries a button. It is kept to the
     // line's height, or the preview's minimum height outgrows a short pane.
@@ -556,7 +619,7 @@ std::string stylesheet(const Settings& s) {
         // (Terminal::showLinkHint), small, in the popups' colors.
         css += ".minicode-link-hint { background-color: " + hexa(p.widgetBg) + "; color: " +
                hexa(p.widgetFg) + "; border: 1px solid " + edge +
-               "; border-radius: 4px; padding: 2px 6px; font-size: 11px; box-shadow: 0 1px 4px " +
+               "; border-radius: 4px; padding: 2px 6px; font-size: 0.85em; box-shadow: 0 1px 4px " +
                hexa(p.shadow) + "; }";
     }
 
@@ -564,6 +627,7 @@ std::string stylesheet(const Settings& s) {
     css += ".minicode-hints { background-color: #252526; border: 1px solid #333333;"
            " border-radius: 8px; padding: 14px 18px; color: #D4D4D4;"
            " font-family: monospace; box-shadow: 0 6px 20px rgba(0,0,0,0.55); }";
+    css += fontSizeRules(s);
     return css;
 }
 

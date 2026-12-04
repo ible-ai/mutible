@@ -13,8 +13,27 @@ namespace theme {
 // would print "0,500", which CSS rejects.
 std::string cssColor(const Rgba& c);
 
-// The whole stylesheet: layout constants plus every configurable color.
+// The whole stylesheet: layout constants plus every configurable color,
+// and each panel's font size (fontSizeDecl).
 std::string stylesheet(const Settings& s);
+
+// "13.5pt", written by hand as cssColor writes its alpha, for the locale.
+std::string cssPoints(double points);
+// The panels' font sizes (Settings::fontSize, FontElement): " font-size:
+// 13pt;" when the file gives the element a size, by its own key or by
+// workbench.font-size, else `unset`: "" leaves GTK's own size, the
+// desktop's interface font, which every side panel follows by default,
+// and " font-size: 92%;" is an element drawn a little smaller than the
+// desktop's font on purpose (the status bar). Inside an element every
+// secondary size (captions, counts, headings) is in em, so it follows.
+std::string fontSizeDecl(const Settings& s, FontElement e, const std::string& unset = "");
+// The rules giving each element's root its size: the file tree and its
+// Focus on Folder bar, Source Control with its pages' bars, Find in Folder's
+// window, the Agents, Processes and Problems panels, the status bar and the
+// tab titles. A panel's menus keep the desktop's size. Part of stylesheet();
+// the palette's own sheet (PalettePanel) and the hints (main.cpp) apply
+// theirs.
+std::string fontSizeRules(const Settings& s);
 
 // The editor's selection, which GTK draws for the buffer's own selection
 // from the stylesheet and Carets.cpp draws for the other carets' (item 1.9).

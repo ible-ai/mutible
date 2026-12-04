@@ -29,14 +29,25 @@ The last release is v1.6.28 (db8e6a4, 2026-11-28), which carried #381 to
 download). Each Linux PR merged since adds its line here; the next Mac
 session releases what is listed and clears it.
 
-- Core only: the panels' font sizes in settings.conf, workbench.font-size
+- Core and GTK: the panels' font sizes in settings.conf, workbench.font-size
   under tree., git., search., agents., processes., problems., palette.,
   hints., statusbar. and tabs.font-size (`Settings::fontSize(FontElement,
-  platformDefault)`, `docs/notes/settings-and-keys.md`). Visible so far only
-  in the default file and in View > Adjust Settings, which lists Agents,
-  Processes, Find in Folder, Problems, Command Palette and Shortcut Hints,
-  each opening at its key, on both systems; GTK's panels apply the keys in
-  the next PR, the Mac's after (ROADMAP.md).
+  platformDefault)`, `docs/notes/settings-and-keys.md`). View > Adjust
+  Settings lists Agents, Processes, Find in Folder, Problems, Command
+  Palette and Shortcut Hints, each opening at its key, on both systems. GTK
+  applies every key live (item 183), and with nothing set its side panels
+  now all read at the desktop's interface font, as the tree does: the
+  Agents, Processes and Problems panels were a fixed 12px, about 60% of
+  the tree under GNOME's text scaling; the status bar is 92% of it, and a
+  right click on the Agents, Processes or Problems panel or a Find in
+  Folder row opens Adjust Settings at its own keys. No font key changes
+  the window's size (a hidden panel grew it, item 183): a panel taller than
+  the sidebar scrolls there, and the Agents panel's plan usage and sessions
+  are one scroll. The file tree no longer scrolls sideways: a name wider
+  than the sidebar is shortened with "…", the whole name in its tooltip,
+  as on the Mac (a tree nudged sideways went blank when its rows grew). The
+  Mac's half after (ROADMAP.md); the Evidence page's wiring waits for its
+  rewrite (item 184).
 
 ## Where it stands
 
@@ -9714,3 +9725,148 @@ offer looks.
 - **The harness** (`checkWhatSuiteLeft`): an app window a suite left (already a LEAK) is now closed after it, its tabs closed first without asking and its terminals' question off, so a failed suite's window is not every later suite's.
 - **Checks.** A control (the old step, waiting for the tab to be marked deleted before the close) failed "gone" every time, and with the harness's closing test_gutter, latin1_files and window_title after it passed (they had cascaded in CI); with the fix tree_focus, test_gutter, latin1_files and window_title passed in order three times; sessions, session_browser, host_reattach, tabs, tree_edits and remote_ssh passed (853).
 
+### 183. The panels' font sizes on GTK (November 2026)
+
+The owner's (2026-11-30): "The size of different fonts should be
+adjustable by a font size per-panel or element within settings.conf ...
+the "Agents" panel uses a tiny font size compared to the other panels."
+The core's half is the commit before (`Settings::fontSize`,
+`fontSizeSet`, `FontElement`); this applies it, and retunes the defaults.
+
+Why the Agents panel was tiny: `.minicode-procs label { font-size: 12px }`
+(the Agents and Processes panels share the class), and the Problems list's
+12px, beside a tree in the desktop's interface font. GTK's CSS scales pt
+and em by gtk-xft-dpi, which carries GNOME's text scaling, and never px:
+on the owner's ThinkPad (Ubuntu Sans 11, text-scaling-factor 1.356, 130
+dpi) the tree was 19.9 px and the Agents panel 12 px, 60% of it. Now every
+side panel (tree, Source Control, Find in Folder, Agents, Processes,
+Problems), the palette's rows and the tab titles are the desktop's font
+when the file sets nothing, and every smaller line is in em of its element:
+counts, captions and port numbers 0.9, headings 0.8, the usage forecast's
+action 0.95, the palette's field 1.08, its keys 0.92 and headings 0.85, the
+editor find bar's buttons and count 0.85 and 0.92, the sidebar icons' badge
+0.7. The status bar is 92% (VS Code's 12 to 13), was a fixed 12px.
+
+`theme::fontSizeRules` (ThemeCss.cpp, part of the stylesheet) gives an
+element's root `font-size: <n>pt` only when `fontSizeSet`, with the points
+written by hand for the locale (`cssPoints`, as `cssColor`): the tree and
+its Focus on Folder bar; `.minicode-git`, `.minicode-git-page` (new, on
+ChangeReviewPage's bar and note row: its diff stays at the editor's size)
+and Line History's popover; `window.minicode-search`; `.minicode-agents`
+and `.minicode-processes` (new classes beside `.minicode-procs`);
+`.minicode-problems`; `.minicode-status` (else 92%); `.minicode-tab`
+(tabs.font-size, now through `fontSize(Tabs)`, so workbench.font-size
+reaches it). A panel's popover menus go back to `font-size: initial`.
+PalettePanel's own sheet does palette.font-size, its list's height growing
+with the font (`kMaxRows` rows at `fontPx * 1.95`); main.cpp's
+`showHintsText` does hints.font-size, before the editor's zoom. All of it
+follows a settings reload as the colors do (`applyStylesheet`).
+
+Source Control's rows are drawn with Pango (GitPanel's `drawRow`,
+`drawGraphRow`): `makeLayout` takes em of the panel's font now (`fontPx`,
+the new header-only FontPx.h), not px (names 1, folders 0.88, the status
+letter 0.96, headings and labels 0.8), and the rows' heights follow the
+font, never under the old 22 and 26 (`rowHeight`: 1.65 and 1.95 em); a row
+drawn in a new font queues `applyRowHeights` from an idle, since a size
+changed while GTK draws is lost.
+
+Right click: the Agents and Processes panels' menus end with Adjust
+Settings at their own surfaces (were "tree"), the Problems list has one
+(`Appearance::attachMenu`, "problems"), and a Find in Folder row's menu ends
+with it ("search"; the window is its own, so the button activates the
+editor window's `win.adjustsettings`).
+
+Not here: the Evidence page (EvidencePage.cpp is being rewritten as one
+scroll on `linux-evidence-one-scroll`, item 184). Once both are in, its
+chrome (title, summary, the session's rows, its headings) takes a class
+such as `minicode-agents-page`, added to the Agents element's roots in
+`fontSizeRules`, with its smaller lines in em and its code at the editor's
+size. GTK has no page of what a session changed in a file
+(LineHistoryView.h), so there is nothing else for agents.font-size.
+
+No font key changes the window's size (found while item 184 was built):
+agents.font-size = 20, written with the tree on show, made the window grow
+from 720 to 990 px tall at once, and 30 points to 1,574. The sidebar's
+`GtkStack` was homogeneous, GTK's default, so its least height was its
+tallest page's, hidden or not, and the Agents panel's heading, plan usage
+forecast and notice were outside its sessions' scroller: the forecast's
+text, wrapped to the sidebar's 240 px, needed 270 px with nothing set and
+1,357 at 30 points, the panel 352 and 1,476. The editor's slot (the text,
+media, SQLite and page tabs) was homogeneous too, and the status bar's
+least width, which is the window's, grew with statusbar.font-size, 467 px
+to 912 at 30: the Shortcuts hint was not ellipsized, and the branch's
+button lost its ellipsis when `gtk_button_set_label` gave it its first
+name. Now both stacks are sized by the page on show (`vhomogeneous` and
+`hhomogeneous` off, as MediaView's was); the sidebar's stack is in a
+scroller of its own (no bar while a panel fits, which then gets the
+sidebar's height exactly; never the keyboard's itself), so a panel taller
+than the sidebar scrolls there; the Agents panel's forecast, notice and
+sessions are one scroll under its heading (Page Up and Page Down through
+that scroll's adjustment; with no sessions the list is hidden, not the
+scroll); the hint and the branch's name are ellipsized. With nothing set
+the window's least height in font_sizes went from 450 px (the hidden Agents
+panel's) to 227 at most, and 269 at workbench.font-size = 30 (the status
+bar 80 px tall); its least width stays 467 at any size. The panels look as
+they did: the default pictures, before and after, differ only in the
+scratch folder's name in the status bar and Find in Folder's header (the
+Agents picture's forecast was still reading in the old one).
+Find in Folder's window, a window of its own, grew the same way: with its
+replace row and its files to include and exclude shown, as earlier suites
+leave it, search.font-size = 30 took it from 680 x 460 to 680 x 546 (a
+`FLAKY [font_sizes]` in the first whole run with the window checks, which
+passed on its retry, the rows hidden in a fresh run). Its rows and results
+are in a scroller of their own now, as the sidebar's panels; font_sizes
+shows every row before it looks, so the check fails alone against the old
+window.
+
+The tree never scrolls sideways (the `FLAKY [font_sizes]` of item 184's
+session): in the whole list as CI runs it, font_sizes failed in the first
+half at every tree station (52 checks, "fonts.txt's row on screen") and
+passed on its retry alone. remote_ssh, just before, was not the cause.
+tree_drags, eleven suites earlier, drags a row onto the editor across the
+tree's right edge, and GTK's drag autoscroll moved the tree 9 px sideways
+(of 557: a deep row was wider than the sidebar). GTK keeps a list scrolled
+sideways anchored at its rows' far end, so when font_sizes set the owner's
+font and scaling and the rows grew to 784 px, the scroll went to 236 px:
+every name out of view, the tree blank but for the selection's bar, on
+screen as in the suite (a long name, a drag, then a font change or a longer
+name would do it to anyone). Found by logging the tree's sideways
+adjustment, with a backtrace, through a replay of that half
+(`MC_GUI_IN_ORDER=1`): 0 to 9 in tree_drags' "the row dragged onto the
+target", 9 to 236 in `gtk_adjustment_configure` under the list's
+allocation at font_sizes' font change. Now the tree has no sideways scroll
+(policy NEVER) and a name wider than the sidebar is shortened with "…", as
+on the Mac, whose name column is the sidebar's width; while it is
+shortened, the whole name heads its tooltip (with the git tip, if any,
+under it). The harness change waiting on `linux-tree-focus-gone` (closing
+a failed suite's windows) has no bearing here: nothing was left open, and
+the state was the tree's own scroll.
+
+Checks: the `font_sizes` GUI suite, at the owner's font and scaling set
+through GtkSettings (Ubuntu Sans 11, gtk-xft-dpi 130), sizes measured from
+each widget's Pango context: unset, an Agents row's label equals a tree
+row's, and so do Source Control, Processes, Problems, Find in Folder, the
+palette and the tabs, the status bar 0.92 of it, the hints the desktop's
+size; each key alone moves only its element (the side panels, Problems,
+the status bar and the tabs looked at for each); workbench.font-size moves
+all, an own key beats it, `auto` on every key puts all back; Source
+Control's drawn row grows with git.font-size; and the window's size: each
+key at 30 points (workbench.font-size too) written while its element is
+hidden and then shown, and while it is shown and then hidden (the status
+bar and the tabs only shown), at the window's usual 1100 x 720 and at 640 x
+420, the window keeps its size three frames on and needs no more than it
+(its least width, and its least height at its width), and Find in Folder's
+window keeps its own. The Agents row is scrolled into view before it is
+measured, as a reader scrolls to it (at 20 points the forecast fills the
+panel). Against the old panels the phase fails from its start (the window
+had grown to 1100 x 990 at agents.font-size = 20 earlier in the suite), and
+needs 467 x 1,574 at agents.font-size = 30 and 912 x 492 at
+statusbar.font-size = 30; then 640 x 420 cannot be had. For the tree: a
+name wider than the sidebar is written, the tree nudged 9 px sideways as
+the drag did, then the font changed: no sideways range, the scroll still
+0, the long name shortened, fonts.txt's row on screen. Against the old
+tree that fails as in CI (fonts.txt's row never on screen, every tree
+station after it), in a run of font_sizes alone. Unit group
+`theme:font-sizes` (no fixed px left in the stylesheet, the rules' text).
+What needs a person: the proportions on the real screen, under Wayland
+with the real text scaling, and at a large workbench.font-size.

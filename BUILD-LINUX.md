@@ -1626,6 +1626,20 @@ that are files, databases made with the C API) on Xvfb. The details are in
   (Ctrl+= and Ctrl+-), with editor.wrapping-indent = indent and none. A
   package.json with a trailing comma shows a red squiggle and one problem.
 
+### The panels' font sizes (HANDOFF item 183)
+
+With nothing about fonts in settings.conf, open the file tree, Source
+Control (Ctrl+Shift+G), the Agents panel (Ctrl+Shift+A), Processes,
+Problems (Ctrl+Shift+M), Find in Folder (Ctrl+Shift+F) and the command
+palette (Ctrl+Shift+P) in turn: their text should read at one size, the
+desktop's interface font, with counts, captions and headings a little
+smaller, and the status bar a little under the panels. Then write
+`workbench.font-size = 14` and see every one of them, the tab titles and
+the shortcut hints move at once, and `agents.font-size = 18` move only the
+Agents panel; take both lines out again. Say whether any default looks too
+large or too small beside the rest, and whether Source Control's rows,
+drawn by hand, sit well at 14.
+
 ### Sessions and losing work
 
 - [ ] The Claude Code IDE link (item 3.9): turn on View > Claude Code IDE
