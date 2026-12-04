@@ -367,7 +367,12 @@ found through that list.
   drawn over the editor's background, scaled down to a narrower group,
   and clipped to its view (macOS 14 stopped clipping views by default; it
   drew over the editor beside it), and a picture of the editor's own tab
-  is taken again at the new size (2026-11-29, split_editor).
+  is taken again at the new size (2026-11-29, split_editor). Both
+  groups' line numbers are rulers on their scroll views, which do not
+  clip, and the other group's views are made at the first split, over the
+  first strip and a terminal opened before: each ruler sets
+  `clipsToBounds` (macOS 14+), or the left group's numbers drew over the
+  strip and the terminal (2026-12-04, split_editor).
   Left out: squiggles, inlay labels, folds and carets in the mirror; a find
   bar per group; dragging tabs between strips; a third group or a split
   down. Cmd+2 was Focus Terminal (a Command-only key, so it yields).

@@ -9,8 +9,10 @@
 // the tab on show to the other group; closing a group's last tab closes the
 // group, asking nothing when the other group still holds the file; the
 // session remembers the split; the terminal keeps Cmd+\ while it has the
-// keyboard; and a picture in the other group (a preview) fills its group
-// and stays inside it as the sidebar and the browser move the groups.
+// keyboard; a picture in the other group (a preview) fills its group and
+// stays inside it as the sidebar and the browser move the groups; and each
+// group's line numbers stay inside it, under the strips and over the
+// terminal.
 #import "Harness.h"
 #import "EditorController.h"
 #import "EditorController+Private.h"
@@ -125,6 +127,40 @@ void CheckPictureFollowsTheGroups(EditorController *c) {
     [c toggleBrowser:nil];
     [c.window layoutIfNeeded];
     GCHECK(browser.hidden);
+}
+
+BOOL Overlaps(NSRect a, NSRect b) {
+    const NSRect i = NSIntersectionRect(a, b);
+    return NSWidth(i) >= 0.5 && NSHeight(i) >= 0.5;
+}
+
+// A group's line numbers (reported 2026-12-04): the left group's were drawn
+// over the tab strips and the terminal. A ruler is on its scroll view,
+// which does not clip, and since macOS 14 no view clips to its bounds by
+// default; the other group's views are made at the first split, so they
+// sit over the first strip and a terminal opened before. Each gutter is
+// inside its own scroll view, clear of both strips and the terminal, and
+// drawn inside its bounds only.
+void CheckGutterInsideItsGroup(EditorController *c, NSString *which, NSScrollView *scroll) {
+    NSRulerView *g = scroll.verticalRulerView;
+    MCTerminalPanel *panel = [c valueForKey:@"terminalPanel"];
+    const NSRect gr = [g convertRect:g.bounds toView:nil];
+    const NSRect sr = [scroll convertRect:scroll.bounds toView:nil];
+    const NSRect strip = [Strip(c) convertRect:Strip(c).bounds toView:nil];
+    const NSRect parked = [ParkedStrip(c) convertRect:ParkedStrip(c).bounds toView:nil];
+    const NSRect tr = [panel convertRect:panel.bounds toView:nil];
+    BOOL clips = YES;
+    if (@available(macOS 14, *)) clips = g.clipsToBounds;
+    MCGuiNote(@"%@ gutter %@ (shown %d, clips %d) in scroll %@; strips %@ %@, terminal %@",
+              which, NSStringFromRect(gr), scroll.rulersVisible && !g.hiddenOrHasHiddenAncestor,
+              clips, NSStringFromRect(sr), NSStringFromRect(strip), NSStringFromRect(parked),
+              NSStringFromRect(tr));
+    GCHECK(g != nil && scroll.rulersVisible && !g.hiddenOrHasHiddenAncestor);
+    GCHECK(NSWidth(gr) > 10 && NSHeight(gr) > 50);
+    GCHECK(NSContainsRect(NSInsetRect(sr, -0.5, -0.5), gr));
+    GCHECK(!Overlaps(gr, strip) && !Overlaps(gr, parked));
+    GCHECK(!panel.hidden && NSHeight(tr) > 50 && !Overlaps(gr, tr));
+    GCHECK(clips);
 }
 
 // The folder's session as sessions.json holds it (SessionStore.h).
@@ -429,6 +465,20 @@ MC_GUI_SUITE(split_editor) {
         SplitKey(c);
         GCHECK([panel terminalsInTab:(NSUInteger)panel.selectedTab].count == before + 1);
         GCHECK_EQ_STR(Layout(c), layout);   // the editor as it was
+    });
+
+    MCGuiStep(@"with the terminal open, each group's line numbers stay inside the group", ^{
+        GCHECK([c editorSplit] && [c focusedGroup] == 1);
+        GCHECK(!Mirror(c).showsPicture);
+        [c.window layoutIfNeeded];
+        CheckGutterInsideItsGroup(c, @"left (other group)", Mirror(c).scrollView);
+        CheckGutterInsideItsGroup(c, @"right (editor)", Editor(c).enclosingScrollView);
+        [c focusFirstEditorGroup:nil];
+        GCHECK([c focusedGroup] == 0 && !Mirror(c).showsPicture);
+        [c.window layoutIfNeeded];
+        CheckGutterInsideItsGroup(c, @"left (editor)", Editor(c).enclosingScrollView);
+        CheckGutterInsideItsGroup(c, @"right (other group)", Mirror(c).scrollView);
+        MCGuiSnapshot(c.window.contentView, @"split-editor-gutters-with-terminal");
     });
 
     MCGuiStep(@"tidy up: the window closes", ^{
