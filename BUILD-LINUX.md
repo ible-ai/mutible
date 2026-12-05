@@ -1463,6 +1463,12 @@ Displays.
   with two fingers on the touchpad: smooth, with no jumps at the folds.
   Then Unfold All (Ctrl Alt J), and say whether GTK's settling afterwards
   is noticeable.
+- [ ] In a text file of URLs (`linux/HANDOFF.md`, item 185), rest the
+  pointer on one: "Ctrl+click to open" shows as a tooltip, readable and
+  near the pointer. Hold Ctrl over it: a one-pixel underline sits under
+  the URL only, easy to see in your theme and at your scale, and the
+  pointer is a hand; let go and both go. Ctrl click opens it in the browser pane and
+  the keyboard stays in the editor; a plain click only places the caret.
 
 ### Real folders, files, and programs
 

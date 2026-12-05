@@ -167,7 +167,8 @@ goes here first, with tests; the GUI only displays it.
   registrations), `PythonEnvs` (interpreters found without running any).
 - Terminal: `TerminalStream` (bytes to lines and shell events; `TermParser`,
   `applySgr`, `termCharWidth`), `TerminalScreen` (the grid, scrollback, reflow,
-  find, mouse encoding), `TermLinks`, `ShellIntegration.h` (the zsh
+  find, mouse encoding), `TermLinks` (and `urlAt`, the editor's Ctrl+click
+  on a URL), `ShellIntegration.h` (the zsh
   integration's .zshenv stub and private keys, header only),
   `TerminalLayout` (a terminal tab's columns and stacks: shares, splits,
   bars, keyboard resizing, minimums).

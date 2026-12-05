@@ -147,3 +147,4 @@ LargeMemorySuite.cpp
 RemoteSshSuite.cpp
 LineHistorySuite.cpp
 FontSizesSuite.cpp
+EditorLinksSuite.cpp

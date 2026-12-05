@@ -61,6 +61,25 @@ says what each built and what is left.
   no longer in a scroller of its own, every size on it following
   agents.font-size, the commands' fixed-width text included (GTK's on
   branch `linux-evidence-one-scroll`, HANDOFF item 184).
+- **URLs in the editor's text are links** (the owner's, 2026-12-05: "a text
+  file of URLs ... I want to be able to click them and open them quickly").
+  GTK has it (`linux/src/EditorUrls.cpp`, HANDOFF item 185); the Mac's
+  half, in any file's source (not a Markdown page, which has its own
+  links): ⌘-click on a URL opens it in the browser pane as Terminal.mm's
+  links do (`openWebAddressFromTerminal:`, which applies
+  `TermLinks::browserAddress`), the keyboard staying in the editor; ⌘ held
+  over one underlines it and shows the pointing hand, and the pointer
+  resting on one shows `TermLinks::restHint(true, "")`, "⌘-click to open".
+  Find it with `TermLinks::urlAt(line, byteOffset, link)`: the line under
+  the pointer as UTF-8 (or a piece reaching past `TermLinks::kUrlReach`
+  bytes either side), the offset in bytes, the span back in bytes, so
+  convert from and to the storage's UTF-16 with care (`src/Text.h`'s
+  `utf8FromUtf16`, or count the bytes of the line's text before the
+  pointer). ⌘-click is also go to definition (`Lsp+Navigation.mm`): it must
+  ask urlAt first and leave a URL alone, and the click must place no caret,
+  add no caret, and start no selection. A plain click only places the
+  caret. Check: a GUI suite like GTK's `editor_links` (a .txt with UTF-8
+  before its URL, a Python file under the scripted server).
 - **One text storage per tab** (M). The window has one text view and swaps
   each tab's text into it, so a switch colors and lays out the file again.
   A long tab shown again far down already lays out only its place and fills

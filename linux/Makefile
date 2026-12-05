@@ -53,7 +53,7 @@ CORE := ../src/SyntaxHighlighter.cpp ../src/MarkdownParser.cpp ../src/MarkdownEm
 # their feature macro is defined.
 GUI := src/main.cpp src/ClickCount.cpp src/FileTree.cpp src/TreeFollow.cpp src/TreeIcons.cpp src/SidebarIcons.cpp src/Editor.cpp src/OpacityPicker.cpp src/DocumentView.cpp src/Tabs.cpp src/SessionLink.cpp src/ConnectWindow.cpp src/RemoteWorkspace.cpp src/RemoteCopies.cpp src/EditorRemoteViewers.cpp src/SessionBrowser.cpp src/Groups.cpp \
        src/TabStrip.cpp src/CodeView.cpp src/Gutter.cpp src/BufferLines.cpp src/Markdown.cpp src/CsvTable.cpp src/HtmlView.cpp src/SqliteView.cpp src/JsonOutlineView.cpp src/MarkdownSide.cpp \
-       src/BracketView.cpp src/BracketColors.cpp src/AutoCloseInput.cpp src/BufferText.cpp \
+       src/BracketView.cpp src/BracketColors.cpp src/EditorUrls.cpp src/AutoCloseInput.cpp src/BufferText.cpp \
        src/Carets.cpp src/CaretEdits.cpp src/SnippetSession.cpp src/Folds.cpp src/EditorConflicts.cpp \
        src/Terminal.cpp src/TerminalFrame.cpp src/TerminalDock.cpp src/TerminalGroup.cpp src/Browser.cpp src/Bookmarks.cpp src/BrowserPages.cpp src/AppSettings.cpp src/Appearance.cpp src/MenuBarFocus.cpp \
        src/ThemeCss.cpp \
