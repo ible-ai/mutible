@@ -73,7 +73,7 @@ named for it (`-mac`, `-linux`).
 - **Mac**: `scripts/membench-mac.sh` and `tools/procmem-mac.c` (built as
   `build/procmem-mac`): VS Code + Chrome + Preview against mutible, summing
   the physical footprint (`proc_pid_rusage`; 765 MB against 1,786 MB on
-  2026-12-05 with 1.6.30, in the README; 320 against 1,283 on 2026-09-21
+  2026-12-05 with 1.6.30, in docs/BENCHMARKS.md, highlights in the README; 320 against 1,283 on 2026-09-21
   with 1.3.3, when clangd on tests/run_tests.cpp took 87 MB, not 557,
   and mutible itself 154, not 109). A process belongs to a side by parent or
   responsible pid (WebKit's helpers are launchd's children); a shell-launched
@@ -106,8 +106,8 @@ named for it (`-mac`, `-linux`).
   `build/membench-linux-*.procs`. Scratch data is under
   `/tmp/membench-linux`; processes are stopped by recorded pid, never
   `pkill`. First complete run, 2026-11-14 (settled 60 s, 5 samples):
-  957 MB against 2,081 MB (`linux/HANDOFF.md` item 67; in the README's
-  Memory section beside the Mac's, each table compared only within itself,
+  957 MB against 2,081 MB (`linux/HANDOFF.md` item 67; in docs/BENCHMARKS.md
+  beside the Mac's, each table compared only within itself,
   since PSS and the physical footprint count differently).
 
 Check each side's breakdown before quoting a number (a first Mac run
