@@ -33,6 +33,11 @@ void StatusBranchItem::show(const Git::StatusBranch& branch) {
     gtk_widget_set_visible(box_, branch.shown);
     if (!branch.shown) return;
     gtk_button_set_label(GTK_BUTTON(name_), branch.name.c_str());
+    // Shortened when the bar is short of room, never widening the window: a
+    // new label loses the ellipsis set on the first (seen at 30 points of
+    // statusbar.font-size, the name held the bar 231 px wide).
+    if (GtkWidget* label = gtk_button_get_child(GTK_BUTTON(name_)); GTK_IS_LABEL(label))
+        gtk_label_set_ellipsize(GTK_LABEL(label), PANGO_ELLIPSIZE_END);
     gtk_button_set_label(GTK_BUTTON(counts_), branch.counts.c_str());
     gtk_widget_set_visible(counts_, !branch.counts.empty());
     gtk_widget_set_tooltip_text(box_, branch.tip.c_str());

@@ -30,11 +30,47 @@ takes the keyboard (GDK's grab on X11, the compositor on Wayland;
 `PopoverKeep.h`, item 120),
 a scroller with nothing focusable inside taking the focus itself, so a row
 trashed under the keyboard sent it to the sidebar icons' scroller rather
-than the next row (`gtk_widget_set_can_focus` off there, item 125).
+than the next row (`gtk_widget_set_can_focus` off there, item 125), a text view under a box in a scroller laying its whole buffer out at once (a 1 MB output: 12 s of CPU, a 1.1 s stall), and text put in before tagged text taking the tags that begin there (the Evidence page, item 184).
+
+A homogeneous `GtkStack`, GTK's default, measures every page, the hidden
+ones too, and a page with text outside a scroller has a least height that
+grows with its font: the Agents panel, hidden behind the tree, made the
+window grow from 720 to 990 px tall at agents.font-size = 20 (item 183). A
+stack whose pages are panels or page tabs is sized by the page on show
+(`gtk_stack_set_vhomogeneous` and `hhomogeneous` off: the sidebar's, the
+editor's slot, MediaView's), and a panel's text belongs inside its scroll;
+the sidebar's stack sits in a scroller of its own besides, so a panel taller
+than the sidebar scrolls there. A label in a bar the window's width depends
+on is ellipsized, and `gtk_button_set_label` can hand a button a new label
+without the old one's ellipsis (the status bar's branch, item 183).
+
+GTK keeps a list scrolled sideways anchored at its rows' far end: a tree a
+drag's autoscroll had nudged 9 px right jumped to 236 px when a font change
+made its rows wider, every name out of view, a blank tree that failed
+font_sizes in CI's order only (behind tree_drags, eleven suites earlier;
+item 183). The file tree has no sideways scroll now (names shortened with
+"…"); a list that keeps one must expect its scroll to move when its rows'
+width does. A flake that needs a long list of suites before it: log the
+state it trips on (here the adjustment's value, with a backtrace) across a
+replay of the order (`MC_GUI_IN_ORDER=1`) rather than guess at the suite
+just before.
+
+Two `query-tooltip` handlers on one widget: GTK runs them in the order they
+were connected and stops at the first that returns TRUE, so the editor's
+URL hint (`EditorUrls`) is connected in the Editor's constructor, before
+the language server's, made later in main.cpp (item 185). A handler that
+has nothing to show returns FALSE, never TRUE with nothing set. Two
+capture-phase click gestures on one widget both get "pressed" for the same
+press, whichever claims it: the language server's Ctrl+click asked for a
+definition beside the URL's open until it asked `EditorUrls::takesPress`
+first (item 185).
 
 ## Traps
 
 Each trap's first sentence, in the order it appears above; the whole
 text is in place in its section.
 
-- The Linux port: Its traps are in HANDOFF.md: accelerators taking keys from VTE (`Commands::linuxTerminalTakes`, once `updateShellKeys`; VTE's cursor colors, item 110), the selection color (`ThemeCss.cpp`), one click and autoselect in the tree, `settleOnCaret`, `<Ctrl>greater`, `ScrollSettle.h`, links acted on from an idle, embedded widgets off the view before a re-render, `Terminal::topRow`, an Alt+letter forwarded to a field typing nothing (the hints' search box, item 108; `docs/notes/settings-and-keys.md`), two submenus of one label in a popover menu, whose second button opens the first's page (bookmarks, item 112), a list's rows remade under the keyboard, which leaves the window's focus on the removed row until GTK's next frame, every key until then lost (`ListKeyboard.h`; the Agents and Processes panels, item 110), a tab strip's reveal waiting for its frame undoing a wheel turned before it (`TabStrip::settle`, item 115), an autohide popover closing, and its typing lost, when another program takes the keyboard (GDK's grab on X11, the compositor on Wayland; `PopoverKeep.h`, item 120), a scroller with nothing focusable inside taking the focus itself, so a row trashed under the keyboard sent it to the sidebar icons' scroller rather than the next row (`gtk_widget_set_can_focus` off there, item 125).
+- The Linux port: Its traps are in HANDOFF.md: accelerators taking keys from VTE (`Commands::linuxTerminalTakes`, once `updateShellKeys`; VTE's cursor colors, item 110), the selection color (`ThemeCss.cpp`), one click and autoselect in the tree, `settleOnCaret`, `<Ctrl>greater`, `ScrollSettle.h`, links acted on from an idle, embedded widgets off the view before a re-render, `Terminal::topRow`, an Alt+letter forwarded to a field typing nothing (the hints' search box, item 108; `docs/notes/settings-and-keys.md`), two submenus of one label in a popover menu, whose second button opens the first's page (bookmarks, item 112), a list's rows remade under the keyboard, which leaves the window's focus on the removed row until GTK's next frame, every key until then lost (`ListKeyboard.h`; the Agents and Processes panels, item 110), a tab strip's reveal waiting for its frame undoing a wheel turned before it (`TabStrip::settle`, item 115), an autohide popover closing, and its typing lost, when another program takes the keyboard (GDK's grab on X11, the compositor on Wayland; `PopoverKeep.h`, item 120), a scroller with nothing focusable inside taking the focus itself, so a row trashed under the keyboard sent it to the sidebar icons' scroller rather than the next row (`gtk_widget_set_can_focus` off there, item 125), a text view under a box in a scroller laying its whole buffer out at once (a 1 MB output: 12 s of CPU, a 1.1 s stall), and text put in before tagged text taking the tags that begin there (the Evidence page, item 184).
+- The Linux port: A homogeneous `GtkStack`, GTK's default, measures every page, the hidden ones too, and a page with text outside a scroller has a least height that grows with its font: the Agents panel, hidden behind the tree, made the window grow from 720 to 990 px tall at agents.font-size = 20 (item 183).
+- The Linux port: GTK keeps a list scrolled sideways anchored at its rows' far end: a tree a drag's autoscroll had nudged 9 px right jumped to 236 px when a font change made its rows wider, every name out of view, a blank tree that failed font_sizes in CI's order only (behind tree_drags, eleven suites earlier; item 183).
+- The Linux port: Two `query-tooltip` handlers on one widget: GTK runs them in the order they were connected and stops at the first that returns TRUE, so the editor's URL hint (`EditorUrls`) is connected in the Editor's constructor, before the language server's, made later in main.cpp (item 185). Two capture-phase click gestures on one widget both get "pressed" for the same press, whichever claims it (item 185).

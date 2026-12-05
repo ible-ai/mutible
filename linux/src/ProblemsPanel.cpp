@@ -1,6 +1,8 @@
 // ProblemsPanel.cpp — see ProblemsPanel.h.
 #include "ProblemsPanel.h"
 
+#include "Appearance.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -258,6 +260,9 @@ ProblemsPanel::ProblemsPanel(LspSession* lsp, Host host) : lsp_(lsp), host_(std:
     gtk_box_append(GTK_BOX(root_), empty_);
     gtk_widget_set_focusable(root_, TRUE);   // while there are no rows (focusList)
     gtk_widget_set_visible(root_, FALSE);
+    // A right click anywhere on the list: Adjust Settings at problems.font-size,
+    // then the terminal's colors it is drawn in.
+    Appearance::attachMenu(root_, "problems");
 
     // The status bar's counts: a click opens or closes the list.
     status_ = gtk_label_new("");

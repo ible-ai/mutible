@@ -1,6 +1,7 @@
 // FileTree.mm — see FileTree.h.
 #import "FileTree.h"
 #import "QuickLook.h"
+#include "MultiSelect.h"
 #include <atomic>
 #include <mutex>
 #include <sys/stat.h>
@@ -140,6 +141,7 @@ NSArray<MCTreeEntry *> *MCTreeList(NSString *path, BOOL showHidden) {
 @implementation ClickOutline {
     NSTimeInterval _typedAt;   // the last letter typed to the tree, for type-select
     __weak id _lastPressItem;  // the row's item the press before this one was on
+    NSArray *_pickOrder;       // the selected items in the order picked (orderedSelectedItems)
 }
 - (void)mouseDown:(NSEvent *)event {
     NSPoint p = [self convertPoint:event.locationInWindow fromView:nil];
@@ -154,6 +156,7 @@ NSArray<MCTreeEntry *> *MCTreeList(NSString *path, BOOL showHidden) {
     _clickCount = event.clickCount;
     _sameRowAsLastPress = item != nil && item == _lastPressItem;
     _commandClick = (event.modifierFlags & NSEventModifierFlagCommand) != 0;
+    _shiftClick = (event.modifierFlags & NSEventModifierFlagShift) != 0;
     _lastPressItem = item;
     // The native tracking runs first (selection, expansion, and a drag once
     // the mouse moves), and returns at the release or when a drag starts.
@@ -168,6 +171,7 @@ NSArray<MCTreeEntry *> *MCTreeList(NSString *path, BOOL showHidden) {
     NSEvent *last = NSApp.currentEvent;
     if (last.type == NSEventTypeLeftMouseDragged && last.timestamp >= event.timestamp)
         self.dragBegan = YES;
+    [self orderedSelectedItems];   // this click's place in the order picked
     // An open Quick Look panel follows a click as it follows the arrows.
     if (!self.dragBegan) [[MCQuickLookPanel shared] followURLs:[self selectedFileURLs]];
     if (!item || self.dragBegan || !self.onRowClick) return;
@@ -224,7 +228,32 @@ NSArray<MCTreeEntry *> *MCTreeList(NSString *path, BOOL showHidden) {
         else _typedAt = 0;
     }
     [super keyDown:event];   // arrows, left/right expand-collapse stay native
+    [self orderedSelectedItems];   // Shift+arrows extend the selection
     [[MCQuickLookPanel shared] followURLs:[self selectedFileURLs]];   // when open
+}
+
+- (NSArray *)orderedSelectedItems {
+    // Items, not row numbers, so a listing that moves rows keeps the
+    // order; matched by their paths through the core's rule.
+    NSMutableArray *current = [NSMutableArray array];
+    [self.selectedRowIndexes enumerateIndexesUsingBlock:^(NSUInteger row, BOOL *) {
+        id item = [self itemAtRow:(NSInteger)row];
+        if ([item isKindOfClass:FileItem.class] && [item path]) [current addObject:item];
+    }];
+    std::vector<std::string> before, now;
+    for (FileItem *it in _pickOrder) before.push_back(it.path.UTF8String ?: "");
+    NSMutableDictionary<NSString *, FileItem *> *byPath = [NSMutableDictionary dictionary];
+    for (FileItem *it in current) {
+        now.push_back(it.path.UTF8String ?: "");
+        byPath[it.path] = it;
+    }
+    NSMutableArray *ordered = [NSMutableArray array];
+    for (const std::string &p : MultiSelect::ordered(before, now)) {
+        FileItem *it = byPath[@(p.c_str())];
+        if (it) [ordered addObject:it];
+    }
+    _pickOrder = ordered;
+    return ordered;
 }
 
 - (NSArray<NSURL *> *)selectedFileURLs {

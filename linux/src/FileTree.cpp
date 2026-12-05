@@ -95,6 +95,15 @@ FileTree::FileTree(const std::string& rootDir, bool showHidden, std::shared_ptr<
     }
     box_ = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     scroller_ = gtk_scrolled_window_new();
+    // Never sideways: a name longer than the sidebar is shortened with "…"
+    // (onSetup), as on the Mac, whose name column is the sidebar's width.
+    // GTK keeps a list scrolled sideways anchored at its rows' far end, so
+    // once a drag's autoscroll had nudged the tree a few pixels right
+    // (tree_drags, 9 px of 557), rows grown wider (a font change, a longer
+    // name) carried the scroll right with them: 236 px of 784, every name
+    // out of view, a blank tree (HANDOFF item 183).
+    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroller_), GTK_POLICY_NEVER,
+                                   GTK_POLICY_AUTOMATIC);
     gtk_widget_set_size_request(scroller_, 220, -1);
     gtk_widget_set_vexpand(scroller_, TRUE);
     gtk_widget_add_css_class(scroller_, "minicode-sidebar");
@@ -879,6 +888,20 @@ void FileTree::onSetup(GtkSignalListItemFactory* /*f*/, GObject* obj,
     GtkWidget* icon = gtk_image_new();
     GtkWidget* label = gtk_label_new("");
     gtk_label_set_xalign(GTK_LABEL(label), 0.0);
+    // Shortened at the sidebar's edge; while it is, the whole name heads
+    // its tooltip (decorate's git tip, if any, under it).
+    gtk_label_set_ellipsize(GTK_LABEL(label), PANGO_ELLIPSIZE_END);
+    gtk_widget_set_has_tooltip(label, TRUE);
+    g_signal_connect(label, "query-tooltip",
+                     G_CALLBACK(+[](GtkWidget* w, int, int, gboolean, GtkTooltip* tip, gpointer) -> gboolean {
+                         if (!pango_layout_is_ellipsized(gtk_label_get_layout(GTK_LABEL(w))))
+                             return FALSE;   // decorate's tip, or none
+                         std::string text = gtk_label_get_text(GTK_LABEL(w));
+                         if (const char* more = gtk_widget_get_tooltip_text(w))
+                             text += std::string("\n") + more;
+                         gtk_tooltip_set_text(tip, text.c_str());
+                         return TRUE;
+                     }), nullptr);
     gtk_widget_add_css_class(label, "minicode-tree-label");
     gtk_box_append(GTK_BOX(box), icon);
     gtk_box_append(GTK_BOX(box), label);
@@ -1004,6 +1027,7 @@ void FileTree::decorate(GtkWidget* label) const {
         if (!want || std::strcmp(c, want) != 0) gtk_widget_remove_css_class(label, c);
     if (want) gtk_widget_add_css_class(label, want);
     gtk_widget_set_tooltip_text(label, tip.empty() ? nullptr : tip.c_str());
+    gtk_widget_set_has_tooltip(label, TRUE);   // no tip turns it off; a shortened name has one
 }
 
 // The Worktrees node (the real .claude/worktrees folder, shown as

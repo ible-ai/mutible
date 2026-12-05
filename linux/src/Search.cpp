@@ -4,6 +4,8 @@
 // window, the worker threads, the list, and the tabs.
 #include "Search.h"
 
+#include "Appearance.h"
+
 #include "DocumentView.h"
 #include "EditSpans.h"
 #include "Editor.h"
@@ -402,7 +404,16 @@ void SearchPanel::build() {
     if (detailsBox_) gtk_box_append(GTK_BOX(box), detailsBox_);
     gtk_box_append(GTK_BOX(box), status_);
     gtk_box_append(GTK_BOX(box), scroller);
-    gtk_window_set_child(GTK_WINDOW(window_), box);
+    // In a scroller of its own, so the rows above the results never hold the
+    // window taller: with the replace row and the files to include and
+    // exclude shown, search.font-size = 30 made it grow from 460 px to 546
+    // (HANDOFF item 183). While they fit there is no bar, and the results'
+    // list takes the rest as before; never the keyboard's itself.
+    GtkWidget* page = gtk_scrolled_window_new();
+    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(page), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
+    gtk_widget_set_focusable(page, FALSE);
+    gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(page), box);
+    gtk_window_set_child(GTK_WINDOW(window_), page);
 
     // Escape anywhere in the window closes it (the query field has its own,
     // stop-search, because it consumes the key).
@@ -1627,6 +1638,23 @@ void SearchPanel::showRowMenu(guint row, double x, double y) {
     gtk_box_append(GTK_BOX(box), gtk_separator_new(GTK_ORIENTATION_HORIZONTAL));
     add("Dismiss", 2);
     add("Dismiss File", 3);
+    // Adjust Settings at search.font-size, as every panel's menu ends. The
+    // window is its own, so the item asks the editor window's action.
+    gtk_box_append(GTK_BOX(box), gtk_separator_new(GTK_ORIENTATION_HORIZONTAL));
+    GtkWidget* adjust = gtk_button_new_with_label(Appearance::kItemLabel);
+    gtk_widget_add_css_class(adjust, "flat");
+    gtk_label_set_xalign(GTK_LABEL(gtk_button_get_child(GTK_BUTTON(adjust))), 0.0);
+    g_object_set_data(G_OBJECT(adjust), "minicode-search-panel", this);
+    g_signal_connect(adjust, "clicked", G_CALLBACK(+[](GtkButton* button, gpointer popp) {
+        auto* self = static_cast<SearchPanel*>(g_object_get_data(G_OBJECT(button),
+                                                                 "minicode-search-panel"));
+        gtk_popover_popdown(GTK_POPOVER(popp));
+        if (self && self->parent_)
+            gtk_widget_activate_action(GTK_WIDGET(self->parent_),
+                                       (std::string("win.") + Appearance::kAction).c_str(), "s",
+                                       "search");
+    }), pop);
+    gtk_box_append(GTK_BOX(box), adjust);
     gtk_popover_set_child(GTK_POPOVER(pop), box);
     gtk_widget_set_parent(pop, listView_);
     const GdkRectangle at = {(int)x, (int)y, 1, 1};

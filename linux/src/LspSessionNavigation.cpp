@@ -10,6 +10,8 @@
 // without the keyboard, closed by the caret moving.
 #include "LspSessionPrivate.h"
 
+#include "EditorUrls.h"
+
 #include <algorithm>
 
 using lspgtk::Server;
@@ -278,6 +280,10 @@ void LspSession::onCtrlClick(GtkGestureClick* g, int n, double x, double y, gpoi
     if (n != 1 || !(state & GDK_CONTROL_MASK) || self->uri_.empty() ||
         !self->serverFor(Lsp::Feature::Definition))
         return;
+    // Ctrl+click on a web address opens it (EditorUrls.h). Its gesture's
+    // claim does not keep this one from the press (both are the view's,
+    // in the capture phase), so no definition is asked for there.
+    if (EditorUrls::takesPress(self->editor_, state, x, y)) return;
     int bx, by;
     gtk_text_view_window_to_buffer_coords(GTK_TEXT_VIEW(self->view_), GTK_TEXT_WINDOW_WIDGET,
                                           (int)x, (int)y, &bx, &by);

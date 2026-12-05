@@ -352,6 +352,15 @@ private:
     static void onSelectionChanged(GtkSelectionModel*, guint pos, guint n, gpointer self);
     static void drawRow(GtkDrawingArea*, cairo_t*, int w, int h, gpointer self);
     static void drawGraphRow(GtkDrawingArea*, cairo_t*, int w, int h, gpointer self);
+    // The rows' heights follow the panel's font (git.font-size, else the
+    // desktop's interface font), never under the Mac's 22 and 26 points: a
+    // row drawn in a font new since the last one (rowFontPx_) queues
+    // applyRowHeights for every row made, from an idle.
+    int rowHeight(bool header) const;
+    void noteRowFont(double px);
+    void applyRowHeights();
+    double rowFontPx_ = 0;
+    bool rowHeightsQueued_ = false;
 
     std::string rootDir_;
     GitRunnerPtr runner_;                // over SSH: the host's git

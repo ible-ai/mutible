@@ -4059,8 +4059,20 @@ static void showSidebarPanel(App* app, SidebarPanels::Panel panel) {
 // layout shows and hides as the sidebar. The row sits in a scroller with no
 // bar, so a sidebar dragged narrower than the four icons clips them rather
 // than being held wider.
+//
+// No panel's size reaches the window. The stack is sized by the panel on
+// show only: a homogeneous stack counts the minimum height of the hidden
+// ones too, and the Agents panel's (its heading, the usage forecast and the
+// notice, outside its list's scroller) grows with agents.font-size, so the
+// key written with the tree on show made the window 270 px taller at 20 and
+// 850 at 30 (HANDOFF item 183). And the stack is in a scroller of its own,
+// so a panel taller than the sidebar, at a large font or in a short window,
+// scrolls there rather than holding the window taller. While a panel fits,
+// the scroller gives it the sidebar's height exactly, as before.
 static void makeSidebar(App* app) {
     app->sidebar = gtk_stack_new();
+    gtk_stack_set_hhomogeneous(GTK_STACK(app->sidebar), FALSE);
+    gtk_stack_set_vhomogeneous(GTK_STACK(app->sidebar), FALSE);
     gtk_widget_set_vexpand(app->sidebar, TRUE);
     gtk_stack_add_named(GTK_STACK(app->sidebar), app->tree->container(), "tree");
     app->sidebarIcons = new SidebarIcons();
@@ -4080,7 +4092,15 @@ static void makeSidebar(App* app) {
     gtk_widget_add_css_class(app->sidebarHost, "minicode-sidebar-host");
     gtk_widget_set_overflow(app->sidebarHost, GTK_OVERFLOW_HIDDEN);
     gtk_box_append(GTK_BOX(app->sidebarHost), app->sidebarIconsRow);
-    gtk_box_append(GTK_BOX(app->sidebarHost), app->sidebar);
+    // Never the keyboard's itself (a scroller takes the focus when nothing
+    // inside does); the panels inside still take it.
+    GtkWidget* panels = gtk_scrolled_window_new();
+    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(panels), GTK_POLICY_NEVER,
+                                   GTK_POLICY_AUTOMATIC);
+    gtk_widget_set_focusable(panels, FALSE);
+    gtk_widget_set_vexpand(panels, TRUE);
+    gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(panels), app->sidebar);
+    gtk_box_append(GTK_BOX(app->sidebarHost), panels);
     // Whatever shows a panel or gives the tree back passes here.
     g_signal_connect(app->sidebar, "notify::visible-child",
                      G_CALLBACK(+[](GObject*, GParamSpec*, gpointer p) {
@@ -4679,10 +4699,12 @@ static void showHintsText(App* app) {
     std::vector<HintRow> rows = hintsRows(app);
     app->hintsRoom = hintsRoom(app);
     app->hintsColumns->setModifierColors(theme::hintsModifierColors(g.settings->settings()));
-    // The desktop's size at the editor's zoom, to the half point (the Mac's
-    // 12 * MCZoomScale, rounded so).
+    // hints.font-size, else workbench.font-size, else the desktop's size,
+    // at the editor's zoom, to the half point (the Mac's 12 * MCZoomScale,
+    // rounded so).
     const double scale = Zoom::previewScale();
-    app->hintsColumns->show(rows, app->hintsRoom, std::round(Zoom::desktopPoints() * scale * 2) / 2,
+    const double base = g.settings->settings().fontSize(FontElement::Hints, Zoom::desktopPoints());
+    app->hintsColumns->show(rows, app->hintsRoom, std::round(base * scale * 2) / 2,
                             scale, app->hintsSearch ? app->hintsSearch->query() : std::string());
 }
 
@@ -6509,6 +6531,7 @@ static App* newWindow(const std::string& root, const std::string& file,
 
     app->hintsHint = gtk_label_new(hintsHintText(false).c_str());
     gtk_label_set_xalign(GTK_LABEL(app->hintsHint), 1.0);
+    gtk_label_set_ellipsize(GTK_LABEL(app->hintsHint), PANGO_ELLIPSIZE_END);
 
     GtkWidget* statusBar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
     gtk_widget_add_css_class(statusBar, "minicode-status");

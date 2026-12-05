@@ -26,6 +26,7 @@
 #include <thread>
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <sys/stat.h>
@@ -397,6 +398,33 @@ void testThemeCss() {
     CHECK(has(tx, "color: rgba(0,255,0,1.000); }"));
     CHECK(has(tx, ".minicode-tree-label { color: rgba(0,255,0,1.000); }"));
     CHECK(!has(tx, "window.minicode-window.background"));       // text alone: opaque
+
+    // The panels' font sizes (ThemeCss.h, fontSizeRules): unset, no panel
+    // root has a size, so the desktop's font applies to each, and no panel
+    // text is in fixed px; set, its root has the points, written by hand.
+    GROUP("theme:font-sizes");
+    CHECK(theme::cssPoints(13) == "13pt");
+    CHECK(theme::cssPoints(13.5) == "13.5pt");
+    CHECK(theme::cssPoints(9.25) == "9.25pt");
+    CHECK(!has(d, ".minicode-agents") && !has(d, ".minicode-evidence") &&
+          !has(d, ".minicode-tree, .minicode-tree-focus-bar {"));
+    CHECK(has(d, ".minicode-status { font-size: 92%; }"));
+    for (const char* fixed : {"font-size: 9px", "font-size: 10px", "font-size: 11px",
+                              "font-size: 11.5px", "font-size: 12px"})
+        CHECK(!has(d, fixed));
+    const std::string ag = theme::stylesheet(Settings::parse("agents.font-size = 14\n"));
+    // The Evidence page (EvidencePage::kCssClass) is the Agents panel's.
+    CHECK(has(ag, ".minicode-agents, .minicode-evidence { font-size: 14pt; }"));
+    CHECK(has(ag, ".minicode-agents popover, .minicode-evidence popover { font-size: initial; }"));
+    CHECK(!has(ag, ".minicode-processes {") && !has(ag, ".minicode-tab { font-size"));
+    const std::string wb = theme::stylesheet(Settings::parse(
+        "workbench.font-size = 13.5\nstatusbar.font-size = 10\n"));
+    CHECK(has(wb, ".minicode-processes { font-size: 13.5pt; }"));
+    CHECK(has(wb, "window.minicode-search { font-size: 13.5pt; }"));
+    CHECK(has(wb, ".minicode-tab { font-size: 13.5pt; }"));
+    CHECK(has(wb, ".minicode-status { font-size: 10pt; }"));
+    const std::string au = theme::stylesheet(Settings::parse("workbench.font-size = auto\n"));
+    CHECK(au == d);
 }
 
 // ------------------------------------------------------------ PageWords
@@ -537,7 +565,11 @@ static void testTermLinkPath() {
     const char *made = mkdtemp(tmpl);
     CHECK(made != nullptr);
     if (!made) return;
-    const std::string base = made;
+    // The real path: on a Mac /tmp is a link to /private/tmp, and resolve()
+    // answers in real paths (ci-local.sh runs these tests there).
+    char *real = realpath(made, nullptr);
+    const std::string base = real ? real : made;
+    std::free(real);
     const std::string root = base + "/proj", shell = base + "/proj/build";
     mkdir(root.c_str(), 0700);
     mkdir(shell.c_str(), 0700);

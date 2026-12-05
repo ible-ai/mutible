@@ -16,11 +16,13 @@ bool isPathChar(char c) {
            c == '-' || c == '~' || c == '+' || c == '@' || c == '\\';
 }
 
-// Punctuation that ends a sentence rather than a URL or path.
+// Punctuation that ends a sentence rather than a URL, and Markdown's
+// emphasis around a bare one (`**https://x.y**`), which GitHub's autolinks
+// leave out too.
 bool isTrailing(char c) {
     return c == '.' || c == ',' || c == ';' || c == ':' || c == '!' ||
            c == '?' || c == '\'' || c == '"' || c == ')' || c == ']' ||
-           c == '>' || c == '}';
+           c == '>' || c == '}' || c == '*';
 }
 
 // Reads 1-based digits at `i`; returns the number and moves `i` past them,
@@ -60,17 +62,23 @@ bool looksLikePath(const std::string& p) {
 
 size_t urlEnd(const std::string& s, size_t i) {
     size_t j = i;
-    int parens = 0;
+    int parens = 0, brackets = 0;
     while (j < s.size()) {
         const char c = s[j];
         if (isSpace(c) || c == '"' || c == '<' || c == '>' || c == '`') break;
         if (c == '(') parens++;
         if (c == ')' && parens-- == 0) break;
+        // Square brackets the same way: an IPv6 host's are the URL's own, and
+        // an unmatched ']' is Markdown's, `[https://a.b](https://a.b)` being
+        // two URLs, not one running through the text's bracket.
+        if (c == '[') brackets++;
+        if (c == ']' && brackets-- == 0) break;
         j++;
     }
-    // A ')' still inside the span closed a '(' of the URL's own (an unmatched
-    // one ended the loop above), so it belongs to the URL: Foo_(bar).
-    while (j > i && isTrailing(s[j - 1]) && s[j - 1] != ')')
+    // A ')' or ']' still inside the span closed one the URL opened (an
+    // unmatched one ended the loop above), so it belongs to the URL:
+    // Foo_(bar), http://[::1].
+    while (j > i && isTrailing(s[j - 1]) && s[j - 1] != ')' && s[j - 1] != ']')
         j--;
     return j;
 }
@@ -250,6 +258,32 @@ const Link* at(const std::vector<Link>& links, size_t offset) {
     for (const Link& l : links)
         if (offset >= l.start && offset < l.start + l.length) return &l;
     return nullptr;
+}
+
+bool urlAt(const std::string& s, size_t offset, Link& out) {
+    if (offset >= s.size() || isSpace(s[offset])) return false;
+    // The run of characters that are not spaces around the offset: it holds
+    // the whole of any URL covering it, and starts where find() starts
+    // afresh (after a space, or at the line's start).
+    size_t a = offset;
+    while (a > 0 && !isSpace(s[a - 1])) {
+        if (offset - a >= kUrlReach) return false;
+        a--;
+    }
+    size_t b = offset;
+    while (b < s.size() && !isSpace(s[b])) {
+        if (b - offset >= kUrlReach) return false;
+        b++;
+    }
+    for (Link l : find(s.substr(a, b - a))) {
+        if (l.kind != Link::Url) continue;
+        l.start += a;
+        if (offset >= l.start && offset < l.start + l.length) {
+            out = l;
+            return true;
+        }
+    }
+    return false;
 }
 
 }  // namespace TermLinks

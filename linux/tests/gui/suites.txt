@@ -83,6 +83,7 @@ IdeLinkSuite.cpp
 BrowserPagesSuite.cpp
 AgentsSuite.cpp
 AgentPanelSuite.cpp
+EvidencePageSuite.cpp
 ShellIntegrationSuite.cpp
 OwnerReportsSuite.cpp
 CsvTableSuite.cpp
@@ -145,3 +146,5 @@ CsvHeaderSuite.cpp
 LargeMemorySuite.cpp
 RemoteSshSuite.cpp
 LineHistorySuite.cpp
+FontSizesSuite.cpp
+EditorLinksSuite.cpp

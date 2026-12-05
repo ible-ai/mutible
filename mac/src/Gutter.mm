@@ -51,6 +51,10 @@ static const NSUInteger kMinDigits = 3;
         self.reservedThicknessForMarkers = 0;
         self.reservedThicknessForAccessoryView = 0;
         self.wantsLayer = YES;
+        // On its scroll view, which is no clip view: drawn inside its own
+        // bounds only (macOS 14 stopped clipping views by default), never
+        // over the strip or the terminal beside the editor.
+        if (@available(macOS 14, *)) self.clipsToBounds = YES;
         // NSTextView puts its paragraph markers on a ruler it uses; this one
         // holds line numbers only.
         tv.usesRuler = NO;

@@ -432,6 +432,11 @@ MC_GUI_SUITE(agents) {
         if (!haveEvidence()) return;
         GCHECK_EQ_STR(MCGuiApp().editor->active()->diffTitle(), "Evidence: Add the new file");
         GCHECK(has(evidence()->finalMessageText(), "Everything is green, I promise."));
+        // One document in one scroll (EvidencePageSuite has the rest): the
+        // message is a part of the page's text view, the scroller's own child.
+        GCHECK(has(evidence()->pageText(), "Everything is green, I promise."));
+        GCHECK(gtk_scrolled_window_get_child(GTK_SCROLLED_WINDOW(evidence()->scroller())) ==
+               evidence()->commandsView());
         const std::string t = evidence()->lastTestText();
         GCHECK(has(t, "3 failed, 41 passed"));
         GCHECK(has(t, "$ pytest -q"));

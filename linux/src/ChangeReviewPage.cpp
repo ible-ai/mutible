@@ -327,6 +327,7 @@ void ChangeReviewPage::build() {
     root_ = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     g_object_ref_sink(root_);
     GtkWidget* bar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
+    gtk_widget_add_css_class(bar, "minicode-git-page");   // git.font-size (ThemeCss)
     gtk_widget_set_margin_start(bar, 12);
     gtk_widget_set_margin_end(bar, 12);
     gtk_widget_set_margin_top(bar, 8);
@@ -386,6 +387,7 @@ void ChangeReviewPage::build() {
         gtk_box_append(GTK_BOX(bar), apply_);
         gtk_box_append(GTK_BOX(root_), bar);
         noteRow_ = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
+        gtk_widget_add_css_class(noteRow_, "minicode-git-page");
         gtk_widget_set_margin_start(noteRow_, 12);
         gtk_widget_set_margin_end(noteRow_, 12);
         gtk_widget_set_margin_bottom(noteRow_, 6);

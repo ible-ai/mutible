@@ -227,9 +227,19 @@ static const NSUInteger kMirrorColorLimit = 2u << 20;
     const CGFloat h = MIN(MCTabStripHeight(), NSHeight(other));
     _parkedStrip.hidden = !shown;
     _parkedStrip.frame = NSMakeRect(NSMinX(other), NSMaxY(other) - h, NSWidth(other), h);
-    [_mirror layoutInRect:NSMakeRect(NSMinX(other), NSMinY(other), NSWidth(other),
-                                     NSHeight(other) - h)
-                   hidden:!shown];
+    const NSRect mirrorRect = NSMakeRect(NSMinX(other), NSMinY(other), NSWidth(other),
+                                         NSHeight(other) - h);
+    [_mirror layoutInRect:mirrorRect hidden:!shown];
+    // A picture of the editor's own tab (one page in both groups) is taken
+    // again at the size the groups have now; another tab's is fitted to
+    // the group (MCEditorMirror) until that group is focused again.
+    if (!NSEqualSizes(mirrorRect.size, _mirrorSize)) {
+        _mirrorSize = mirrorRect.size;
+        if (shown && _mirror.showsPicture && [self parkedActive] == _activeTab) {
+            _mirrorTab = nil;
+            [self syncEditorMirrorSoon];
+        }
+    }
     _groupDivider.frame = NSMakeRect(NSMinX(right) - kDragBarHeight / 2, NSMinY(slot),
                                      kDragBarHeight, NSHeight(slot));
     _groupDivider.hidden = !shown;
@@ -272,6 +282,7 @@ static const NSUInteger kMirrorColorLimit = 2u << 20;
     const int other = _win->other();
     _parkedStrip.items = [self stripItemsForGroup:other];
     _parkedStrip.activeIndex = _win->indexOf(_win->active(other), other);
+    _parkedStrip.selectedIndexes = [self selectedTabIndexesInGroup:other];
 }
 
 // A press on a strip: the other group's takes the keyboard there first.

@@ -172,6 +172,7 @@ public:
     GtkWidget* preserveButton() const { return preserve_; }
     GtkWidget* replaceAllButton() const { return replaceAllButton_; }
     GtkWidget* detailsButton() const { return details_; }
+    GtkWidget* replaceToggle() const { return chevron_; }   // Toggle Replace, the chevron
     GtkWidget* rowMenu() const { return rowMenu_; }   // the right click menu, while up
     bool replaceShown() const { return replaceShown_; }
     const std::vector<FolderSearchMatch>& matches() const { return hits_; }

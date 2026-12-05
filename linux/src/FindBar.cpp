@@ -102,15 +102,17 @@ std::string stylesheet(const FindRules::Palette& p, bool dark) {
     css += ".minicode-find-bar button:hover { background-color: " + hover + "; }\n";
     css += ".minicode-find-bar button:disabled { opacity: 0.5; }\n";
     css += ".minicode-find-bar button.minicode-find-option { font-family: monospace;"
-           " font-size: 11px; padding: 0 3px; }\n";
+           " font-size: 0.85em; padding: 0 3px; }\n";
     css += ".minicode-find-bar button.minicode-find-option:checked,"
            " .minicode-find-bar button.minicode-find-selection:checked { background-color: " +
            rgba(p.optBg) + "; border-color: " + rgba(p.optBorder) + "; color: " +
            rgba(p.optFg) + "; }\n";
-    css += ".minicode-find-bar button.minicode-find-text { font-size: 12px; padding: 1px 6px; }\n";
+    // In em of the desktop's font, as the field is (fixed 11 and 12px until
+    // 2026-11-30, small beside it under a desktop's text scaling).
+    css += ".minicode-find-bar button.minicode-find-text { font-size: 0.92em; padding: 1px 6px; }\n";
     css += ".minicode-find-bar button.minicode-find-chevron { padding: 0; min-width: 16px; "
            "border-radius: 0; }\n";
-    css += ".minicode-find-count { font-size: 12px; min-width: 69px; color: " + rgba(p.widgetFg) +
+    css += ".minicode-find-count { font-size: 0.92em; min-width: 5.75em; color: " + rgba(p.widgetFg) +
            "; }\n";
     css += ".minicode-find-count.error { color: " + rgba(p.errorFg) + "; }\n";
     return css;

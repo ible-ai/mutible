@@ -26,9 +26,11 @@ found through that list.
   target, so later changes of the shared panel are no picks.
 - **Adjust Settings…** ends every surface's context menu and opens the file at
   that surface's keys (`Settings::appearanceSurfaces()`: `tree`, `git`,
-  `editor`, `syntax`, `markdown`, `terminal`, `browser`, `statusbar`,
-  `titlebar`, `window`, placeholders `tabs` and `terminal-tabs`; own keys, then
-  the `window.*` fallbacks). A new view adds it with
+  `agents`, `processes`, `search`, `editor`, `syntax`, `markdown`,
+  `terminal`, `problems`, `browser`, `statusbar`, `titlebar`, `window`,
+  `tabs`, `terminal-tabs`, `palette`, `hints`; own keys, then the
+  `window.*` fallbacks, then `workbench.font-size` where the surface has a
+  font-size key). A new view adds it with
   `MCAddAdjustSettingsItem(menu, @"surface", self)` at the end of
   `menuForEvent:` (`willOpenMenu:withEvent:` for WKWebView) or `view.menu =
   MCAdjustSettingsMenu(...)`; `MCSurfaceTextField` does it for a field's
@@ -38,6 +40,57 @@ found through that list.
   appended under one "# Added by Adjust Settings" line, one undo step, saved at
   once only if it had no unsaved changes. The ruler is left out of the map on
   purpose (old files would get new lines).
+- **The panels' font sizes** (2026-11-30, the owner's: "the size of
+  different fonts should be adjustable by a font size per-panel or element
+  within settings.conf", the Agents panel's text tiny beside the others).
+  The core's half (`settings:font-sizes`): `enum class FontElement` in
+  Settings.h (Tree, Git, Search, Agents, Processes, Problems, Palette,
+  Hints, Statusbar, Tabs; what each covers is in its comment), each with a
+  key named for its panel by a prefix the file already uses
+  (`Settings::fontSizeKey`: tree., git., search., agents., processes.,
+  problems., palette., hints., statusbar. and the old tabs.font-size), and
+  `workbench.font-size` under them all. `fontSize(e, platformDefault)` is
+  the element's key, else workbench.font-size, else the port's own tuned
+  size; `fontSizeSet(e)` says whether the file decides it at all (a port
+  that follows the desktop's font while unset, as GTK's tab titles do, asks
+  this). Each takes 6 to 72 or `auto` (unset: the default file documents
+  `auto`, so the documented value is the real default, and Adjust Settings
+  appends honest lines; tabs.font-size takes `auto` too, though its line
+  still shows the Mac's 12). tabs.font-size keeps its own accessors, which
+  read the key alone; editor.font-size and terminal.font-size are not elements
+  and workbench.font-size never touches them (nor `editorFontSizeSet`).
+  A panel's secondary text (captions, counts, dim lines) stays relative to
+  its element's size, and a diff in a page keeps the editor's: both the
+  ports' work. A session's Evidence page follows agents.font-size whole,
+  its commands and their output (fixed width) included: it is the Agents
+  panel's page, and a reader who enlarges it wants the commands larger
+  too (2026-11-30). The panels that had no surface got one (`agents`,
+  `processes`, `problems`, `search`, `palette`, `hints`), each opening at
+  its font size, so View > Adjust Settings reaches every key; the ports'
+  right-click menus on those panels should name them (the Mac's Agents and
+  Processes panels say `tree`, its Problems `terminal`, until its half is
+  done: ROADMAP.md). **GTK's half** (2026-11-30, `linux/HANDOFF.md` item
+  183, the `font_sizes` suite): `theme::fontSizeRules` (ThemeCss.cpp) puts
+  `font-size: <n>pt` on each element's root only when `fontSizeSet` (the
+  tree and its Focus on Folder bar, `.minicode-git` with
+  `.minicode-git-page` on the review page's bars and Line History's
+  popover, `window.minicode-search`, `.minicode-agents` with
+  `.minicode-evidence` on the Evidence page's root (`EvidencePage::kCssClass`:
+  every size on the page, its text view's runs and title-3 title, is
+  relative to it, item 184), `.minicode-processes`, which shares
+  `.minicode-procs` with the Agents panel, `.minicode-problems`,
+  `.minicode-status`, `.minicode-tab`), and a panel's menus go back to
+  `font-size: initial`; PalettePanel's own sheet does the palette, main.cpp's
+  `showHintsText` the hints (`fontSize(Hints, desktopPoints) * zoom`).
+  Unset, every side panel is the desktop's interface font, the tree's: the
+  fixed 12px of the Agents, Processes and Problems panels (about 60% of the
+  tree under GNOME's text scaling of 1.36, since px never scales with
+  gtk-xft-dpi and pt does) went, the status bar is 92%, and every smaller
+  line (counts, captions, headings, the palette's keys, the find bar's
+  buttons) is in em of its element. Source Control's rows are drawn with
+  Pango at em of the panel's font (`fontPx`, FontPx.h), their heights
+  following it from an idle once a row draws in a new font. Trap: a size in
+  px in GTK CSS ignores the desktop's text scaling; write em, %, or pt.
 - **Themes**: `theme = <id>` (`kThemes`: dark-modern, dark-plus, monokai,
   solarized-dark, tomorrow-night-blue, light-modern, light-plus, quiet-light,
   solarized-light, mapped by hand from VS Code's files) gives every color; any
@@ -323,3 +376,4 @@ text is in place in its section.
 - Keys: the registry, keys.conf and the key monitor: **Trap** (the hints' search box on Linux): an input method types nothing for Alt+letter (`GDK_MODIFIER_INTENT_NO_TEXT_INPUT`), so a forwarded Alt+Z was lost.
 - Keys: the registry, keys.conf and the key monitor: **Trap** (the hints' keys on Linux): a monospace font gives a thin space a whole cell, so a key's spaces are drawn at half the keys' size.
 - Keys: the registry, keys.conf and the key monitor: **Trap** (the hints' columns on Linux): Pango's absolute line height does not make lines that mix fonts as tall as asked, so the columns are drawn a line at a time.
+- Settings: the panels' font sizes: **Trap** (GTK): a size in px in GTK CSS ignores the desktop's text scaling (gtk-xft-dpi scales pt and em, never px), so the Agents panel's fixed 12px read at about 60% of the tree under GNOME's 1.36; write em, %, or pt (`linux/HANDOFF.md` item 183).

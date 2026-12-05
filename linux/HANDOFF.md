@@ -24,20 +24,42 @@ Read these first:
 
 ## Unreleased on main (for the next release)
 
-The last release is v1.6.27 (94b61ab, 2026-11-28), which carried #378 to
-#380. Each Linux PR merged since adds its line here; the next Mac session
-releases what is listed and clears it.
+The last release is v1.6.28 (db8e6a4, 2026-11-28), which carried #381 to
+#386 (the LaTeX preview over SSH on both systems, and the host's tectonic
+download). Each Linux PR merged since adds its line here; the next Mac
+session releases what is listed and clears it.
 
-- Core only: the session host typesets LaTeX for a window over SSH (flag
-  8192, `SessionTypeset.{h,cpp}`, item 178). GTK's preview uses it in the
-  next slice, the Mac after; nothing user-visible yet.
-- GTK: the LaTeX preview works in a window over SSH, typeset by the host
-  with its own tectonic (item 179; the Mac's after, the managed download
-  there after that).
-- Core and GTK: a missing tectonic on the host is offered for download there,
-  run by the host (curl or wget, the pinned SHA-256, tar, a rename into its
-  managed folder; `Client::requestTypesetInstall`, item 180). The Mac session
-  wires its side from `docs/notes/session-host.md`, "The install".
+- Core and GTK: the panels' font sizes in settings.conf, workbench.font-size
+  under tree., git., search., agents., processes., problems., palette.,
+  hints., statusbar. and tabs.font-size (`Settings::fontSize(FontElement,
+  platformDefault)`, `docs/notes/settings-and-keys.md`). View > Adjust
+  Settings lists Agents, Processes, Find in Folder, Problems, Command
+  Palette and Shortcut Hints, each opening at its key, on both systems. GTK
+  applies every key live (item 183), and with nothing set its side panels
+  now all read at the desktop's interface font, as the tree does: the
+  Agents, Processes and Problems panels were a fixed 12px, about 60% of
+  the tree under GNOME's text scaling; the status bar is 92% of it, and a
+  right click on the Agents, Processes or Problems panel or a Find in
+  Folder row opens Adjust Settings at its own keys. No font key changes
+  the window's size (a hidden panel grew it, item 183): a panel taller than
+  the sidebar scrolls there, and the Agents panel's plan usage and sessions
+  are one scroll. The file tree no longer scrolls sideways: a name wider
+  than the sidebar is shortened with "…", the whole name in its tooltip,
+  as on the Mac (a tree nudged sideways went blank when its rows grew). The
+  Mac's half after (ROADMAP.md); the Evidence page follows agents.font-size
+  (item 184).
+- GTK: the Evidence page is one document in one scroll: the final message and
+  the last test run show whole above the commands, and the place being read
+  stays put while the session's transcript grows; agents.font-size (or
+  workbench.font-size) sizes the whole page, the commands and their output
+  included (item 184; the Mac's after).
+- Core and GTK: a web address in the editor's text, in any file's source,
+  opens in the browser pane with Ctrl+click; Ctrl held over one underlines
+  it with the hand, and resting on one shows "Ctrl+click to open". A plain
+  click still places the caret, and Ctrl+click elsewhere is still go to
+  definition (`TermLinks::urlAt`, item 185; the Mac's after, ROADMAP.md).
+  The terminal's URLs, on both systems, now end at an unmatched `]` and
+  leave Markdown's `**` out.
 
 ## Where it stands
 
@@ -9708,3 +9730,380 @@ Linux Makefile and meson.build are as they were. Checks: core
 archive held to its own hash through `MUTIBLE_TECTONIC_DOWNLOAD(_SHA256)`).
 What needs a person: a real download from GitHub on a real machine, how the
 offer looks.
+
+### 181. tree_focus's window that would not close, and a failed suite's windows (November 2026)
+
+- **What.** CI's GTK job (#386's run 46182512295) failed tree_focus's "gone" after "src deleted on disk", then 92 checks of test_gutter, latin1_files and window_title with it. src/core.cpp was open in a tab; since item 175 a tab whose file is deleted on disk stays, marked deleted and unsaved, so the window's close asked Save changes? and the window stayed. A race with the disk watch: here the close usually came first. The step now closes the window's tabs before deleting src (checks only).
+- **The harness** (`checkWhatSuiteLeft`): an app window a suite left (already a LEAK) is now closed after it, its tabs closed first without asking and its terminals' question off, so a failed suite's window is not every later suite's.
+- **Checks.** A control (the old step, waiting for the tab to be marked deleted before the close) failed "gone" every time, and with the harness's closing test_gutter, latin1_files and window_title after it passed (they had cascaded in CI); with the fix tree_focus, test_gutter, latin1_files and window_title passed in order three times; sessions, session_browser, host_reattach, tabs, tree_edits and remote_ssh passed (853).
+
+### 183. The panels' font sizes on GTK (November 2026)
+
+The owner's (2026-11-30): "The size of different fonts should be
+adjustable by a font size per-panel or element within settings.conf ...
+the "Agents" panel uses a tiny font size compared to the other panels."
+The core's half is the commit before (`Settings::fontSize`,
+`fontSizeSet`, `FontElement`); this applies it, and retunes the defaults.
+
+Why the Agents panel was tiny: `.minicode-procs label { font-size: 12px }`
+(the Agents and Processes panels share the class), and the Problems list's
+12px, beside a tree in the desktop's interface font. GTK's CSS scales pt
+and em by gtk-xft-dpi, which carries GNOME's text scaling, and never px:
+on the owner's ThinkPad (Ubuntu Sans 11, text-scaling-factor 1.356, 130
+dpi) the tree was 19.9 px and the Agents panel 12 px, 60% of it. Now every
+side panel (tree, Source Control, Find in Folder, Agents, Processes,
+Problems), the palette's rows and the tab titles are the desktop's font
+when the file sets nothing, and every smaller line is in em of its element:
+counts, captions and port numbers 0.9, headings 0.8, the usage forecast's
+action 0.95, the palette's field 1.08, its keys 0.92 and headings 0.85, the
+editor find bar's buttons and count 0.85 and 0.92, the sidebar icons' badge
+0.7. The status bar is 92% (VS Code's 12 to 13), was a fixed 12px.
+
+`theme::fontSizeRules` (ThemeCss.cpp, part of the stylesheet) gives an
+element's root `font-size: <n>pt` only when `fontSizeSet`, with the points
+written by hand for the locale (`cssPoints`, as `cssColor`): the tree and
+its Focus on Folder bar; `.minicode-git`, `.minicode-git-page` (new, on
+ChangeReviewPage's bar and note row: its diff stays at the editor's size)
+and Line History's popover; `window.minicode-search`; `.minicode-agents`
+and `.minicode-processes` (new classes beside `.minicode-procs`);
+`.minicode-problems`; `.minicode-status` (else 92%); `.minicode-tab`
+(tabs.font-size, now through `fontSize(Tabs)`, so workbench.font-size
+reaches it). A panel's popover menus go back to `font-size: initial`.
+PalettePanel's own sheet does palette.font-size, its list's height growing
+with the font (`kMaxRows` rows at `fontPx * 1.95`); main.cpp's
+`showHintsText` does hints.font-size, before the editor's zoom. All of it
+follows a settings reload as the colors do (`applyStylesheet`).
+
+Source Control's rows are drawn with Pango (GitPanel's `drawRow`,
+`drawGraphRow`): `makeLayout` takes em of the panel's font now (`fontPx`,
+the new header-only FontPx.h), not px (names 1, folders 0.88, the status
+letter 0.96, headings and labels 0.8), and the rows' heights follow the
+font, never under the old 22 and 26 (`rowHeight`: 1.65 and 1.95 em); a row
+drawn in a new font queues `applyRowHeights` from an idle, since a size
+changed while GTK draws is lost.
+
+Right click: the Agents and Processes panels' menus end with Adjust
+Settings at their own surfaces (were "tree"), the Problems list has one
+(`Appearance::attachMenu`, "problems"), and a Find in Folder row's menu ends
+with it ("search"; the window is its own, so the button activates the
+editor window's `win.adjustsettings`).
+
+Not here: the Evidence page, rewritten as one scroll in item 184, which
+wires it: its root's class `minicode-evidence` is among the Agents
+element's roots, and the whole page follows it, its commands' fixed-width
+text included (not the editor's size). GTK has no page of what a session
+changed in a file (LineHistoryView.h), so there is nothing else for
+agents.font-size.
+
+No font key changes the window's size (found while item 184 was built):
+agents.font-size = 20, written with the tree on show, made the window grow
+from 720 to 990 px tall at once, and 30 points to 1,574. The sidebar's
+`GtkStack` was homogeneous, GTK's default, so its least height was its
+tallest page's, hidden or not, and the Agents panel's heading, plan usage
+forecast and notice were outside its sessions' scroller: the forecast's
+text, wrapped to the sidebar's 240 px, needed 270 px with nothing set and
+1,357 at 30 points, the panel 352 and 1,476. The editor's slot (the text,
+media, SQLite and page tabs) was homogeneous too, and the status bar's
+least width, which is the window's, grew with statusbar.font-size, 467 px
+to 912 at 30: the Shortcuts hint was not ellipsized, and the branch's
+button lost its ellipsis when `gtk_button_set_label` gave it its first
+name. Now both stacks are sized by the page on show (`vhomogeneous` and
+`hhomogeneous` off, as MediaView's was); the sidebar's stack is in a
+scroller of its own (no bar while a panel fits, which then gets the
+sidebar's height exactly; never the keyboard's itself), so a panel taller
+than the sidebar scrolls there; the Agents panel's forecast, notice and
+sessions are one scroll under its heading (Page Up and Page Down through
+that scroll's adjustment; with no sessions the list is hidden, not the
+scroll); the hint and the branch's name are ellipsized. With nothing set
+the window's least height in font_sizes went from 450 px (the hidden Agents
+panel's) to 227 at most, and 269 at workbench.font-size = 30 (the status
+bar 80 px tall); its least width stays 467 at any size. The panels look as
+they did: the default pictures, before and after, differ only in the
+scratch folder's name in the status bar and Find in Folder's header (the
+Agents picture's forecast was still reading in the old one).
+Find in Folder's window, a window of its own, grew the same way: with its
+replace row and its files to include and exclude shown, as earlier suites
+leave it, search.font-size = 30 took it from 680 x 460 to 680 x 546 (a
+`FLAKY [font_sizes]` in the first whole run with the window checks, which
+passed on its retry, the rows hidden in a fresh run). Its rows and results
+are in a scroller of their own now, as the sidebar's panels; font_sizes
+shows every row before it looks, so the check fails alone against the old
+window.
+
+The tree never scrolls sideways (the `FLAKY [font_sizes]` of item 184's
+session): in the whole list as CI runs it, font_sizes failed in the first
+half at every tree station (52 checks, "fonts.txt's row on screen") and
+passed on its retry alone. remote_ssh, just before, was not the cause.
+tree_drags, eleven suites earlier, drags a row onto the editor across the
+tree's right edge, and GTK's drag autoscroll moved the tree 9 px sideways
+(of 557: a deep row was wider than the sidebar). GTK keeps a list scrolled
+sideways anchored at its rows' far end, so when font_sizes set the owner's
+font and scaling and the rows grew to 784 px, the scroll went to 236 px:
+every name out of view, the tree blank but for the selection's bar, on
+screen as in the suite (a long name, a drag, then a font change or a longer
+name would do it to anyone). Found by logging the tree's sideways
+adjustment, with a backtrace, through a replay of that half
+(`MC_GUI_IN_ORDER=1`): 0 to 9 in tree_drags' "the row dragged onto the
+target", 9 to 236 in `gtk_adjustment_configure` under the list's
+allocation at font_sizes' font change. Now the tree has no sideways scroll
+(policy NEVER) and a name wider than the sidebar is shortened with "…", as
+on the Mac, whose name column is the sidebar's width; while it is
+shortened, the whole name heads its tooltip (with the git tip, if any,
+under it). The harness change waiting on `linux-tree-focus-gone` (closing
+a failed suite's windows) has no bearing here: nothing was left open, and
+the state was the tree's own scroll.
+
+Checks: the `font_sizes` GUI suite, at the owner's font and scaling set
+through GtkSettings (Ubuntu Sans 11, gtk-xft-dpi 130), sizes measured from
+each widget's Pango context: unset, an Agents row's label equals a tree
+row's, and so do Source Control, Processes, Problems, Find in Folder, the
+palette and the tabs, the status bar 0.92 of it, the hints the desktop's
+size; each key alone moves only its element (the side panels, Problems,
+the status bar and the tabs looked at for each); workbench.font-size moves
+all, an own key beats it, `auto` on every key puts all back; Source
+Control's drawn row grows with git.font-size; and the window's size: each
+key at 30 points (workbench.font-size too) written while its element is
+hidden and then shown, and while it is shown and then hidden (the status
+bar and the tabs only shown), at the window's usual 1100 x 720 and at 640 x
+420, the window keeps its size three frames on and needs no more than it
+(its least width, and its least height at its width), and Find in Folder's
+window keeps its own. The Agents row is scrolled into view before it is
+measured, as a reader scrolls to it (at 20 points the forecast fills the
+panel). Against the old panels the phase fails from its start (the window
+had grown to 1100 x 990 at agents.font-size = 20 earlier in the suite), and
+needs 467 x 1,574 at agents.font-size = 30 and 912 x 492 at
+statusbar.font-size = 30; then 640 x 420 cannot be had. For the tree: a
+name wider than the sidebar is written, the tree nudged 9 px sideways as
+the drag did, then the font changed: no sideways range, the scroll still
+0, the long name shortened, fonts.txt's row on screen. Against the old
+tree that fails as in CI (fonts.txt's row never on screen, every tree
+station after it), in a run of font_sizes alone. Unit group
+`theme:font-sizes` (no fixed px left in the stylesheet, the rules' text).
+What needs a person: the proportions on the real screen, under Wayland
+with the real text scaling, and at a large workbench.font-size.
+
+### 184. The Evidence page in one scroll (November 2026)
+
+The owner's report (2026-11-30): an Evidence page's Commands sat in a
+sub-window and seemed to show one command a page. At 1100x760 the page gave
+the commands 223 of its 662 px, under two boxes of at least 140 px (the final
+message and the last test run, each its own scroller), and a command whose
+output is cut to its ends is 43 lines, about 690 px: less than one command
+was in view. The reader was never the cause: `AgentEvidence::Reader` lists
+every Bash call (the 246 transcripts on this machine hold 2 to 2,810 each,
+none one; the fixtures' main session has one, which is all the GUI checks
+saw). The page lists only the Bash calls, not the Mac's entries (A6).
+
+Now the title and the line under it stay above, shortened with "…" as
+before (the page's least width), and everything else is one `GtkTextView`,
+the `GtkScrolledWindow`'s own child and the page's only scroller: "What the
+agent said", "The last test run" and "Commands" are headings in its buffer
+(marks `ev-claim`, `ev-test`, `ev-commands`), the message and the last test
+whole, then the commands as they were. The view's font is the fixed-width
+one (its `monospace` class, as the list's was); the prose has `ev-prose`,
+the interface font's family (`gtk-font-name`). No tag sets a size and
+`title-3` is relative (150% in GTK's theme), so every size follows the
+root's font: one rule on `.minicode-evidence` (`EvidencePage::kCssClass`)
+scales the page. **agents.font-size** is that rule: `theme::fontSizeRules`
+lists `.minicode-evidence` with `.minicode-agents` (and its popovers, the
+text view's right-click menu, back at `font-size: initial`), so
+agents.font-size, else workbench.font-size, sizes the whole page live on a
+settings write, the commands and what they printed included: it is the
+Agents panel's page, and a reader who enlarges it wants the commands
+larger too (the owner's decision passed on, 2026-11-30; a diff in Source
+Control's pages keeps the editor's size). Unset, the root has no size, so
+the page is as it was: its text the desktop's interface font, its title
+title-3 of it. The indents and heading spaces are pixels and stay; no
+size on the page is in px.
+
+Following the transcript: the page was rebuilt whole (`set_text`) on every
+change, which sent the commands back to their top every two seconds while a
+session ran, and each read showed every output as "Reading the output…"
+first. Now the worker's first step carries the outputs already read, and
+the buffer is rewritten a part at a time (`Part`: the message, the last
+test, the heading, one per command), only where a part's sum changed. A
+part rewritten above the view leaves it in place (the text view keeps its
+top paragraph); when the part at the top is itself rewritten (Show all,
+Show less, its output arriving), the view goes back to the same place in
+it, or to its start.
+
+Traps: text put in before tagged text takes the tags that begin there (the
+message, rewritten in place, came out bold with the next heading's
+spacing), so `insertRuns` takes every tag off what it put in first. A text
+view under a box in the scroller lays its whole buffer out at once: tried,
+Show all on the 1 MB output cost 11.9 s of the main thread's CPU with a
+1.09 s stall, against about 1.3 s and 12 to 35 ms as the scroller's own
+child. Timings on the ThinkPad vary twofold with its load; compare by
+running the old binary and the new one in turn.
+
+Timings, the main thread's CPU over the suite's transcript, the binaries
+before and after run in turn four times: opening the page 114 to 121 ms
+before, 81 to 82 after (the old page drew everything twice); Show all on 1
+MB 1,098 to 1,341 ms before, 1,188 to 1,389 after (about 600 ms each on a
+quieter run): GTK laying 20,000 lines out, the same either way.
+
+Checks: the new `evidence_page` suite (`EvidencePageSuite.cpp`): one
+scroller, the text view its child and the only scrollable; the message,
+the last test and the commands in order, each its whole height, at 1100
+and 640 px wide; the message untagged but `ev-prose`, the headings bold,
+an output in the view's own font; the wheel over the message and Page Down
+scroll the page; Show all and Show less clicked, the page's scroll growing
+by the output and giving it back; the top line kept while a command is
+appended to the transcript and while a longer final message comes above
+it (the old page went back to the top); the title and info line
+shortened, the page no wider than its slot; a font size on
+`.minicode-evidence` making the title, the message and an output larger;
+the CPU bounds and the longest stall (a 5 ms timer's CPU gaps). `agents`
+checks the message is in the page's text and the scroller's child is the
+text view. `MCGuiScroll` takes a point. From a worktree, `shell_integration`
+and `remote_ssh` fail on the scratch world's long path (item 174); with
+`MC_GUI_ROOT=/tmp`, as CI's layout, they pass. What needs a person: the
+look on a real screen, real trackpad scrolling over a long page, a real
+session growing while read.
+
+agents.font-size's checks are in `font_sizes` (item 183's suite), the
+Evidence page a station of its own beside the side panels, over a
+transcript of one command and a one-line final message, at the owner's
+font and scaling: with nothing set its text view's font is the tree's
+19.89 px (a plain label's in a window of its own) and its title 29.83 px
+(a title-3 label's there), as before it had a key; in every phase the
+title's and the text view's font are measured from their Pango contexts,
+and what GTK laid out from the text view's own layout
+(`gtk_text_view_get_iter_location`): the width of "Every panel reads" in
+the message and of "git status" in the command's line, each line's
+height, and the title label's layout height, against their sizes with
+nothing set times the font wanted over that size (the same, to the
+pixel, when the font is). agents.font-size = 20 written while the page
+is open makes it 36.16 px and the title 54.23 (the message run 157 to
+about 285 px wide, the command run 120 to about 218, the lines 24 and 23
+to about 43 and 42 tall); every other key alone, tree.font-size among
+them, leaves it as it was; workbench.font-size = 15 moves it to 27.12;
+agents.font-size = 19 over it wins (34.35); `auto` on every key puts it
+back. With the rule taken out of `fontSizeRules`, those three phases fail
+(24 checks) and the rest pass. Picture: `fonts-evidence-agents-20`. Seen
+here first and fixed in item 183: with agents.font-size = 20 the window
+grew from 720 to 990 px tall at once, with the tree on show (the hidden
+Agents panel's least height, through the sidebar's homogeneous stack); the
+page's own share was the editor's slot, homogeneous too, so the page in a
+tab behind the file's held the editor 104 px taller at 30 points. And on
+show the page itself, a box, had its title's and info line's least height,
+which agents.font-size grows: at 30 points it made a 640 x 420 window 445
+px tall. Its root now lays its two parts out itself (a `GtkCustomLayout`:
+the header at its height, the scroll in the rest, a least height of none,
+overflow hidden), so in a pane shorter than the two lines the page is cut
+off at the bottom and the window keeps its size; the scroll stays the
+page's only one. `font_sizes`' window phase covers the page:
+agents.font-size = 30 written while the page is a tab behind the file's and
+then shown, and while shown and then put behind, at 1100 x 720 and 640 x
+420, the window keeping its size (against the box, the three checks with
+the page on show at 640 x 420 fail, the window 640 x 445).
+
+Also seen here first, and found and fixed in item 183: in the whole list as
+CI runs it, `MC_GUI_ROOT=/tmp`, font_sizes failed in the first half (52
+checks, every tree station: "fonts.txt's row on screen") and passed on its
+retry alone. remote_ssh, the suite before it, was only the suspect:
+tree_drags, eleven suites earlier, left the tree scrolled 9 px sideways,
+and font_sizes' font change carried that to 236 px, every name out of view
+(item 183 has the rest).
+
+The Mac's `MCEvidencePage` (`mac/src/AgentPages.mm`) has the same split:
+boxes up to 190 pt (the message in its own `NSScrollView`, the last test in
+a label) over the commands' scroll view. To match: one text view in one
+scroll view under the title and info line, the message, the last test and
+the entries as its paragraphs at their whole height, and an update that
+keeps the place being read (check whether its rebuild jumps, as GTK's did);
+and every size on it from agents.font-size, the commands' fixed-width text
+included (AgentPages.mm's 10 to 15 pt as proportions of it).
+
+### 185. URLs in the editor's text are links (December 2026)
+
+The owner's (2026-12-05): "I'd like to see is for in-line URLs to be
+clickable and open within the in-app browser. For instance, if I have a
+text file of URLs, they are static at the moment -- just plain text."
+
+Now in any file's source (a .txt, code, Markdown source, settings.conf; not
+a Markdown or HTML page, which have links of their own) Ctrl+click on a web
+address opens it in the browser pane, the keyboard staying in the editor,
+as the terminal's links do. Ctrl held over one underlines it and turns the
+pointer into a hand; the pointer resting on one shows "Ctrl+click to open"
+as the view's tooltip. A plain click still only places the caret, so the
+address stays text to edit, and Ctrl+click anywhere else is still go to
+definition. No setting and no command.
+
+- **Core.** `TermLinks::urlAt(line, byteOffset, link)`: the Url link of
+  `find()` covering the offset, never a file reference (a word in a source
+  file that looks like a path stays a word). A URL holds no space or tab,
+  so only the run of other characters around the offset is read, up to
+  `kUrlReach` (8,192) bytes either side, and a longer run (minified code,
+  base64) holds no URL; a port may pass a piece of the line that reaches
+  past that either side. The `editor-links:*` groups
+  (`tests/editor_links_tests.inc`): Markdown's `[text](https://x.y/a_(b))`,
+  `<https://...>` and `[https://a](https://b)`, trailing `.`, `,`, `)`,
+  quotes, a URL at the line's end, two on a line, UTF-8 and CJK before and
+  inside the URL, the reach, and a CPU bound on 100 lookups in 4 MB lines
+  without a space (16 ms unoptimized on the ThinkPad; the whole line each
+  time would be seconds). Two changes to `find()`'s URLs, which the terminal
+  shares: an unmatched `]` ends a URL as an unmatched `)` does (Markdown's
+  `[https://a.b](https://a.b)` was one URL running through the `](`), and a
+  matched one at the end stays (`http://[::1]`); `*` trails as `.` does, so
+  `**https://x.y**` leaves Markdown's emphasis out, as GitHub's autolinks
+  do.
+- **The click.** `linux/src/EditorUrls.{h,cpp}`, one per Editor, made with
+  its other helpers. A capture-phase `GtkGestureClick` on the view, claimed
+  only for Ctrl (Shift allowed, not Alt or Super) on a URL, so the text
+  view places no caret and starts no selection, and Carets, whose capture
+  gesture takes no Ctrl+click, add no caret. The address goes from an idle,
+  once the press is done with, through `TermLinks::browserAddress` (0.0.0.0
+  and [::] as localhost, as the Mac's terminal links) and the new
+  `Editor::openUrl`, which hands it to the link handler as a preview's web
+  link (`openLink` in main.cpp: the browser pane, or the desktop's browser
+  in a build without one). `LspSession::onCtrlClick` asks
+  `EditorUrls::takesPress` first and returns on a URL. That check is
+  needed, not tidiness: both gestures are capture-phase controllers on the
+  view, and both get "pressed" for the same press whichever claims it;
+  without the check a definition request went out beside the open
+  (editor_links fails, "no definition asked", with the line commented out).
+- **The underline and the hand.** A CodeView AboveText pass (order 15): one
+  pixel under each display line of the URL, at the line's bottom less 2, in
+  the view's color (`gtk_widget_get_color`), checked against the buffer's
+  text before it draws, so an edit since the pointer moved draws nothing.
+  `Editor::onMotion` hands every move to `EditorUrls::pointerMoved` with
+  whether it wants the hand for its own sake (a swatch, an opacity value, a
+  preview's link): one place sets the pointer now (`overSwatch_` went), so
+  the two never undo each other. Ctrl pressed or let go without a move is
+  a capture-phase key controller on the window, as the terminal's; a
+  scroll looks again; another tab on show clears it.
+- **The hint.** A `query-tooltip` handler on the view, connected in the
+  Editor's constructor and so before LspSession's (main.cpp makes the
+  session after the editor). GTK runs a signal's handlers in the order they
+  were connected and stops at the first that returns TRUE: on a URL the
+  tooltip is the hint, and no hover is asked of the server for the word
+  under it; anywhere else it returns FALSE and the server's tooltip is as
+  before. A diagnostic on the URL itself is not shown while the pointer is
+  on the URL.
+- **Cost.** One line, and of it only the piece around the pointer:
+  `kUrlReach + 1` characters either side (as many characters is at least as
+  many bytes) or to the line's ends, read with `gtk_text_iter_get_slice`, so
+  a long line's hidden text and child anchors keep their offsets; bytes of
+  the piece to and from buffer characters with `g_utf8_offset_to_pointer`
+  and `g_utf8_pointer_to_offset`. Looked up on a Ctrl+click, a move with
+  Ctrl held, Ctrl's press, a scroll while Ctrl is held, and GTK's tooltip
+  query, never on a plain move. Large-file mode is the same view and
+  buffer, so its files have the links too, at the same cost on a line of
+  megabytes.
+- **Checks.** The `editor_links` GUI suite (EditorLinksSuite.cpp), with a
+  real pointer: the hint at rest on a URL and none off it; Ctrl held
+  underlines exactly the URL, its full stop left out (the drawn rectangle
+  against the characters' boxes), with the hand, and letting go takes both
+  away; a plain click moves the caret only; Ctrl+click loads the page from
+  a server in the process in the browser pane, the caret and selection as
+  they were and no second caret; a Markdown link's `md_(x)` opens whole;
+  Ctrl+click on a word opens nothing; under the scripted language server,
+  Ctrl+click on a name in a Python file still goes to its definition, and
+  Ctrl+click on the URL in its comment opens it with no definition request
+  sent; a file of 300,001 lines, in large-file mode, opens its first line's
+  URL, and so does a line of 30,000 characters whose rest LongLines hides.
+  Taking out LspSession's `takesPress` check fails it, as above.
+
+The Mac's half (⌘-click, through `TermLinks::urlAt` and
+`TermLinks::restHint(true, "")`) is in `ROADMAP.md`.

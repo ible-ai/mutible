@@ -11,12 +11,20 @@
 //     moment in which the last choice can be taken back, or Send Now), or
 //     with the bar's Accept the Rest or Reject the Rest, and its text is
 //     made of the accepted hunks only.
+//   - Compare Selected: two tree rows picked by Command-click (which opens
+//     nothing) compare side by side, the first picked on the left; two tabs
+//     picked the same way compare from a tab's right click, a tab's unsaved
+//     text included; a plain click on a tab ends the selection; Move to
+//     Trash on two rows asks once for both.
 #import <Carbon/Carbon.h>
 
 #import "Harness.h"
 #import "EditorController.h"
 #import "AppSettings.h"
 #import "CompareView.h"
+#import "EditorTab.h"
+#import "FileTree.h"
+#import "TabStrip.h"
 #include "SyntaxHighlighter.h"
 #include <mach/mach.h>
 
@@ -87,6 +95,63 @@ NSColor *ForegroundAt(NSTextView *tv, NSString *text) {
     const NSRange r = [tv.string rangeOfString:text];
     if (r.location == NSNotFound) return nil;
     return [tv.textStorage attribute:NSForegroundColorAttributeName atIndex:r.location effectiveRange:NULL];
+}
+
+ClickOutline *Outline(EditorController *c) { return [c valueForKey:@"outline"]; }
+
+// The tree's row for `path`, symlinks resolved on both sides (/tmp, /private/tmp).
+NSInteger TreeRowOf(EditorController *c, NSString *path) {
+    NSString *want = path.stringByResolvingSymlinksInPath;
+    for (NSInteger r = 0; r < Outline(c).numberOfRows; r++) {
+        id item = [Outline(c) itemAtRow:r];
+        if ([item isKindOfClass:FileItem.class] &&
+            [[item path].stringByResolvingSymlinksInPath isEqualToString:want])
+            return r;
+    }
+    return -1;
+}
+
+NSEvent *Mouse(NSWindow *w, NSEventType type, NSPoint at, NSEventModifierFlags flags) {
+    return [NSEvent mouseEventWithType:type location:at modifierFlags:flags
+                             timestamp:NSProcessInfo.processInfo.systemUptime
+                          windowNumber:w.windowNumber context:nil eventNumber:0 clickCount:1
+                              pressure:type == NSEventTypeLeftMouseUp ? 0 : 1];
+}
+
+// A click on `path`'s row through the outline's own mouseDown: and tracking.
+BOOL ClickTreeRow(EditorController *c, NSString *path, NSEventModifierFlags flags) {
+    ClickOutline *tree = Outline(c);
+    const NSInteger row = TreeRowOf(c, path);
+    if (row < 0) return NO;
+    const NSRect r = [tree rectOfRow:row];
+    const NSPoint at = [tree convertPoint:NSMakePoint(NSMinX(r) + 40, NSMidY(r)) toView:nil];
+    [NSApp postEvent:Mouse(c.window, NSEventTypeLeftMouseUp, at, flags) atStart:NO];
+    [tree mouseDown:Mouse(c.window, NSEventTypeLeftMouseDown, at, flags)];
+    [NSApp discardEventsMatchingMask:NSEventMaskLeftMouseUp beforeEvent:nil];
+    return YES;
+}
+
+// A click on the strip's tab `i`, through its mouseDown:.
+void ClickTab(EditorController *c, NSInteger i, NSEventModifierFlags flags) {
+    MCTabStrip *strip = [c valueForKey:@"tabStrip"];
+    const NSRect r = [strip rectForTab:i];
+    const NSPoint at = [strip convertPoint:NSMakePoint(NSMinX(r) + 12, NSMidY(r)) toView:nil];
+    [strip mouseDown:Mouse(c.window, NSEventTypeLeftMouseDown, at, flags)];
+    [strip mouseUp:Mouse(c.window, NSEventTypeLeftMouseUp, at, flags)];
+}
+
+NSInteger StripIndexOf(EditorController *c, NSString *path) {
+    NSArray<MCTab *> *group = [c valueForKey:@"groupTabs"];
+    for (NSUInteger i = 0; i < group.count; i++)
+        if ([group[i].currentPath.stringByResolvingSymlinksInPath
+                isEqualToString:path.stringByResolvingSymlinksInPath])
+            return (NSInteger)i;
+    return -1;
+}
+
+MCComparison *ShownComparison(EditorController *c) {
+    MCTab *t = [c valueForKey:@"activeTab"];
+    return t.isDiff ? t.comparison : nil;
 }
 
 // The row the pane's caret is on.
@@ -381,6 +446,154 @@ MC_GUI_SUITE(compare) {
         GCHECK(closed.sending);
         [closed tabClosed];
         GCHECK(closedYes && closed.decision == 1);
+    });
+
+    // ---- Compare Selected
+    NSString *older = [dir stringByAppendingPathComponent:@"older.py"];
+    NSString *newer = [dir stringByAppendingPathComponent:@"newer.py"];
+    __block NSUInteger tabsBefore = 0;
+    MCGuiStep(@"two files in the folder", ^{
+        MCGuiWriteFile(older, @"def f():\n    return 1\n");
+        MCGuiWriteFile(newer, @"def f():\n    return 2\n");
+        [c refreshTree:nil];
+    });
+    MCGuiWait(@"their rows", 10, ^BOOL { return TreeRowOf(c, older) >= 0 && TreeRowOf(c, newer) >= 0; });
+    MCGuiStep(@"a click on one, a Command-click on the other: both selected, nothing more opened", ^{
+        GCHECK(ClickTreeRow(c, newer, 0));
+        tabsBefore = [[c valueForKey:@"tabs"] count];
+        GCHECK(ClickTreeRow(c, older, NSEventModifierFlagCommand));
+        MCGuiNote(@"selected rows %lu, tabs %lu (were %lu)", (unsigned long)Outline(c).selectedRowIndexes.count,
+                  (unsigned long)[[c valueForKey:@"tabs"] count], (unsigned long)tabsBefore);
+        GCHECK(Outline(c).selectedRowIndexes.count == 2);
+        GCHECK([[c valueForKey:@"tabs"] count] == tabsBefore);
+        NSArray *picked = [Outline(c) orderedSelectedItems];
+        GCHECK(picked.count == 2 && [[[picked[0] path] lastPathComponent] isEqualToString:@"newer.py"]);
+        // The tree's right click offers it on a row of the selection.
+        NSMenuItem *item = nil;
+        [Outline(c).menu.delegate menuNeedsUpdate:Outline(c).menu];
+        for (NSMenuItem *it in Outline(c).menu.itemArray)
+            if (it.action == @selector(compareSelected:)) item = it;
+        GCHECK(item && !item.hidden);
+        MCGuiSnapshot(c.window.contentView, @"compare-selected-tree");
+    });
+    MCGuiStep(@"Compare Selected with the tree's keyboard: the first picked on the left", ^{
+        [c.window makeFirstResponder:Outline(c)];
+        [c compareSelected:nil];
+    });
+    MCGuiWait(@"the comparison", 10, ^BOOL {
+        return [ShownComparison(c).title isEqualToString:@"newer.py ↔ older.py"];
+    });
+    MCGuiStep(@"its sides are the two files", ^{
+        MCComparison *cmp = ShownComparison(c);
+        MCGuiNote(@"left %@ / right %@, hunks %lu", cmp.leftLabel, cmp.rightLabel, (unsigned long)cmp.hunkCount);
+        GCHECK_EQ_STR(cmp.leftLabel, @"newer.py");
+        GCHECK_EQ_STR(cmp.rightLabel, @"older.py");
+        GCHECK([cmp.leftText containsString:@"return 2"] && [cmp.rightText containsString:@"return 1"]);
+        GCHECK(cmp.hunkCount == 1);
+        MCGuiSnapshot(c.window.contentView, @"compare-selected-shown");
+    });
+    MCGuiStep(@"a folder in the pair is refused", ^{
+        NSString *sub = [dir stringByAppendingPathComponent:@"sub"];
+        [[NSFileManager defaultManager] createDirectoryAtPath:sub withIntermediateDirectories:YES
+                                                   attributes:nil error:nil];
+        [c refreshTree:nil];
+    });
+    MCGuiWait(@"the folder's row", 10, ^BOOL {
+        return TreeRowOf(c, [dir stringByAppendingPathComponent:@"sub"]) >= 0;
+    });
+    MCGuiStep(@"(a file and a folder selected, nothing compared)", ^{
+        GCHECK(ClickTreeRow(c, older, 0));
+        GCHECK(ClickTreeRow(c, [dir stringByAppendingPathComponent:@"sub"], NSEventModifierFlagCommand));
+        GCHECK(Outline(c).selectedRowIndexes.count == 2);
+        [c.window makeFirstResponder:Outline(c)];
+        [c compareSelected:nil];
+    });
+    MCGuiPause(0.5);   // negative: no comparison may come
+    MCGuiStep(@"(still older.py on show)", ^{
+        MCTab *t = [c valueForKey:@"activeTab"];
+        GCHECK(!t.isDiff && [t.currentPath.lastPathComponent isEqualToString:@"older.py"]);
+    });
+    MCGuiStep(@"Move to Trash on two rows asks once, naming both (answered Cancel)", ^{
+        GCHECK(ClickTreeRow(c, older, 0));
+        GCHECK(ClickTreeRow(c, newer, NSEventModifierFlagCommand));
+        const NSUInteger before = MCGuiAlertsShown().count;
+        MCGuiAnswerAlerts(@[@(NSAlertSecondButtonReturn)]);
+        [c.window makeFirstResponder:Outline(c)];
+        [c deleteSelected:nil];
+        NSArray<NSString *> *all = MCGuiAlertsShown();
+        MCGuiNote(@"alerts %@, informative %@", all, MCGuiLastAlertInformative());
+        GCHECK(all.count == before + 1);
+        GCHECK(all.count == before + 1 && [all.lastObject isEqualToString:@"Move 2 items to the Trash?"]);
+        GCHECK([MCGuiLastAlertInformative() containsString:@"older.py"] &&
+               [MCGuiLastAlertInformative() containsString:@"newer.py"]);
+        GCHECK([[NSFileManager defaultManager] fileExistsAtPath:older] &&
+               [[NSFileManager defaultManager] fileExistsAtPath:newer]);
+    });
+    MCGuiStep(@"Copy Path on two rows: a path a line", ^{
+        [c copyPath:nil];
+        NSString *copied = [[NSPasteboard generalPasteboard] stringForType:NSPasteboardTypeString];
+        NSArray *lines = [copied componentsSeparatedByString:@"\n"];
+        MCGuiNote(@"copied %@", copied);
+        GCHECK(lines.count == 2 && [[lines[0] lastPathComponent] isEqualToString:@"older.py"] &&
+               [[lines[1] lastPathComponent] isEqualToString:@"newer.py"]);
+    });
+    MCGuiStep(@"two kept tabs; the one not on show gets unsaved text", ^{
+        GCHECK([c showFile:older]);
+        [c keepActiveTabOpen:nil];
+        GCHECK([c showFile:newer]);
+        [c keepActiveTabOpen:nil];
+        const NSInteger o = StripIndexOf(c, older);
+        GCHECK(o >= 0);
+        if (o < 0) return;
+        MCTab *t = [c valueForKey:@"groupTabs"][(NSUInteger)o];
+        t.sourceText = @"def f():\n    return 3  # unsaved\n";
+    });
+    MCGuiStep(@"a Command-click on the other tab selects it without showing it", ^{
+        MCTab *shown = [c valueForKey:@"activeTab"];
+        const NSInteger o = StripIndexOf(c, older);
+        ClickTab(c, o, NSEventModifierFlagCommand);
+        MCTabStrip *strip = [c valueForKey:@"tabStrip"];
+        MCGuiNote(@"selected tabs %@", strip.selectedIndexes);
+        GCHECK([c valueForKey:@"activeTab"] == shown);
+        GCHECK(strip.selectedIndexes.count == 2 && [strip.selectedIndexes containsIndex:(NSUInteger)o]);
+        MCGuiSnapshot(strip, @"compare-selected-tabs");
+    });
+    MCGuiStep(@"the tab's right click offers Compare Selected; it compares the tab's text", ^{
+        MCTabStrip *strip = [c valueForKey:@"tabStrip"];
+        NSMenu *m = strip.menuForTab(StripIndexOf(c, older));
+        NSMenuItem *item = nil;
+        for (NSMenuItem *it in m.itemArray)
+            if (it.action == @selector(compareSelected:)) item = it;
+        GCHECK(item != nil && item.enabled);
+        if (item) [NSApp sendAction:item.action to:item.target from:item];
+    });
+    MCGuiWait(@"the tabs' comparison", 10, ^BOOL {
+        return [ShownComparison(c).title isEqualToString:@"newer.py ↔ older.py"] &&
+               [ShownComparison(c).rightText containsString:@"unsaved"];
+    });
+    MCGuiStep(@"the tab on show on the left, the Command-clicked one, unsaved, on the right", ^{
+        MCComparison *cmp = ShownComparison(c);
+        GCHECK([cmp.leftText containsString:@"return 2"]);
+        GCHECK([cmp.rightText containsString:@"return 3  # unsaved"]);
+    });
+    MCGuiStep(@"a plain click on a tab ends the selection", ^{
+        ClickTab(c, StripIndexOf(c, newer), 0);
+        MCTabStrip *strip = [c valueForKey:@"tabStrip"];
+        GCHECK(strip.selectedIndexes.count == 0);
+        NSMenu *m = strip.menuForTab(StripIndexOf(c, older));
+        for (NSMenuItem *it in m.itemArray) GCHECK(it.action != @selector(compareSelected:));
+    });
+    MCGuiStep(@"File > Compare Selected has Option+Shift+Cmd+D", ^{
+        NSMenuItem *item = MCGuiMenuItemWhere(^BOOL(NSMenuItem *it) { return it.action == @selector(compareSelected:); });
+        GCHECK(item != nil);
+        GCHECK_EQ_STR(item.keyEquivalent, @"d");
+        GCHECK(item.keyEquivalentModifierMask ==
+               (NSEventModifierFlagCommand | NSEventModifierFlagShift | NSEventModifierFlagOption));
+    });
+
+    MCGuiStep(@"the unsaved text put back", ^{
+        const NSInteger o = StripIndexOf(c, older);
+        if (o >= 0) ((MCTab *)[c valueForKey:@"groupTabs"][(NSUInteger)o]).sourceText = @"def f():\n    return 1\n";
     });
 
     MCGuiStep(@"close the window", ^{ [c.window close]; });

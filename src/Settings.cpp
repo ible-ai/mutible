@@ -594,16 +594,27 @@ std::u16string Settings::setOpacity(const std::u16string& line, double value) {
 }
 
 const std::vector<AppearanceSurface>& Settings::appearanceSurfaces() {
-    // window.opacity and window.text are what every panel falls back to.
+    // window.opacity and window.text are what every panel falls back to,
+    // and workbench.font-size is what every panel's font-size key does.
     static const std::vector<AppearanceSurface> surfaces = {
         {"tree", "File Tree",
          {"sidebar.background", "sidebar.opacity", "sidebar.text",
           "tree.git-modified", "tree.git-added", "tree.git-untracked",
           "tree.git-deleted", "tree.git-ignored", "tree.git-conflict",
-          "window.opacity", "window.text"}, false},
+          "tree.font-size", "window.opacity", "window.text", "workbench.font-size"}, false},
         {"git", "Source Control",
-         {"sidebar.background", "sidebar.opacity", "sidebar.text",
-          "window.opacity", "window.text"}, false},
+         {"sidebar.background", "sidebar.opacity", "sidebar.text", "git.font-size",
+          "window.opacity", "window.text", "workbench.font-size"}, false},
+        // The panels that take the tree's place in the sidebar, drawn in its
+        // colors, and Find in Folder, which has no colors of mutible's own:
+        // each opens at its font size.
+        {"agents", "Agents",
+         {"agents.font-size", "sidebar.background", "sidebar.opacity", "sidebar.text",
+          "window.opacity", "window.text", "workbench.font-size"}, false},
+        {"processes", "Processes",
+         {"processes.font-size", "sidebar.background", "sidebar.opacity", "sidebar.text",
+          "window.opacity", "window.text", "workbench.font-size"}, false},
+        {"search", "Find in Folder", {"search.font-size", "workbench.font-size"}, false},
         {"editor", "Editor",
          {"editor.background", "editor.opacity", "editor.text",
           "editor.gutter-background", "editor.line-number-color",
@@ -633,12 +644,16 @@ const std::vector<AppearanceSurface>& Settings::appearanceSurfaces() {
         {"terminal", "Terminal",
          {"terminal.background", "terminal.opacity", "terminal.text",
           "window.opacity", "window.text"}, false},
+        // Docked above the terminal, in its colors.
+        {"problems", "Problems",
+         {"problems.font-size", "terminal.background", "terminal.opacity", "terminal.text",
+          "window.opacity", "window.text", "workbench.font-size"}, false},
         {"browser", "Browser",
          {"browser.background", "browser.opacity", "browser.text",
           "window.opacity", "window.text"}, false},
         {"statusbar", "Status Bar",
          {"statusbar.background", "statusbar.opacity", "statusbar.text",
-          "window.opacity", "window.text"}, false},
+          "statusbar.font-size", "window.opacity", "window.text", "workbench.font-size"}, false},
         {"titlebar", "Title Bar",
          {"titlebar.background", "titlebar.opacity", "titlebar.text",
           "window.opacity", "window.text"}, false},
@@ -649,11 +664,14 @@ const std::vector<AppearanceSurface>& Settings::appearanceSurfaces() {
         {"tabs", "Tabs",
          {"editor.background", "editor.opacity", "editor.text",
           "sidebar.background", "sidebar.opacity", "sidebar.text",
-          "tabs.font-size", "window.opacity", "window.text"}, false},
+          "tabs.font-size", "window.opacity", "window.text", "workbench.font-size"}, false},
         {"terminal-tabs", "Terminal Tabs",
          {"terminal.background", "terminal.opacity", "terminal.text",
           "sidebar.background", "sidebar.opacity", "sidebar.text",
-          "window.opacity", "window.text"}, false},
+          "tabs.font-size", "window.opacity", "window.text", "workbench.font-size"}, false},
+        // Over the editor, in colors of their own: only their text's size.
+        {"palette", "Command Palette", {"palette.font-size", "workbench.font-size"}, false},
+        {"hints", "Shortcut Hints", {"hints.font-size", "workbench.font-size"}, false},
     };
     return surfaces;
 }
@@ -881,6 +899,22 @@ bool fontSizeValue(const std::string& value, double& out, std::string& error) {
     if (!parseDecimal(value, size) || size < Settings::kMinFontSize ||
         size > Settings::kMaxFontSize) {
         error = "'" + value + "' is not a font size in points from 6 to 72";
+        return false;
+    }
+    out = size;
+    return true;
+}
+// A panel's font size (FontElement, workbench.font-size): points as above, or
+// auto, which unsets it, so a later auto line wins over an earlier size.
+bool panelFontSizeValue(const std::string& value, std::optional<double>& out,
+                        std::string& error) {
+    if (lower(value) == "auto") {
+        out.reset();
+        return true;
+    }
+    double size;
+    if (!fontSizeValue(value, size, error)) {
+        error += ", or auto";
         return false;
     }
     out = size;
@@ -1216,9 +1250,32 @@ const std::vector<Settings::KeyRule>& Settings::keyTable() {
                s.terminalScrollback_ = (int)lines;
                return true;),
         MC_KEY("tabs.font-size", Word, false,
-               if (!fontSizeValue(v, s.tabsFontSize_, e)) return false;
-               s.tabsFontSizeSet_ = true;
+               // auto too, as the other panels' keys (FontElement) take.
+               std::optional<double> size;
+               if (!panelFontSizeValue(v, size, e)) return false;
+               s.tabsFontSizeSet_ = size.has_value();
+               s.tabsFontSize_ = size.value_or(12);
                return true;),
+        MC_KEY("workbench.font-size", Word, false,
+               return panelFontSizeValue(v, s.workbenchFontSize_, e);),
+        MC_KEY("tree.font-size", Word, false,
+               return panelFontSizeValue(v, s.fontSizes_[(int)FontElement::Tree], e);),
+        MC_KEY("git.font-size", Word, false,
+               return panelFontSizeValue(v, s.fontSizes_[(int)FontElement::Git], e);),
+        MC_KEY("search.font-size", Word, false,
+               return panelFontSizeValue(v, s.fontSizes_[(int)FontElement::Search], e);),
+        MC_KEY("agents.font-size", Word, false,
+               return panelFontSizeValue(v, s.fontSizes_[(int)FontElement::Agents], e);),
+        MC_KEY("processes.font-size", Word, false,
+               return panelFontSizeValue(v, s.fontSizes_[(int)FontElement::Processes], e);),
+        MC_KEY("problems.font-size", Word, false,
+               return panelFontSizeValue(v, s.fontSizes_[(int)FontElement::Problems], e);),
+        MC_KEY("palette.font-size", Word, false,
+               return panelFontSizeValue(v, s.fontSizes_[(int)FontElement::Palette], e);),
+        MC_KEY("hints.font-size", Word, false,
+               return panelFontSizeValue(v, s.fontSizes_[(int)FontElement::Hints], e);),
+        MC_KEY("statusbar.font-size", Word, false,
+               return panelFontSizeValue(v, s.fontSizes_[(int)FontElement::Statusbar], e);),
         MC_KEY("terminal.font-size", Word, false,
                if (!fontSizeValue(v, s.terminalFontSize_, e)) return false;
                s.terminalFontSizeSet_ = true;
@@ -1308,6 +1365,33 @@ std::vector<std::string> Settings::tableKeys() {
     std::vector<std::string> out;
     for (const KeyRule& r : keyTable()) out.push_back(r.key);
     return out;
+}
+
+const char* Settings::fontSizeKey(FontElement e) {
+    static const char* const kKeys[kFontElementCount] = {
+        "tree.font-size",     "git.font-size",      "search.font-size",
+        "agents.font-size",   "processes.font-size", "problems.font-size",
+        "palette.font-size",  "hints.font-size",    "statusbar.font-size",
+        "tabs.font-size"};
+    const int i = (int)e;
+    return i >= 0 && i < kFontElementCount ? kKeys[i] : "";
+}
+
+double Settings::fontSize(FontElement e, double platformDefault) const {
+    const int i = (int)e;
+    if (e == FontElement::Tabs) {
+        if (tabsFontSizeSet_) return tabsFontSize_;
+    } else if (i >= 0 && i < kFontElementCount && fontSizes_[i]) {
+        return *fontSizes_[i];
+    }
+    return workbenchFontSize_ ? *workbenchFontSize_ : platformDefault;
+}
+
+bool Settings::fontSizeSet(FontElement e) const {
+    const int i = (int)e;
+    if (workbenchFontSize_) return true;
+    if (e == FontElement::Tabs) return tabsFontSizeSet_;
+    return i >= 0 && i < kFontElementCount && fontSizes_[i].has_value();
 }
 
 bool Settings::apply(const std::string& key, const std::string& value,
@@ -1771,8 +1855,9 @@ const char* Settings::defaultFileText() {
 # it, and Option+Cmd+0 comes back to it (macOS).
 # editor.font-size = 13
 # The font size of the tab titles, in points, for the editor's tabs and the
-# terminal's and browser's. Unset, each platform uses its own: Linux follows
-# the desktop's interface font, and macOS uses 12.
+# terminal's and browser's. Unset, workbench.font-size (below) when that is
+# set, else each platform's own: Linux follows the desktop's interface font,
+# and macOS uses 12.
 # tabs.font-size = 12
 # Line numbers beside the editor: on, off, or relative (counted up and down
 # from the caret's line, which shows its own number).
@@ -1962,6 +2047,36 @@ const char* Settings::defaultFileText() {
 # statusbar.background = #181818
 # statusbar.opacity = 1
 # statusbar.text = #CCCCCC
+
+# The size of the text in the panels and pages around the editor and the
+# terminal, in points from 6 to 72. workbench.font-size is the size of every
+# one below that doesn't set its own, and of the tab titles when
+# tabs.font-size is not set. auto, the same as leaving the line out, is the
+# size mutible picks for that part on each system. A panel's smaller text,
+# such as counts and captions, stays in proportion to its size, and a diff
+# shown in a page keeps editor.font-size.
+# workbench.font-size = auto
+# The names in the file tree.
+# tree.font-size = auto
+# The Source Control panel, the pages it opens (the review of every change,
+# a commit), and Show Line History's box.
+# git.font-size = auto
+# Find in Folder and Replace in Folder.
+# search.font-size = auto
+# The Agents panel and the pages it opens (a session's Evidence, its
+# commands and their output too, and what a session changed in a file).
+# agents.font-size = auto
+# The Processes panel.
+# processes.font-size = auto
+# The Problems list.
+# problems.font-size = auto
+# The command palette and Quick Open.
+# palette.font-size = auto
+# The shortcut hints panel, which also grows and shrinks with the editor's
+# zoom.
+# hints.font-size = auto
+# The status bar.
+# statusbar.font-size = auto
 
 # Syntax highlighting. Plain text uses editor.text.
 # syntax.keyword = #569CD6

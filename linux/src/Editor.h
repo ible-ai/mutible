@@ -35,6 +35,7 @@ class Carets;
 class CodeView;
 class FoldUi;
 class EditorConflicts;
+class EditorUrls;
 class MediaView;
 class RemoteCopies;
 class RemoteWorkspace;
@@ -134,6 +135,9 @@ public:
     FoldUi*         folds() const { return folds_; }
     // A merge conflict's tints and Keep buttons (EditorConflicts.h).
     EditorConflicts* conflicts() const { return conflicts_; }
+    // Ctrl+click on a URL in the text, its underline and its hint
+    // (EditorUrls.h).
+    EditorUrls*     urls() const { return urls_; }
     // The active document's own buffer (its source, while its page shows
     // too), else what the view shows.
     GtkTextBuffer* sourceBuffer() const;
@@ -592,6 +596,9 @@ public:
         int line = 0;
     };
     void setLinkHandler(std::function<void(const Link&)> h) { linkHandler_ = std::move(h); }
+    // A web address Ctrl+clicked in the text (EditorUrls.h), to the link
+    // handler as a preview's web link goes: the browser pane.
+    void openUrl(const std::string& url);
     // A link to neither a file nor a web address (mailto:, an app's scheme)
     // goes to the desktop's handler; when this is set, here instead. The GUI
     // checks set it to a recorder, so nothing they do starts another app.
@@ -875,6 +882,7 @@ private:
     SnippetSession* snippets_  = nullptr;
     FoldUi*         folds_ = nullptr;
     EditorConflicts* conflicts_ = nullptr;
+    EditorUrls*     urls_ = nullptr;
     GtkTextBuffer* buffer_   = nullptr;   // what the view shows
     GtkTextBuffer* welcome_  = nullptr;   // the view's buffer with no tab open
     char           typedKey_ = 0;         // ':' or a closer being typed (electric)
@@ -907,7 +915,6 @@ private:
 
     std::string settingsPath_;
     Settings    settings_;    // for tag colors and swatch text contrast
-    bool        overSwatch_ = false;
 
     // The live color picker: a popover on the text view holding a
     // GtkColorChooserWidget. Every pick rewrites the swatch's line at once;

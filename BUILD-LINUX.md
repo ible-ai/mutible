@@ -1463,6 +1463,12 @@ Displays.
   with two fingers on the touchpad: smooth, with no jumps at the folds.
   Then Unfold All (Ctrl Alt J), and say whether GTK's settling afterwards
   is noticeable.
+- [ ] In a text file of URLs (`linux/HANDOFF.md`, item 185), rest the
+  pointer on one: "Ctrl+click to open" shows as a tooltip, readable and
+  near the pointer. Hold Ctrl over it: a one-pixel underline sits under
+  the URL only, easy to see in your theme and at your scale, and the
+  pointer is a hand; let go and both go. Ctrl click opens it in the browser pane and
+  the keyboard stays in the editor; a plain click only places the caret.
 
 ### Real folders, files, and programs
 
@@ -1625,6 +1631,22 @@ that are files, databases made with the C API) on Xvfb. The details are in
   first character; say how it looks as the window is resized and zoomed
   (Ctrl+= and Ctrl+-), with editor.wrapping-indent = indent and none. A
   package.json with a trailing comma shows a red squiggle and one problem.
+
+### The panels' font sizes (HANDOFF item 183)
+
+With nothing about fonts in settings.conf, open the file tree, Source
+Control (Ctrl+Shift+G), the Agents panel (Ctrl+Shift+A), Processes,
+Problems (Ctrl+Shift+M), Find in Folder (Ctrl+Shift+F) and the command
+palette (Ctrl+Shift+P) in turn: their text should read at one size, the
+desktop's interface font, with counts, captions and headings a little
+smaller, and the status bar a little under the panels. Then write
+`workbench.font-size = 14` and see every one of them, the tab titles and
+the shortcut hints move at once, and `agents.font-size = 18` move only the
+Agents panel and a session's Evidence page (click a session), the whole
+page, its commands and their output too (item 184); take both lines out
+again. Say whether any default looks too
+large or too small beside the rest, and whether Source Control's rows,
+drawn by hand, sit well at 14.
 
 ### Sessions and losing work
 

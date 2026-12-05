@@ -47,6 +47,13 @@ typedef NS_ENUM(NSInteger, MCTabAttention) {
 @property(nonatomic, copy) void (^onClose)(NSInteger index);
 // A double-click on a tab's title (keeps a preview tab).
 @property(nonatomic, copy) void (^onDoubleClick)(NSInteger index);
+// A Command-click on a tab: it joins the selected tabs or leaves them
+// (Compare Selected), and nothing else happens: the tab on show stays.
+// nil: a Command-click is a click.
+@property(nonatomic, copy) void (^onCommandClick)(NSInteger index);
+// The selected tabs (Command-click), drawn tinted with the accent's bar;
+// the tab on show draws as it always does.
+@property(nonatomic, copy) NSIndexSet *selectedIndexes;
 // A tab dragged along the strip (past 4 points) and let go over it: from
 // its index to the one it takes (EditorTabs::dropIndex, by the tabs'
 // middles). A line marks where it will go meanwhile. nil: tabs do not drag.

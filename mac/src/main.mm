@@ -758,7 +758,7 @@ static BOOL MCWindowTabAction(SEL a) {
            a == @selector(saveFileAs:) || a == @selector(saveAllFiles:) ||
            a == @selector(toggleFoldersFirst:) || a == @selector(focusOnFolder:) ||
            a == @selector(addFolderToFocus:) || a == @selector(chooseFolderToAddToFocus:) ||
-           a == @selector(showWholeFolderInTree:);
+           a == @selector(showWholeFolderInTree:) || a == @selector(compareSelected:);
 }
 - (BOOL)keyWindowIsEditor {
     NSWindow *key = NSApp.keyWindow;
@@ -1138,6 +1138,7 @@ static BOOL MCWindowTabAction(SEL a) {
 - (void)addFolderToFocus:(id)sender { [[self current] addFolderToFocus:sender]; }
 - (void)chooseFolderToAddToFocus:(id)sender { [[self current] chooseFolderToAddToFocus:sender]; }
 - (void)showWholeFolderInTree:(id)sender { [[self current] showWholeFolderInTree:sender]; }
+- (void)compareSelected:(id)sender { [[self current] compareSelected:sender]; }
 - (void)openSettings:(id)sender    { [[self current] openSettings:sender]; }
 - (void)openKeyboardShortcuts:(id)sender { [[self current] openKeyboardShortcuts:sender]; }
 - (void)adjustAppearance:(id)sender { [[self current] adjustAppearance:sender]; }
@@ -1352,6 +1353,17 @@ static void BuildMenu(void) {
     // A Markdown file as a standalone page; VS Code has no export, so no key.
     [fileMenu addItemWithTitle:@"Export as HTML…"
                         action:@selector(exportMarkdownHtml:) keyEquivalent:@""];
+    [fileMenu addItem:[NSMenuItem separatorItem]];
+
+    // Two files side by side: the two tree rows or tabs selected by
+    // Command-click (EditorController+MultiSelect.mm). Option+Cmd+D is the
+    // system's Dock hiding, so Option+Shift+Cmd+D.
+    NSMenuItem *compareSel = [[NSMenuItem alloc] initWithTitle:@"Compare Selected"
+                                                        action:@selector(compareSelected:)
+                                                 keyEquivalent:@"d"];
+    compareSel.keyEquivalentModifierMask =
+        NSEventModifierFlagCommand | NSEventModifierFlagShift | NSEventModifierFlagOption;
+    [fileMenu addItem:compareSel];
     [fileMenu addItem:[NSMenuItem separatorItem]];
 
     // The rest of the tab's right click menu, for the tab on show.
