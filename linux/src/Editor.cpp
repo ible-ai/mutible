@@ -13,6 +13,7 @@
 #include "SemanticColors.h"
 #include "SessionLink.h"
 #include "BracketView.h"
+#include "EditorUrls.h"
 #include "Carets.h"
 #include "SnippetSession.h"
 #include "CodeView.h"
@@ -327,6 +328,7 @@ Editor::Editor(std::shared_ptr<SessionLink::Link> link) : link_(std::move(link))
     gtk_box_append(GTK_BOX(box_), outlinePaned_);
 
     brackets_ = new BracketView(this);       // PARITY.md 1.7
+    urls_ = new EditorUrls(this);            // Ctrl+click on a URL (EditorUrls.h)
     autoClose_ = new AutoCloseInput(this);   // PARITY.md 1.8
     carets_ = new Carets(this);              // PARITY.md 1.9
     snippets_ = new SnippetSession(this);    // PARITY.md 2.5
@@ -364,6 +366,8 @@ Editor::~Editor() {
     carets_ = nullptr;
     delete autoClose_;
     autoClose_ = nullptr;
+    delete urls_;
+    urls_ = nullptr;
     delete brackets_;
     brackets_ = nullptr;
     if (wrapIdle_) g_source_remove(wrapIdle_);
@@ -1941,7 +1945,7 @@ static const Markdown::Span* previewSpanAt(GtkWidget* view, const Markdown::Page
     return page.spanAt(gtk_text_iter_get_offset(&it));
 }
 
-void Editor::onMotion(GtkEventControllerMotion*, double x, double y, gpointer selfp) {
+void Editor::onMotion(GtkEventControllerMotion* m, double x, double y, gpointer selfp) {
     Editor* self = static_cast<Editor*>(selfp);
     bool over = self->swatchAt(x, y, nullptr) || self->opacityAt(x, y, nullptr);
     if (!over && self->inMarkdownPage()) {
@@ -1949,9 +1953,12 @@ void Editor::onMotion(GtkEventControllerMotion*, double x, double y, gpointer se
             previewSpanAt(self->view_, self->active_->pageInfo(), x, y, nullptr);
         over = sp && !sp->url.empty();
     }
-    if (over == self->overSwatch_) return;
-    self->overSwatch_ = over;
-    gtk_widget_set_cursor_from_name(self->view_, over ? "pointer" : "text");
+    // The hand over those, or over a URL while Ctrl is held: one place sets
+    // the pointer (EditorUrls.h).
+    if (self->urls_)
+        self->urls_->pointerMoved(x, y,
+                                  gtk_event_controller_get_current_event_state(GTK_EVENT_CONTROLLER(m)),
+                                  over);
 }
 
 void Editor::onPressed(GtkGestureClick* g, int n, double x, double y, gpointer selfp) {
@@ -2786,6 +2793,14 @@ void Editor::openMarkdownLink(const std::string& url) {
     link.isDir = S_ISDIR(st.st_mode);
     if (fragment.size() > 1 && fragment[0] == 'L') link.line = atoi(fragment.c_str() + 1);
     if (linkHandler_) linkHandler_(link);
+}
+
+void Editor::openUrl(const std::string& url) {
+    if (url.empty() || !linkHandler_) return;
+    Link link;
+    link.isUrl = true;
+    link.target = url;
+    linkHandler_(link);
 }
 
 bool Editor::openDropped(const GValue* value) {

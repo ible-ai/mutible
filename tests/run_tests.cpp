@@ -11909,6 +11909,7 @@ static void testMultiCaretOccurrences() {
 #include "ignore_tests.inc"
 #include "page_check_tests.inc"
 #include "terminal_links_tests.inc"
+#include "editor_links_tests.inc"
 #include "ide_link_tests.inc"
 #include "format_consent_tests.inc"
 #include "format_coverage_tests.inc"
@@ -11999,6 +12000,7 @@ int main() {
     testTextScan();
     testWrapIndent();
     testTermLinks();
+    testEditorLinks();
     benchIncrementalHighlight();
     testMarkdown();
     testMarkdownCommonMark();

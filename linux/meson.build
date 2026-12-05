@@ -243,6 +243,9 @@ gui_sources = [
   # character (BufferText.cpp).
   'src/BracketView.cpp',
   'src/BracketColors.cpp',
+  # Ctrl+click on a URL in the text, its underline and its hint
+  # (EditorUrls.cpp, over the core's TermLinks::urlAt).
+  'src/EditorUrls.cpp',
   'src/AutoCloseInput.cpp',
   'src/BufferText.cpp',
   # Several carets, the line commands and VS Code's words (PARITY.md 1.9).

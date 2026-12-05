@@ -53,6 +53,13 @@ session releases what is listed and clears it.
   stays put while the session's transcript grows; agents.font-size (or
   workbench.font-size) sizes the whole page, the commands and their output
   included (item 184; the Mac's after).
+- Core and GTK: a web address in the editor's text, in any file's source,
+  opens in the browser pane with Ctrl+click; Ctrl held over one underlines
+  it with the hand, and resting on one shows "Ctrl+click to open". A plain
+  click still places the caret, and Ctrl+click elsewhere is still go to
+  definition (`TermLinks::urlAt`, item 185; the Mac's after, ROADMAP.md).
+  The terminal's URLs, on both systems, now end at an unmatched `]` and
+  leave Markdown's `**` out.
 
 ## Where it stands
 
@@ -10007,3 +10014,96 @@ the entries as its paragraphs at their whole height, and an update that
 keeps the place being read (check whether its rebuild jumps, as GTK's did);
 and every size on it from agents.font-size, the commands' fixed-width text
 included (AgentPages.mm's 10 to 15 pt as proportions of it).
+
+### 185. URLs in the editor's text are links (December 2026)
+
+The owner's (2026-12-05): "I'd like to see is for in-line URLs to be
+clickable and open within the in-app browser. For instance, if I have a
+text file of URLs, they are static at the moment -- just plain text."
+
+Now in any file's source (a .txt, code, Markdown source, settings.conf; not
+a Markdown or HTML page, which have links of their own) Ctrl+click on a web
+address opens it in the browser pane, the keyboard staying in the editor,
+as the terminal's links do. Ctrl held over one underlines it and turns the
+pointer into a hand; the pointer resting on one shows "Ctrl+click to open"
+as the view's tooltip. A plain click still only places the caret, so the
+address stays text to edit, and Ctrl+click anywhere else is still go to
+definition. No setting and no command.
+
+- **Core.** `TermLinks::urlAt(line, byteOffset, link)`: the Url link of
+  `find()` covering the offset, never a file reference (a word in a source
+  file that looks like a path stays a word). A URL holds no space or tab,
+  so only the run of other characters around the offset is read, up to
+  `kUrlReach` (8,192) bytes either side, and a longer run (minified code,
+  base64) holds no URL; a port may pass a piece of the line that reaches
+  past that either side. The `editor-links:*` groups
+  (`tests/editor_links_tests.inc`): Markdown's `[text](https://x.y/a_(b))`,
+  `<https://...>` and `[https://a](https://b)`, trailing `.`, `,`, `)`,
+  quotes, a URL at the line's end, two on a line, UTF-8 and CJK before and
+  inside the URL, the reach, and a CPU bound on 100 lookups in 4 MB lines
+  without a space (16 ms unoptimized on the ThinkPad; the whole line each
+  time would be seconds). Two changes to `find()`'s URLs, which the terminal
+  shares: an unmatched `]` ends a URL as an unmatched `)` does (Markdown's
+  `[https://a.b](https://a.b)` was one URL running through the `](`), and a
+  matched one at the end stays (`http://[::1]`); `*` trails as `.` does, so
+  `**https://x.y**` leaves Markdown's emphasis out, as GitHub's autolinks
+  do.
+- **The click.** `linux/src/EditorUrls.{h,cpp}`, one per Editor, made with
+  its other helpers. A capture-phase `GtkGestureClick` on the view, claimed
+  only for Ctrl (Shift allowed, not Alt or Super) on a URL, so the text
+  view places no caret and starts no selection, and Carets, whose capture
+  gesture takes no Ctrl+click, add no caret. The address goes from an idle,
+  once the press is done with, through `TermLinks::browserAddress` (0.0.0.0
+  and [::] as localhost, as the Mac's terminal links) and the new
+  `Editor::openUrl`, which hands it to the link handler as a preview's web
+  link (`openLink` in main.cpp: the browser pane, or the desktop's browser
+  in a build without one). `LspSession::onCtrlClick` asks
+  `EditorUrls::takesPress` first and returns on a URL. That check is
+  needed, not tidiness: both gestures are capture-phase controllers on the
+  view, and both get "pressed" for the same press whichever claims it;
+  without the check a definition request went out beside the open
+  (editor_links fails, "no definition asked", with the line commented out).
+- **The underline and the hand.** A CodeView AboveText pass (order 15): one
+  pixel under each display line of the URL, at the line's bottom less 2, in
+  the view's color (`gtk_widget_get_color`), checked against the buffer's
+  text before it draws, so an edit since the pointer moved draws nothing.
+  `Editor::onMotion` hands every move to `EditorUrls::pointerMoved` with
+  whether it wants the hand for its own sake (a swatch, an opacity value, a
+  preview's link): one place sets the pointer now (`overSwatch_` went), so
+  the two never undo each other. Ctrl pressed or let go without a move is
+  a capture-phase key controller on the window, as the terminal's; a
+  scroll looks again; another tab on show clears it.
+- **The hint.** A `query-tooltip` handler on the view, connected in the
+  Editor's constructor and so before LspSession's (main.cpp makes the
+  session after the editor). GTK runs a signal's handlers in the order they
+  were connected and stops at the first that returns TRUE: on a URL the
+  tooltip is the hint, and no hover is asked of the server for the word
+  under it; anywhere else it returns FALSE and the server's tooltip is as
+  before. A diagnostic on the URL itself is not shown while the pointer is
+  on the URL.
+- **Cost.** One line, and of it only the piece around the pointer:
+  `kUrlReach + 1` characters either side (as many characters is at least as
+  many bytes) or to the line's ends, read with `gtk_text_iter_get_slice`, so
+  a long line's hidden text and child anchors keep their offsets; bytes of
+  the piece to and from buffer characters with `g_utf8_offset_to_pointer`
+  and `g_utf8_pointer_to_offset`. Looked up on a Ctrl+click, a move with
+  Ctrl held, Ctrl's press, a scroll while Ctrl is held, and GTK's tooltip
+  query, never on a plain move. Large-file mode is the same view and
+  buffer, so its files have the links too, at the same cost on a line of
+  megabytes.
+- **Checks.** The `editor_links` GUI suite (EditorLinksSuite.cpp), with a
+  real pointer: the hint at rest on a URL and none off it; Ctrl held
+  underlines exactly the URL, its full stop left out (the drawn rectangle
+  against the characters' boxes), with the hand, and letting go takes both
+  away; a plain click moves the caret only; Ctrl+click loads the page from
+  a server in the process in the browser pane, the caret and selection as
+  they were and no second caret; a Markdown link's `md_(x)` opens whole;
+  Ctrl+click on a word opens nothing; under the scripted language server,
+  Ctrl+click on a name in a Python file still goes to its definition, and
+  Ctrl+click on the URL in its comment opens it with no definition request
+  sent; a file of 300,001 lines, in large-file mode, opens its first line's
+  URL, and so does a line of 30,000 characters whose rest LongLines hides.
+  Taking out LspSession's `takesPress` check fails it, as above.
+
+The Mac's half (⌘-click, through `TermLinks::urlAt` and
+`TermLinks::restHint(true, "")`) is in `ROADMAP.md`.

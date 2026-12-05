@@ -1,7 +1,8 @@
 // TermLinks.h — pure C++. Finds what is clickable in a line of terminal
 // output: URLs, and file references such as `src/foo.cpp:42:7` from a
 // compiler, `File "app.py", line 12` from Python, or `foo.ts(42,7)` from
-// TypeScript and MSVC.
+// TypeScript and MSVC. The editor's Ctrl+click on a web address in the
+// text (urlAt) reads the same URLs.
 //
 // It only reads text. Whether a path names a real file depends on where the
 // shell was, so each port resolves a FileLink against the shell's directory
@@ -26,6 +27,23 @@ std::vector<Link> find(const std::string& line);
 
 // The link covering byte `offset` of `line`, if any.
 const Link* at(const std::vector<Link>& links, size_t offset);
+
+// The web address under byte `offset` of a line of an editor's text, which
+// Ctrl+click (⌘-click on the Mac) opens in the browser pane: a Url link of
+// find(), never a file reference, so a word that looks like a path in a
+// source file stays a word. True with the link in `out` (its start and
+// length in bytes of `line`); false, `out` untouched, when no URL covers
+// the offset.
+//
+// A URL holds no space or tab, so only the run of other characters around
+// the offset is read, and only up to kUrlReach bytes either side: a run
+// longer than that (a minified file, base64) has no URL found in it, and a
+// line of megabytes costs no more than a short one. `line` may be a piece
+// of the line rather than the whole of it, as long as it reaches the line's
+// start (or holds more than kUrlReach bytes before the offset) and its end
+// (or more than kUrlReach bytes after).
+constexpr size_t kUrlReach = 8192;
+bool urlAt(const std::string& line, size_t offset, Link& out);
 
 // What an OSC 8 hyperlink's address opens (TerminalScreen keeps the
 // address): an http or https address is a Url with the address as its
