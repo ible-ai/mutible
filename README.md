@@ -11,7 +11,7 @@ Quickly explore your files, open and render just about anything, edit it in real
 
 mutible is a small native app for macOS and Linux, with no Electron and no third-party libraries. Code opens in an editor with language servers behind it, Markdown and LaTeX as pages you can edit, and PDFs, pictures, video, spreadsheets, and databases in viewers of their own. A terminal, a browser, a git panel, and a dashboard of what your Claude Code sessions did are a keystroke away.
 
-The operating system's own components show web pages, PDFs, video, and documents such as Word and Keynote files; the rest, from the editor to the Markdown renderer, is written from scratch. On the Mac it is a download of under 4 MB, and on the same work it used about a quarter of the memory of VS Code, Chrome, and Preview together.
+The operating system's own components show web pages, PDFs, video, and documents such as Word and Keynote files; the rest, from the editor to the Markdown renderer, is written from scratch. On the Mac it is a download of about 8 MB, and on the same work it used less than half the memory of VS Code, Chrome, and Preview together, or about a sixth leaving out the language server both run.
 
 ![Clicking through the demo folder in mutible](docs/demos/tour.gif)
 
@@ -79,27 +79,13 @@ mutible works with [Claude Code](https://docs.anthropic.com/en/docs/claude-code)
 
 Settings are one text file, opened by <kbd>⌘,</kbd> and applied when saved. Every color shows as a swatch that opens the color picker, panels can be translucent, and View > Theme switches between VS Code's built-in themes. Adjust Settings, at the end of every right click menu, opens the file at that part's keys, and keys.conf changes any shortcut.
 
-## Memory
+## Memory and speed
 
-The benchmark is a simple workload on this repository: clangd on a C++ file, some work in the terminal, typesetting a LaTeX document, and loading a web page. Both sides run the same clangd.
+On a Mac, with clangd, a terminal, a typeset LaTeX document, and a web page open, mutible used 765 MB where VS Code, Chrome, and Preview together used 1,786 MB, or 208 MB against 1,213 MB leaving out the clangd both run. On Linux, against VS Code, Chrome, and Papers, it was 957 MB against 2,081 MB.
 
-On the Mac, the numbers are the RAM footprint on an M3 Mac with 16 GB, measured after a minute of settling, on 21 September 2026 with mutible 1.3.3, VS Code 1.107.1, and Chrome 153:
+In a benchmark that drives mutible, VS Code, and Zed through the same twelve tasks, mutible was the fastest, or within 10% or a tenth of a second of the fastest, on all twelve, and used the least memory on eleven. It showed a PDF, a picture, a video, a table, a notebook, and a SQLite database in 1.3 s against VS Code's 8.7 s, and opened a file from Finder ready to type in 0.25 s, against 1.28 s for VS Code and 0.68 s for Zed.
 
-|   | Memory |
-| --- | --- |
-| mutible | 320 MB |
-| VS Code, Chrome and Preview | 1,283 MB |
-
-mutible has gained many features since 1.3.3 and has not been measured again on the Mac. On disk, Mutible.app 1.5.15 is 8.6 MB and Visual Studio Code.app 1.107.1 is 659 MB.
-
-On Linux, the numbers are the proportional set size (PSS), the median of five samples after a minute of settling, on an i7-8550U with Ubuntu 26.04 and a virtual display with no GPU, on 14 November 2026 with mutible 1.5.24, VS Code 1.145.2, Chrome 157, and Papers 50.2:
-
-|   | Memory | Without clangd |
-| --- | --- | --- |
-| mutible | 957 MB | 453 MB |
-| VS Code, Chrome and Papers | 2,081 MB | 1,578 MB |
-
-The two systems count memory differently, so compare each table only within itself. `make membench-mac` and `make membench-linux` run the workload on scratch profiles, so you can measure the version you have.
+[docs/BENCHMARKS.md](docs/BENCHMARKS.md) has the method, every task, and how to run both benchmarks yourself.
 
 ## Get started
 
@@ -162,6 +148,7 @@ Linux uses Ctrl where the Mac uses Command, with VS Code's Linux key where VS Co
 ## More
 
 - [docs/REFERENCE.md](docs/REFERENCE.md): every feature in detail, the language servers and formatters and how to install them, the settings, the command line and agents, the Linux and Android ports, every shortcut, and the limitations.
+- [docs/BENCHMARKS.md](docs/BENCHMARKS.md): the memory and speed comparisons, how they were measured, and how to run them.
 - [ROADMAP.md](ROADMAP.md): what is planned.
 - [BUILD-LINUX.md](BUILD-LINUX.md) and [linux/README.md](linux/README.md): building and installing the Linux version, and what has been checked on it.
 - [android/README.md](android/README.md): the Android version.
