@@ -213,10 +213,13 @@ exports.activate = () => {
 EOF
 
 echo "== VS Code, Chrome, Preview: launching (settles for ${SETTLE}s)"
+# --use-mock-keychain: with HOME scratch there is no login keychain, and VS
+# Code put up a modal "Keychain Not Found" that held its terminal back, so
+# tectonic never ran (2026-12-05).
 env -i PATH="/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin" \
     HOME="$WORK/home-vs" ZDOTDIR="$WORK/home-vs" USER="$USER" LOGNAME="$USER" \
     SHELL=/bin/zsh LANG=en_US.UTF-8 TMPDIR="${TMPDIR:-/tmp}" \
-    "$VSCODE_APP/Contents/MacOS/Electron" --user-data-dir "$VSDATA" \
+    "$VSCODE_APP/Contents/MacOS/Electron" --use-mock-keychain --user-data-dir "$VSDATA" \
     --extensions-dir "$VSEXT" --extensionDevelopmentPath="$BENCHEXT" \
     --new-window --skip-welcome --skip-release-notes \
     --disable-workspace-trust "$P" "$P/tests/run_tests.cpp" \
