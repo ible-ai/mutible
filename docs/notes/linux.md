@@ -65,6 +65,15 @@ press, whichever claims it: the language server's Ctrl+click asked for a
 definition beside the URL's open until it asked `EditorUrls::takesPress`
 first (item 185).
 
+A popover menu takes its size as it pops up, and GTK shows or hides its
+section lines afterwards, in an idle of its own: a section that
+`hidden-when` had just made visible brought two lines after the size was
+taken, and under X11 the tree's menu came up 26 px short, Adjust Settings…
+scrolled out of view (adjust_settings, item 182). `gtk_popover_present`
+from an idle did not grow it, as the list view it hangs from places its
+children by hand, so `FileTree::onRightClick` pops the menu up from an
+idle, once the lines are in.
+
 ## Traps
 
 Each trap's first sentence, in the order it appears above; the whole
@@ -74,3 +83,4 @@ text is in place in its section.
 - The Linux port: A homogeneous `GtkStack`, GTK's default, measures every page, the hidden ones too, and a page with text outside a scroller has a least height that grows with its font: the Agents panel, hidden behind the tree, made the window grow from 720 to 990 px tall at agents.font-size = 20 (item 183).
 - The Linux port: GTK keeps a list scrolled sideways anchored at its rows' far end: a tree a drag's autoscroll had nudged 9 px right jumped to 236 px when a font change made its rows wider, every name out of view, a blank tree that failed font_sizes in CI's order only (behind tree_drags, eleven suites earlier; item 183).
 - The Linux port: Two `query-tooltip` handlers on one widget: GTK runs them in the order they were connected and stops at the first that returns TRUE, so the editor's URL hint (`EditorUrls`) is connected in the Editor's constructor, before the language server's, made later in main.cpp (item 185). Two capture-phase click gestures on one widget both get "pressed" for the same press, whichever claims it (item 185).
+- The Linux port: A popover menu takes its size as it pops up, and GTK shows or hides its section lines afterwards, in an idle of its own: a section that `hidden-when` had just made visible brought two lines after the size was taken, and under X11 the tree's menu came up 26 px short, Adjust Settings… scrolled out of view (adjust_settings, item 182).

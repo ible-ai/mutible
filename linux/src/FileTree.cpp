@@ -1897,7 +1897,20 @@ void FileTree::onRightClick(GtkGestureClick* g, int, double x, double y,
     if (!menu) return;
     GdkRectangle at = {(int)x, (int)y, 1, 1};
     gtk_popover_set_pointing_to(GTK_POPOVER(menu), &at);
-    gtk_popover_popup(GTK_POPOVER(menu));
+    // Opened from an idle, once GTK has shown or hidden the menu's section
+    // lines, which it does in an idle of its own (high priority) after
+    // onContextMenu changed which items show: opened at once, a section
+    // that had just become visible (Open in New Window, the first, on the
+    // first right click) brought two lines after the popup took its size,
+    // and the menu came up cut at the bottom, Adjust Settings… scrolled
+    // away. The popup keeps its first size: the list view places its
+    // children by hand and presenting it again did not grow it.
+    g_idle_add_full(G_PRIORITY_DEFAULT_IDLE, [](gpointer m) -> gboolean {
+        GtkWidget* w = GTK_WIDGET(m);
+        if (gtk_widget_get_parent(w) && gtk_widget_get_mapped(gtk_widget_get_parent(w)))
+            gtk_popover_popup(GTK_POPOVER(w));
+        return G_SOURCE_REMOVE;
+    }, g_object_ref(menu), g_object_unref);
 }
 
 // ---------------------------------------------------------------- name entry

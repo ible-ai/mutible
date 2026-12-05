@@ -1104,8 +1104,12 @@ void formatOverSsh() {
         MCGuiSetSettings("lsp.enabled = false\nformat.shell = tr a-z A-Z\n");
         MCGuiKey("ctrl+end");
         MCGuiType("echo more\n");
-        fmtWindow().format->formatDocument();
     });
+    // The keys are X events GTK reads later: Format Document called in the
+    // same step asked before them, and the refusal could come back with the
+    // last Return still unread (FLAKY, "nothing ran, the text as typed").
+    MCGuiWait("typed", 10, [] { return fmtText() == "ECHO HELLO\nECHO BYE\necho more\n"; });
+    MCGuiStep("Format Document", [] { fmtWindow().format->formatDocument(); });
     MCGuiWait("the host's refusal, as a note", 20, [] {
         return !fmtWindow().format || fmtWindow().format->lastNote().find("does not run for a window") != std::string::npos;
     });

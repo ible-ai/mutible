@@ -9756,6 +9756,21 @@ no third, a file's window on its folder, a second file of that folder going
 to it), and `remote_ssh`'s `newWindowOverSsh`. What needs a person: the look
 of the menu, a real window manager's bringing a window forward.
 
+- **Trap: the menu came up short.** Rebased on the font-size work, the first
+  right click's menu was 430 px for 456 of items, Adjust Settings… scrolled
+  out of view (adjust_settings failed, twice). GTK shows or hides a menu's
+  section lines in an idle of its own (high priority) after the popup takes
+  its size, and the new first section, hidden until `onContextMenu` enabled
+  its action, brought two of them late. Popped down and up again it fitted;
+  `gtk_popover_present` from an idle did not grow it (the list view places
+  its children by hand). `FileTree::onRightClick` now pops the menu up from
+  an idle, after the lines.
+- **remote_ssh's formatter refusal was a race in the check**: the step typed
+  "echo more\n" (X events GTK reads later) and called Format Document at
+  once, so the host's refusal could come back with the last Return unread
+  (FLAKY, "nothing ran, the text as typed"). It waits for the typed text
+  first.
+
 ### 183. The panels' font sizes on GTK (November 2026)
 
 The owner's (2026-11-30): "The size of different fonts should be
