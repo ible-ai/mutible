@@ -82,7 +82,11 @@
 //     through its host.
 //   - `ssh://other/...` (another machine) and a file outside the folder:
 //     each a window of its own on the file's folder, closed with its host;
-//     the first window shows notes.txt again.
+//     the tree's Open in New Window on src/main.c connects a window of its
+//     own on src with main.c (not the first window, which holds it), src's
+//     row then brings it forward and src/util.c's opens in it, no ssh run,
+//     a top file and the root offering no item; the first window shows
+//     notes.txt again.
 //   - A terminal: its shell is the host's child (`ps` of its parent says
 //     mutible) in the host's environment (the stand-in's variable). The
 //     host is the folder's lasting one, which `--stdio` started detached
@@ -2030,6 +2034,88 @@ MC_GUI_SUITE(remote_ssh) {
         gFreshWindow = nil;
     });
     MCGuiWait(@"that window gone too, and its host", 15, ^BOOL {
+        return RemoteWindow() == gC && MCGuiControllers().count == gWindowsBefore && (gHostFresh <= 0 || Gone(gHostFresh));
+    });
+    // ---- the tree's Open in New Window over SSH (2026-11-28): a file's row
+    // opens a window on its folder there, on the same machine, through a
+    // connect of its own (the window it was clicked in holds the file, and
+    // must not take it); the folder's row then brings that window forward,
+    // and another file of that folder opens in it through its host, no ssh
+    // run. A file at the top and the root have no item.
+    __block NSString *cPathBefore = nil;
+    MCGuiStep(@"the tree's Open in New Window on src/main.c: a connect of its own", ^{
+        if (gHostFresh > 0 && !Gone(gHostFresh)) kill(-gHostFresh, SIGKILL);   // the suite's own, by its recorded pid
+        gHostFresh = 0;
+        NSString *src = [gFolder stringByAppendingPathComponent:@"src"];
+        if (FileItem *f = TreeRow(gC, src)) [gC.outline expandItem:f];
+        GCHECK(![gC treeNewWindowTargetFor:[gC treeTop] folder:nil file:nil]);   // the root's row
+        NSMenu *m = gC.outline.menu;
+        const NSInteger at = [m indexOfItemWithTarget:gC andAction:@selector(openTreeRowInNewWindow:)];
+        GCHECK(at >= 0);
+        if (at < 0) return;
+        NSMenuItem *item = m.itemArray[(NSUInteger)at];
+        GCHECK(SelectRow(gC, gFile));
+        [gC menuNeedsUpdate:m];
+        GCHECK(item.hidden);   // a file at the top: this window's own folder
+        GCHECK(SelectRow(gC, [src stringByAppendingPathComponent:@"main.c"]));
+        [gC menuNeedsUpdate:m];
+        GCHECK(!item.hidden);
+        cPathBefore = gC.currentPath;
+        [gC openTreeRowInNewWindow:item];
+        GCHECK(NewAlerts().count == 0);
+        GCHECK(MCRemoteConnect.pending.count == 1);
+        GCHECK_EQ_STR(gC.currentPath, cPathBefore);   // not opened in this window
+    });
+    MCGuiWait(@"connected", 20, ^BOOL { return MCRemoteConnect.pending.count == 0; });
+    MCGuiStep(@"a window on src there, main.c in it, by its own host", ^{
+        NSString *src = [gFolder stringByAppendingPathComponent:@"src"];
+        GCHECK(NewAlerts().count == 0);
+        gFreshWindow = RemoteWindowOn(src);
+        GCHECK(gFreshWindow != nil && gFreshWindow != gC);
+        GCHECK(MCGuiControllers().count == gWindowsBefore + 1);
+        if (!gFreshWindow) {
+            NSMutableArray *roots = [NSMutableArray array];
+            for (EditorController *x in MCGuiControllers()) [roots addObject:x.rootPath ?: @"?"];
+            MCGuiNote(@"windows: %@", roots);
+            return;
+        }
+        gHostFresh = StandInPid();
+        GCHECK(gHostFresh > 0 && gHostFresh != gHostA);
+        GCHECK([gFreshWindow.sessionRemoteLabel hasPrefix:@"standin:"]);
+        GCHECK_EQ_STR(gFreshWindow.currentPath, [src stringByAppendingPathComponent:@"main.c"]);
+        GCHECK_EQ_STR(TabFor(gFreshWindow, [src stringByAppendingPathComponent:@"main.c"]).currentText,
+                      @"int needle = 1;\n");
+        GCHECK_EQ_STR(gC.currentPath, cPathBefore);
+    });
+    MCGuiStep(@"src's row: that window comes forward, no other, no ssh run", ^{
+        NSString *src = [gFolder stringByAppendingPathComponent:@"src"];
+        MCGuiSetKeyWindow(gC.window);
+        GCHECK(SelectRow(gC, src));
+        [gC openTreeRowInNewWindow:nil];
+        GCHECK(NewAlerts().count == 0);
+        GCHECK(MCRemoteConnect.pending.count == 0);
+        GCHECK(MCGuiControllers().count == gWindowsBefore + 1);
+        GCHECK(RemoteWindowOn(src) == gFreshWindow);
+        GCHECK(gFreshWindow && MCGuiWindowMadeKey() == gFreshWindow.window);
+        GCHECK(StandInPid() == gHostFresh);
+    });
+    MCGuiStep(@"src/util.c's row: in that window, through its host, not in this one", ^{
+        NSString *util = [gFolder stringByAppendingPathComponent:@"src/util.c"];
+        MCGuiSetKeyWindow(gC.window);
+        GCHECK(SelectRow(gC, util));
+        [gC openTreeRowInNewWindow:nil];
+        GCHECK(NewAlerts().count == 0);
+        GCHECK(MCRemoteConnect.pending.count == 0);
+        GCHECK(MCGuiControllers().count == gWindowsBefore + 1);
+        GCHECK(StandInPid() == gHostFresh);
+        GCHECK(gFreshWindow && MCGuiWindowMadeKey() == gFreshWindow.window);
+        GCHECK_EQ_STR(gFreshWindow.currentPath, util);
+        GCHECK_EQ_STR(gC.currentPath, cPathBefore);
+        [gFreshWindow.window performClose:nil];
+        gFreshWindow = nil;
+        MCGuiSetKeyWindow(nil);
+    });
+    MCGuiWait(@"that window gone, and its host", 15, ^BOOL {
         return RemoteWindow() == gC && MCGuiControllers().count == gWindowsBefore && (gHostFresh <= 0 || Gone(gHostFresh));
     });
     MCGuiStep(@"the first window's notes.txt on show again", ^{

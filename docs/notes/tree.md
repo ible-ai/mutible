@@ -517,6 +517,36 @@ found through that list.
   first save makes, as before. Reveal in Finder and the TODO list still
   say they do not work over SSH (`refuseOverSsh:`).
 
+- **Open in New Window on a row** (2026-11-28, the owner: "an option when
+  right clicking a folder or file in the file tree panel to open it in a
+  new mutible window"; `openTreeRowInNewWindow:`, the core's
+  `TreeNewWindow::target` in FileDetails, `tree:new-window`, the `tree`
+  suite's last part and `remote_ssh`'s): the item is first in the menu
+  after a worktree's two (`kRowNewWindowMenuTag`, with a line after the
+  open items, `kOpenItemsLineMenuTag`), on the clicked row else the
+  selected one, as the menu's other items. The core says what it opens: a
+  folder's row its folder, a file's row its folder and the file; nothing
+  (the item hidden) for the window's own folder, so neither the root's row
+  nor a file at the top of the folder offers it, nor a row outside the
+  folder; a worktree's row and the Worktrees node keep their own items
+  (`isWorktreeRowOrNode:`). Locally the folder and the file go to
+  `application:openURLs:` together, which takes the folder first
+  (`controllerRootedAt:` or a new window) and gives the file to the
+  innermost window holding it, the one on its folder, so no new routing:
+  a window already on that folder comes forward and opens the file. Over
+  SSH the address of the folder or the file on the window's machine and
+  account (the core's `Shared::sshUrlOnMachineOf`, from
+  `sessionRemoteAddress`; `Shared::sshUrl` writes back what `parseSshUrl`
+  reads, `hostserver:ssh-url`) goes to `openRemoteAddress:ownWindow:YES`
+  (`controlOpenRemoteAddressInOwnWindow:`): only a window on exactly the
+  address's folder, or a file's own folder, takes it, since the window it
+  was clicked in holds the file too, and a connect on the same machine is
+  not waited for; else a new window connects on it. Trap: a file's
+  address sent to plain `openRemoteAddress:` (or a file to `openURLs:`
+  alone) lands in the window it was clicked in, which holds it; the item's
+  point is another window, so the folder goes first locally and the
+  remote held loop is held to the exact folder.
+
 - **Several rows, and Compare Selected** (2026-12-04, the owner: "diff two
   arbitrary files ... both highlighted within the file tree ... or the
   tabs"; `EditorController+MultiSelect.mm`, its state in
@@ -580,6 +610,7 @@ text is in place in its section.
 - The file tree (GTK): Trap (GTK checks, 2026-11-21): a check that scrolls the list itself (`gtk_list_view_scroll_to` to row 0) while a keep runs is undone like GTK's jump, since only the tree's own scrolls and the user's wheel and keys end a keep.
 - The file tree (GTK): Trap: a popover on the list that has the keyboard as it closes gives it back only at the window's next after-paint, to the popover's parent, and when the idle that unparents the popover runs first GTK finds no parent and tabs into the window from its start, so the list focuses row 0 and scrolls to its top (GtkListBase's tab behavior "all", then `set_focus_child`'s `scroll_to_item`); the name box's "closed" gives the list the keyboard itself, before the idle (its focus row, the row asked about: no scroll).
 - The file tree (GTK): Trap: the 300 ms that `keepRows` undoes a jump to the top for counted wall time, and on a loaded machine (several builds, load 50) the frame clock may draw no layout in 300 ms, so the jump came after the keep ended and `tree_edits` failed "the tree kept its place" about one run in nine; the keep lasts at least `kKeepFrames` layouts as well, and at most `kKeepMostUs`.
+- The file tree (Mac): Trap: a file's address sent to plain `openRemoteAddress:` (or a file to `openURLs:` alone) lands in the window it was clicked in, which holds it; Open in New Window sends the folder first locally and holds the remote match to the exact folder.
 - The file tree (Mac): Trap: a remote window's rows are another machine's paths, so anything in the tree that reads this Mac's disk at a row's path (a stat, a file URL, Quick Look, the folder sizer) shows some other file or nothing; ask the row's `source` or pass over a row that has one.
 - The file tree (Mac over SSH): Trap: the tab menu's Rename and Move to Trash were enabled by `fileExistsAtPath:` of the tab's path, which in a window over SSH asks this Mac's disk (the stand-in's folder is on it, so a check passes); a remote tab's items follow the tab (not deleted, not untitled) and the host's flag 64.
 - The file tree (GTK over SSH): Trap: the local tree actions (`act_rename`, `trashNow`, `dropOnTree`) end in `followMove` or a loop over `g.windows`, which retitles the tabs of every window by path; a remote window's paths are another machine's and must follow only its own window (`followHostMove`, `forgetGone`), with `Editor::pathMoved(..., onHost = true)` so the document is not told its path again (the host has it: `Document::setPathFromHost`). The host's DocDirty flag 2 with `"moved"` is not a save: `Document::hostWrote` takes it first, or it would be read as a write of the file with no stamp.

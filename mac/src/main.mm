@@ -495,7 +495,17 @@ static NSArray<NSString *> *MCTakeOpenRequest(NSURL *url, BOOL *reuse,
 // there cannot be had, an alert on that small window says why (run `ssh
 // host` once in a terminal, mutible not installed there, ...) and nothing
 // opens.
-- (void)openRemoteAddress:(NSString *)address {
+- (void)openRemoteAddress:(NSString *)address { [self openRemoteAddress:address ownWindow:NO]; }
+- (void)controlOpenRemoteAddressInOwnWindow:(NSString *)address {
+    [self openRemoteAddress:address ownWindow:YES];
+}
+
+// `own` (the tree's Open in New Window): only a window on exactly the
+// address's folder, or on a file's own folder, takes it; a window whose
+// folder holds it further down does not, and a machine being connected to
+// is not waited for, since the window that connect opens is on another
+// folder unless it is this very address.
+- (void)openRemoteAddress:(NSString *)address ownWindow:(BOOL)own {
     EditorController *held = nil;
     NSString *heldPath = nil;
     BOOL heldNew = NO;
@@ -506,6 +516,7 @@ static NSArray<NSString *> *MCTakeOpenRequest(NSURL *url, BOOL *reuse,
         // A folder below a window's opens a window of its own, as a local
         // folder does.
         if (!p || (isDir && !isRoot)) continue;
+        if (own && !isDir && ![p.stringByDeletingLastPathComponent isEqualToString:x.rootPath]) continue;
         if (held && held.rootPath.length >= x.rootPath.length) continue;   // the innermost folder
         held = x;
         heldPath = isDir ? nil : p;
@@ -524,7 +535,7 @@ static NSArray<NSString *> *MCTakeOpenRequest(NSURL *url, BOOL *reuse,
     }
     // Another address on a machine being connected to: it waits, since the
     // window that connect opens may hold it.
-    if (MCRemoteConnect *machine = [MCRemoteConnect pendingOnMachineOf:address]) {
+    if (MCRemoteConnect *machine = own ? nil : [MCRemoteConnect pendingOnMachineOf:address]) {
         [machine queueAddress:address];
         [machine.window makeKeyAndOrderFront:nil];
         return;

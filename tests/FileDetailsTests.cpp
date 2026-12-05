@@ -632,4 +632,28 @@ static void testFileDetails() {
         CHECK(f.activeChanged("/r/f.cpp", true));            // on show again first: nothing waits
         CHECK(f.treeShown().empty());
     }
+
+    GROUP("tree:new-window");
+    {
+        using TreeNewWindow::target;
+        TreeNewWindow::Target t;
+        // A folder's row: a window on it.
+        CHECK(target("/r", "/r/src", true, &t) && t.folder == "/r/src" && t.file.empty());
+        CHECK(target("/r/", "/r/src/deep", true, &t) && t.folder == "/r/src/deep");
+        // A file's row: a window on its folder, the file in it.
+        CHECK(target("/r", "/r/src/a.txt", false, &t) && t.folder == "/r/src" && t.file == "/r/src/a.txt");
+        CHECK(target("/r", "/r/src/deep/d.txt", false, &t) && t.folder == "/r/src/deep");
+        // The window's own folder: its root's row, and a file at its top.
+        CHECK(!target("/r", "/r", true, &t) && !target("/r/", "/r", true, &t));
+        CHECK(!target("/r", "/r/top.txt", false, &t));
+        // Not inside the window's folder, or no row at all.
+        CHECK(!target("/r", "/rx/a", true, &t) && !target("/r", "/elsewhere/a.txt", false, &t));
+        CHECK(!target("/r", "", true, &t) && !target("", "/r/src", true, &t));
+        // A window on the remote's / (over SSH): its folders, and a file
+        // one down, but not a file at its top.
+        CHECK(target("/", "/etc", true, &t) && t.folder == "/etc");
+        CHECK(target("/", "/etc/hosts", false, &t) && t.folder == "/etc" && t.file == "/etc/hosts");
+        CHECK(!target("/", "/notes.txt", false, &t) && !target("/", "/", true, &t));
+        CHECK(target("/r", "/r/src", true, nullptr));
+    }
 }

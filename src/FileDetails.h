@@ -512,3 +512,27 @@ private:
 };
 
 }  // namespace TreeReveal
+
+namespace TreeNewWindow {
+
+// Open in New Window on a tree row's right click (2026-11-28, the owner:
+// "an option when right clicking a folder or file in the file tree panel
+// to open it in a new mutible window"): a folder's row opens a window on
+// that folder, a file's row a window on the file's folder with the file
+// in a tab. A window already on exactly that folder is brought forward
+// instead, which is the app's rule for a folder opened again; the app
+// matches the windows, since they are its objects.
+struct Target {
+    std::string folder;   // the new window's folder
+    std::string file;     // the file to open in it; "" for a folder's row
+};
+
+// What `row` (absolute; `isDir` for a folder) opens from a window on
+// `windowFolder`, both spelled as the tree spells them (local or remote
+// paths alike). false, and no item on the row, when the folder would be
+// the window's own (its root's row, or a file at its top), which would
+// only be this window again, or when the row is not inside the window's
+// folder.
+bool target(const std::string &windowFolder, const std::string &row, bool isDir, Target *out);
+
+}  // namespace TreeNewWindow

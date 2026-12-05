@@ -195,9 +195,16 @@ static const NSInteger kTreeFocusedMenuTag = 7705;
 // while several folders are focused.
 static const NSInteger kAddFocusMenuTag = 7706;
 static const NSInteger kRemoveFocusMenuTag = 7707;
-// Compare Selected (and the line after it), shown when the rows a right
-// click acts on are two files (EditorController+MultiSelect.mm).
+// Compare Selected, shown when the rows a right click acts on are two
+// files (EditorController+MultiSelect.mm); kOpenItemsLineMenuTag's line
+// follows it.
 static const NSInteger kCompareSelectedMenuTag = 7708;
+// Open in New Window on a file's or a folder's row, hidden on the root's
+// row, a file at the top, a worktree row and the Worktrees node
+// (TreeNewWindow::target); and the one line after the open items and
+// Compare Selected, shown when any of them is.
+static const NSInteger kRowNewWindowMenuTag = 7711;
+static const NSInteger kOpenItemsLineMenuTag = 7709;
 
 // ---------------------------------------------------------------------------
 // The instance variables more than one category uses. A variable only one
@@ -573,6 +580,8 @@ typedef NS_ENUM(NSInteger, MCPane) { MCPaneNone, MCPaneEditor, MCPaneBrowser, MC
 - (FileItem *)worktreeMenuItem;
 - (void)compareWorktreeWithMain:(id)sender;
 - (void)openWorktreeInNewWindow:(id)sender;
+- (BOOL)treeNewWindowTargetFor:(FileItem *)it folder:(NSString **)folder file:(NSString **)file;
+- (void)openTreeRowInNewWindow:(id)sender;
 - (void)menuNeedsUpdate:(NSMenu *)menu;
 - (void)outlineViewItemDidExpand:(NSNotification *)note;
 - (NSString *)targetDirectory;

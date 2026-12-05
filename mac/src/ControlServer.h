@@ -27,6 +27,11 @@
                                           spelled:(NSString **)spelled;
 - (EditorController *)controlControllerRootedAt:(NSString *)dir;   // resolved path
 - (EditorController *)controlOpenWindowAtPath:(NSString *)dir;
+// An ssh:// address in a window of its own (the tree's Open in New Window
+// over SSH): as openRemoteAddress: goes, but only a window on exactly the
+// address's folder (a file's own folder for a file) takes it, never one
+// whose folder holds it further down; else a new window connects.
+- (void)controlOpenRemoteAddressInOwnWindow:(NSString *)address;
 @end
 
 // Starts listening (applicationWillFinishLaunching). Stale sockets of dead

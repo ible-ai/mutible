@@ -254,6 +254,17 @@ std::string sshLabel(const SshTarget& t);
 // ssh://[user@]host[:port] (no path): which machine and account, the same
 // for every folder there.
 std::string sshMachineKey(const SshTarget& t);
+// The ssh:// address of `t`, which parseSshUrl reads back as `t`: the user
+// and the path percent-encoded where they hold what an address cannot (a
+// space, a quote, '%', '#', '?'), and a path of "~" or below it written
+// "/~" and "/~/x". "" for a path of "/" (an address reads "/" as the
+// remote's home) or an empty one.
+std::string sshUrl(const SshTarget& t);
+// The address of `path` (as the remote takes it: "/x", "~" or "~/x") on
+// the machine and account of `address`, an ssh:// address such as a
+// window's: the tree's Open in New Window over SSH. "" when `address` is
+// not one or sshUrl has none for the path.
+std::string sshUrlOnMachineOf(const std::string& address, const std::string& path);
 // `s` in single quotes for a POSIX shell ('it'\''s'), as ssh hands the
 // remote command to the remote user's shell.
 std::string shellQuote(const std::string& s);
