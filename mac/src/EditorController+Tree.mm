@@ -55,15 +55,13 @@
           keyEquivalent:@""].tag = kBookmarkFolderMenuTag;
     [m addItemWithTitle:@"Open as Text" action:@selector(openBookmarkAsText:)
           keyEquivalent:@""].tag = kBookmarkFileMenuTag;
-    NSMenuItem *openLine = [NSMenuItem separatorItem];
-    openLine.tag = kOpenItemsLineMenuTag;
-    [m addItem:openLine];
     // Two files selected (Command-click): side by side (+MultiSelect).
     [m addItemWithTitle:@"Compare Selected" action:@selector(compareSelected:)
           keyEquivalent:@""].tag = kCompareSelectedMenuTag;
-    NSMenuItem *compareLine = [NSMenuItem separatorItem];
-    compareLine.tag = kCompareSelectedMenuTag;
-    [m addItem:compareLine];
+    // One line after whichever of the items above show.
+    NSMenuItem *openLine = [NSMenuItem separatorItem];
+    openLine.tag = kOpenItemsLineMenuTag;
+    [m addItem:openLine];
     [m addItemWithTitle:@"New File…" action:@selector(newFile:) keyEquivalent:@""];
     [m addItemWithTitle:@"New Folder…" action:@selector(newFolder:) keyEquivalent:@""];
     [m addItem:[NSMenuItem separatorItem]];
@@ -915,7 +913,8 @@ static void FSCallback(ConstFSEventStreamRef stream, void *info, size_t n,
     NSArray<FileItem *> *acted = [self treeActedOnItems];   // the rows a right click acts on
     const BOOL comparable = [self treeItemsCompare:acted];
     const BOOL rowNewWindow = [self treeNewWindowTargetFor:clicked folder:nil file:nil];
-    const BOOL openItems = rowNewWindow || self.canOpenBookmarksInTabs || self.canOpenBookmarkAsText;
+    const BOOL openItems = rowNewWindow || comparable || self.canOpenBookmarksInTabs ||
+                           self.canOpenBookmarkAsText;
     for (NSMenuItem *item in menu.itemArray) {
         if (item.tag == kCompareSelectedMenuTag) item.hidden = !comparable;
         if (item.action == @selector(renameSelected:)) item.hidden = keep || acted.count > 1;

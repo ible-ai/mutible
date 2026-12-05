@@ -474,6 +474,12 @@ MC_GUI_SUITE(compare) {
         for (NSMenuItem *it in Outline(c).menu.itemArray)
             if (it.action == @selector(compareSelected:)) item = it;
         GCHECK(item && !item.hidden);
+        // With a line after it, the one the open items share (two files
+        // at the top offer no Open in New Window).
+        NSMenu *m = Outline(c).menu;
+        const NSInteger at = item ? [m indexOfItem:item] : -1;
+        GCHECK(at >= 0 && at + 1 < m.numberOfItems && m.itemArray[(NSUInteger)at + 1].isSeparatorItem &&
+               !m.itemArray[(NSUInteger)at + 1].hidden);
         MCGuiSnapshot(c.window.contentView, @"compare-selected-tree");
     });
     MCGuiStep(@"Compare Selected with the tree's keyboard: the first picked on the left", ^{
