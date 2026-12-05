@@ -591,6 +591,26 @@ tree's file operations on the host" in session-host.md); drops of files from
 another program and Reveal are refused with a status note. Details: `docs/notes/session-host.md`, "The
 GTK window's tree, Quick Open and Find in Folder over SSH".
 
+## Open in New Window on a row (GTK, 2026-11-28)
+
+The Mac's item (see "Open in New Window on a row" above) on GTK: first in
+the tree's right click menu, its own section (`g.treeMenu`, action
+`win.newwindowrow`, hidden while disabled), in `main.cpp`'s
+`openTreeRowInNewWindow`. `treeNewWindowTarget` asks the core's
+`TreeNewWindow::target` with the window's folder and the selected row
+(`selectedDir()` says a folder), so the tree's root, which GTK has no row for
+(nothing selected), a file at the top, a worktree's row (its own menu) and the
+Worktrees node have none; `updateTreeFocusActions`, run from the tree's
+`onContextMenu`, enables the action. Locally a window on exactly that folder
+(`sameFolder`) comes forward and opens the file, else `newWindow(folder,
+file)`: never the window clicked in, since the core says a folder or file at
+its top has no item. Over SSH `Shared::sshUrlOnMachineOf(link->address(),
+path)` goes to `openRemoteAddress(..., own = true)`: a window takes it only
+when its folder is exactly the folder's, or the file's parent
+(`TreeFocus::parent`), as the Mac's `ownWindow`. Checks: `tree_new_window`,
+and `remote_ssh`'s `newWindowOverSsh` (the stand-in's argument file's stamp
+says whether ssh ran).
+
 ## Traps
 
 

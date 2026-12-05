@@ -445,6 +445,99 @@ ChangeReviewPage* reviewPage() {
 }
 Document* gCompared = nullptr;
 
+// Open in New Window on a row, over SSH (the Mac's #388): a folder's row
+// opens a new ssh:// window on that folder (a connect of its own), the same
+// row again brings that window forward with no ssh run and no third window,
+// a file's row in that folder goes to that window, never the window clicked
+// in, and a file at the top of the window's folder has no item. The
+// stand-in rewrites its arguments file on every run: its stamp says whether
+// ssh ran.
+MCGuiAppWindow remoteOn(const std::string& folder) {
+    MCGuiAppWindow found;
+    for (const MCGuiAppWindow& w : MCGuiAppWindows())
+        if (w.editor && w.editor->sessionLink() && w.editor->sessionLink()->kind() == SessionLink::Link::Kind::Remote &&
+            w.rootDir == folder)
+            found = w;
+    return found;
+}
+
+// The window's tree selects `path`, and the right click's hook has said
+// whether the item is on.
+bool newWindowEnabled(const std::string& path) {
+    MCGuiAppWindow w = remoteOn(gFolder);
+    if (w.tree->selectedPath() != path) return false;
+    if (w.tree->onContextMenu) w.tree->onContextMenu();
+    return g_action_group_get_action_enabled(G_ACTION_GROUP(w.window), "newwindowrow");
+}
+void newWindowRun() {
+    g_action_group_activate_action(G_ACTION_GROUP(remoteOn(gFolder).window), "newwindowrow", nullptr);
+}
+
+long long sshStamp() {
+    struct stat st;
+    return stat(gArgs.c_str(), &st) == 0 ? (long long)st.st_mtim.tv_sec * 1000000000LL + st.st_mtim.tv_nsec : 0;
+}
+long long gStampBefore = 0;
+
+void newWindowOverSsh() {
+    MCGuiStep("Open in New Window over SSH: the rows selected one by one", [] {
+        gWindowsBefore = MCGuiAppWindows().size();
+        remoteOn(gFolder).tree->revealPath(gFolder + "/notes.txt");
+    });
+    MCGuiWait("notes.txt, a file at the top", 20, [] { return remoteOn(gFolder).tree->selectedPath() == gFile; });
+    MCGuiStep("it has no item", [] { GCHECK(!newWindowEnabled(gFile)); });
+    MCGuiStep("src/main.c", [] { remoteOn(gFolder).tree->revealPath(gFolder + "/src/main.c"); });
+    MCGuiWait("selected", 20, [] { return remoteOn(gFolder).tree->selectedPath() == gFolder + "/src/main.c"; });
+    MCGuiStep("a file below the top has it", [] {
+        GCHECK(newWindowEnabled(gFolder + "/src/main.c"));
+        remoteOn(gFolder).tree->revealPath(gFolder + "/src");
+    });
+    MCGuiWait("src selected", 20, [] { return remoteOn(gFolder).tree->selectedPath() == gFolder + "/src"; });
+    MCGuiStep("a folder has it; the item runs: a new ssh:// window on src", [] {
+        GCHECK(newWindowEnabled(gFolder + "/src"));
+        gErrors.clear();
+        gStampBefore = sshStamp();
+        newWindowRun();
+    });
+    MCGuiWait("a window on src, over a link of its own", 30, [] {
+        return MCGuiAppWindows().size() == gWindowsBefore + 1 && remoteOn(gFolder + "/src").window != nullptr;
+    });
+    MCGuiStep("ssh was run for it; the first window as it was; again", [] {
+        GCHECK(sshStamp() != gStampBefore);
+        GCHECK_EQ_STR(remoteOn(gFolder).rootDir, gFolder);
+        GCHECK_EQ_STR(remoteOn(gFolder).editor->currentPath(), gFile);
+        gStampBefore = sshStamp();
+        GCHECK(newWindowEnabled(gFolder + "/src"));
+        newWindowRun();
+    });
+    MCGuiPause(1.0);   // a negative check: no third window, no more ssh
+    MCGuiStep("again: that window comes forward, no third, no ssh run", [] {
+        GCHECK(MCGuiAppWindows().size() == gWindowsBefore + 1);
+        GCHECK(sshStamp() == gStampBefore);
+        remoteOn(gFolder).tree->revealPath(gFolder + "/src/util.c");
+    });
+    MCGuiWait("util.c selected", 20, [] { return remoteOn(gFolder).tree->selectedPath() == gFolder + "/src/util.c"; });
+    MCGuiStep("a file of src: that window shows it, the first one does not", [] {
+        GCHECK(newWindowEnabled(gFolder + "/src/util.c"));
+        newWindowRun();
+    });
+    MCGuiWait("src's window has util.c", 30, [] {
+        MCGuiAppWindow w = remoteOn(gFolder + "/src");
+        return w.editor && w.editor->currentPath() == gFolder + "/src/util.c";
+    });
+    MCGuiStep("no third window, no ssh run; the first window kept notes.txt", [] {
+        GCHECK(MCGuiAppWindows().size() == gWindowsBefore + 1);
+        GCHECK(sshStamp() == gStampBefore);
+        GCHECK_EQ_STR(remoteOn(gFolder).editor->currentPath(), gFile);
+        GCHECK(gErrors.empty());
+        MCGuiSetKeyWindow(nullptr);
+        gtk_window_close(remoteOn(gFolder + "/src").window);
+    });
+    MCGuiWait("closed", 30, [] { return MCGuiAppWindows().size() == gWindowsBefore; });
+    MCGuiStep("the first window's notes.txt once more", [] { remoteWindow().editor->openFile(gFile); });
+    MCGuiWait("notes.txt shown", 10, [] { return remoteWindow().editor->currentPath() == gFile; });
+}
+
 void gitOverSsh() {
     using namespace gitchecks;
     MCGuiStep("git over SSH: a repository there", [] {
@@ -1011,8 +1104,12 @@ void formatOverSsh() {
         MCGuiSetSettings("lsp.enabled = false\nformat.shell = tr a-z A-Z\n");
         MCGuiKey("ctrl+end");
         MCGuiType("echo more\n");
-        fmtWindow().format->formatDocument();
     });
+    // The keys are X events GTK reads later: Format Document called in the
+    // same step asked before them, and the refusal could come back with the
+    // last Return still unread (FLAKY, "nothing ran, the text as typed").
+    MCGuiWait("typed", 10, [] { return fmtText() == "ECHO HELLO\nECHO BYE\necho more\n"; });
+    MCGuiStep("Format Document", [] { fmtWindow().format->formatDocument(); });
     MCGuiWait("the host's refusal, as a note", 20, [] {
         return !fmtWindow().format || fmtWindow().format->lastNote().find("does not run for a window") != std::string::npos;
     });
@@ -2799,6 +2896,7 @@ MC_GUI_SUITE(remote_ssh) {
     });
     MCGuiWait("notes.txt shown", 10, [] { return remoteWindow().editor->currentPath() == gFile; });
 
+    newWindowOverSsh();
     if (!gitchecks::GitPath().empty()) gitOverSsh();
     else MCGuiStep("no git here: the git over SSH checks are skipped", [] { MCGuiNote("no git"); });
     formatOverSsh();

@@ -325,12 +325,18 @@ static App* newWindow(const std::string& root, const std::string& file,
 // `mutible ssh://host/path` (stage 8): connects, then a window on the
 // folder there, or the open one on that link; an alert says why when it
 // cannot be had. `printerr` takes the same words for the command line.
+// `own` (the tree's Open in New Window): only a window on exactly the
+// address's folder, or on a file's own folder, takes it, never one whose
+// folder holds it further down.
 static void openRemoteAddress(const std::string& address, bool hold,
-                              const std::function<void(const std::string&)>& printerr);
+                              const std::function<void(const std::string&)>& printerr,
+                              bool own = false);
 // Every open window's record written for the next launch (Persistence.h).
 static void saveOpenWindows();
 // A window on `root`, or the one already on it brought forward.
 static void showFolderWindow(const std::string& root);
+static bool treeNewWindowTarget(App* app, TreeNewWindow::Target* t);
+static void openTreeRowInNewWindow(App* app);
 static void openRecentFolder(App* app, const std::string& dir);
 
 // Defined with the rest of the hints panel further down; the pane toggles call
@@ -3309,6 +3315,8 @@ static void updateTreeFocusActions(App* app) {
                                  app->tree->relative(dir, &rel) && app->tree->inTree(rel));
     enable("addtofocusrow", rowFolderToAdd(app, &add) && app->tree->inTree(add));
     enable("removefromfocusrow", focusedRootToRemove(app, &remove));
+    TreeNewWindow::Target target;
+    enable("newwindowrow", treeNewWindowTarget(app, &target));
     enable("showwholefolder", !app->tree->focusFolders().empty());
 }
 
@@ -5410,6 +5418,16 @@ static void initShared() {
         g_menu_append(bar, title("mutible.tree.showWholeFolder"), "win.showwholefolder");
         g.focusBarMenu = G_MENU_MODEL(bar);
     }
+    {   // Open in New Window first, as the Mac's, hidden where the core says
+        // it would only be this window again (updateTreeFocusActions).
+        GMenu* open = g_menu_new();
+        GMenuItem* mi = g_menu_item_new("Open in New Window", "win.newwindowrow");
+        g_menu_item_set_attribute(mi, "hidden-when", "s", "action-disabled");
+        g_menu_append_item(open, mi);
+        g_object_unref(mi);
+        g_menu_prepend_section(G_MENU(g.treeMenu), nullptr, G_MENU_MODEL(open));
+        g_object_unref(open);
+    }
     {   // the bookmark items, enabled by the row (updateBookmarkActions)
         GMenu* marks = g_menu_new();
         g_menu_append(marks, "Open as Text", "win.openbookmarkastext");
@@ -6776,6 +6794,9 @@ static App* newWindow(const std::string& root, const std::string& file,
     addAction(app, "addtofocus",      G_CALLBACK(act_add_to_focus));
     addAction(app, "addtofocusrow",   G_CALLBACK(act_add_to_focus_row));
     addAction(app, "removefromfocusrow", G_CALLBACK(act_remove_from_focus_row));
+    addAction(app, "newwindowrow", G_CALLBACK(+[](GSimpleAction*, GVariant*, gpointer p) {
+        openTreeRowInNewWindow(static_cast<App*>(p));
+    }));
     addAction(app, "addfoldertofocus", G_CALLBACK(act_add_folder_to_focus));
     app->tree->onAddFolder = [app] {
         if (!app->dead) act_add_folder_to_focus(nullptr, nullptr, app);
@@ -7318,7 +7339,7 @@ static void alertCouldNotOpen(const std::string& address, const std::string& why
 }
 
 static void openRemoteAddress(const std::string& address, bool hold,
-                              const std::function<void(const std::string&)>& printerr) {
+                              const std::function<void(const std::string&)>& printerr, bool own) {
     // As a local file goes to the window whose folder holds it: an open
     // window over SSH on the same machine and account whose folder holds the
     // address (the host's own resolving, "locate") takes it. The innermost
@@ -7339,6 +7360,7 @@ static void openRemoteAddress(const std::string& address, bool hold,
                 if (!a->link->locate(target.path, &where) || !where.inside) continue;
                 const bool isRoot = where.path == a->link->folder();
                 if (where.dir && !isRoot) continue;
+                if (own && !where.dir && TreeFocus::parent(where.path) != a->link->folder()) continue;
                 if (held && held->rootDir.size() >= a->rootDir.size()) continue;
                 held = a;
                 heldPath = where.dir ? std::string() : where.path;
@@ -7386,6 +7408,47 @@ static void openRemoteAddress(const std::string& address, bool hold,
         *shown = ConnectWindow::show(connecting, nullptr, [hold]() {
             if (hold) g_application_release(G_APPLICATION(g.gapp));
         });
+}
+
+// What Open in New Window on the tree's selected row opens (the core's
+// TreeNewWindow::target): nothing on a worktree's row or the Worktrees
+// node (their own menu), the window's own folder (the root's row, a file at
+// its top) or no row.
+static bool treeNewWindowTarget(App* app, TreeNewWindow::Target* t) {
+    if (app->dead || !app->tree) return false;
+    const std::string path = app->tree->selectedPath();
+    if (path.empty() || app->tree->isWorktreeRow(path) || path == app->rootDir + "/.claude/worktrees")
+        return false;
+    return TreeNewWindow::target(app->rootDir, path, !app->tree->selectedDir().empty(), t);
+}
+
+// The tree's right click, Open in New Window: a window on a folder, or on a
+// file's folder with the file open; a window already on exactly that folder
+// comes forward instead (and takes the file), never the window clicked in.
+// Over SSH the address of the folder or file on the window's machine and
+// account, held to a window on exactly that folder.
+static void openTreeRowInNewWindow(App* app) {
+    TreeNewWindow::Target t;
+    if (!treeNewWindowTarget(app, &t)) return;
+    if (app->remote && app->link) {
+        const std::string address =
+            Shared::sshUrlOnMachineOf(app->link->address(), t.file.empty() ? t.folder : t.file);
+        if (address.empty()) {
+            gtk_widget_error_bell(app->window);
+            return;
+        }
+        openRemoteAddress(address, true, [](const std::string& why) { g_printerr("%s\n", why.c_str()); }, true);
+        return;
+    }
+    for (App* a : g.windows)
+        if (!a->dead && sameFolder(a->rootDir, t.folder)) {
+            if (!t.file.empty()) openFileCb(t.file, a);
+            gtk_window_present(GTK_WINDOW(a->window));
+            return;
+        }
+    newWindow(t.folder, t.file);
+    reopenFoldersWithBackups();
+    startControlChannel();
 }
 
 static void handleCommandLine(char** args, int n, const char* cwd,

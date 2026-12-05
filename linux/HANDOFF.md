@@ -29,6 +29,8 @@ The last release is v1.6.28 (db8e6a4, 2026-11-28), which carried #381 to
 download). Each Linux PR merged since adds its line here; the next Mac
 session releases what is listed and clears it.
 
+- GTK: Open in New Window in the file tree's right click menu, on a folder
+  or a file below the window's folder (the Mac's #388, item 182).
 - Core and GTK: the panels' font sizes in settings.conf, workbench.font-size
   under tree., git., search., agents., processes., problems., palette.,
   hints., statusbar. and tabs.font-size (`Settings::fontSize(FontElement,
@@ -9736,6 +9738,38 @@ offer looks.
 - **What.** CI's GTK job (#386's run 46182512295) failed tree_focus's "gone" after "src deleted on disk", then 92 checks of test_gutter, latin1_files and window_title with it. src/core.cpp was open in a tab; since item 175 a tab whose file is deleted on disk stays, marked deleted and unsaved, so the window's close asked Save changes? and the window stayed. A race with the disk watch: here the close usually came first. The step now closes the window's tabs before deleting src (checks only).
 - **The harness** (`checkWhatSuiteLeft`): an app window a suite left (already a LEAK) is now closed after it, its tabs closed first without asking and its terminals' question off, so a failed suite's window is not every later suite's.
 - **Checks.** A control (the old step, waiting for the tab to be marked deleted before the close) failed "gone" every time, and with the harness's closing test_gutter, latin1_files and window_title after it passed (they had cascaded in CI); with the fix tree_focus, test_gutter, latin1_files and window_title passed in order three times; sessions, session_browser, host_reattach, tabs, tree_edits and remote_ssh passed (853).
+
+### 182. Open in New Window on a tree row (November 2026)
+
+The Mac's #388 on GTK. The tree's right click menu has "Open in New Window"
+first, in a section of its own (`win.newwindowrow`, hidden while disabled).
+`TreeNewWindow::target` (core, `FileDetails`) says what a row opens and which
+rows have nothing; a folder's row brings forward the window on exactly that
+folder or opens one, a file's row does that on its folder and opens the file
+in it, never the window clicked in. Over SSH the address is
+`Shared::sshUrlOnMachineOf` and goes to `openRemoteAddress` with its new
+`own` flag, which holds the match to a window on exactly that folder (a
+file's own folder for a file). No core file was added. Checks: the new
+`tree_new_window` suite (item present on a subfolder and a file below the
+top, absent on a file at the top and with nothing selected, a second window,
+no third, a file's window on its folder, a second file of that folder going
+to it), and `remote_ssh`'s `newWindowOverSsh`. What needs a person: the look
+of the menu, a real window manager's bringing a window forward.
+
+- **Trap: the menu came up short.** Rebased on the font-size work, the first
+  right click's menu was 430 px for 456 of items, Adjust Settings… scrolled
+  out of view (adjust_settings failed, twice). GTK shows or hides a menu's
+  section lines in an idle of its own (high priority) after the popup takes
+  its size, and the new first section, hidden until `onContextMenu` enabled
+  its action, brought two of them late. Popped down and up again it fitted;
+  `gtk_popover_present` from an idle did not grow it (the list view places
+  its children by hand). `FileTree::onRightClick` now pops the menu up from
+  an idle, after the lines.
+- **remote_ssh's formatter refusal was a race in the check**: the step typed
+  "echo more\n" (X events GTK reads later) and called Format Document at
+  once, so the host's refusal could come back with the last Return unread
+  (FLAKY, "nothing ran, the text as typed"). It waits for the typed text
+  first.
 
 ### 183. The panels' font sizes on GTK (November 2026)
 
