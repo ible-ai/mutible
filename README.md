@@ -11,7 +11,7 @@ Quickly explore your files, open and render just about anything, edit it in real
 
 mutible is a small native app for macOS and Linux, with no Electron and no third-party libraries. Code opens in an editor with language servers behind it, Markdown and LaTeX as pages you can edit, and PDFs, pictures, video, spreadsheets, and databases in viewers of their own. A terminal, a browser, a git panel, and a dashboard of what your Claude Code sessions did are a keystroke away.
 
-The operating system's own components show web pages, PDFs, video, and documents such as Word and Keynote files; the rest, from the editor to the Markdown renderer, is written from scratch. On the Mac it is a download of under 4 MB, and on the same work it used about a quarter of the memory of VS Code, Chrome, and Preview together.
+The operating system's own components show web pages, PDFs, video, and documents such as Word and Keynote files; the rest, from the editor to the Markdown renderer, is written from scratch. On the Mac it is a download of about 8 MB, and on the same work it used less than half the memory of VS Code, Chrome, and Preview together, or about a sixth leaving out the language server both run.
 
 ![Clicking through the demo folder in mutible](docs/demos/tour.gif)
 
@@ -83,14 +83,14 @@ Settings are one text file, opened by <kbd>⌘,</kbd> and applied when saved. Ev
 
 The benchmark is a simple workload on this repository: clangd on a C++ file, some work in the terminal, typesetting a LaTeX document, and loading a web page. Both sides run the same clangd.
 
-On the Mac, the numbers are the RAM footprint on an M3 Mac with 16 GB, measured after a minute of settling, on 21 September 2026 with mutible 1.3.3, VS Code 1.107.1, and Chrome 153:
+On the Mac, the numbers are the physical footprint, the median of five samples after a minute of settling, on an M3 Mac with 16 GB and macOS 27, on 5 December 2026 with mutible 1.6.30, VS Code 1.107.1, and Chrome 158:
 
-|   | Memory |
-| --- | --- |
-| mutible | 320 MB |
-| VS Code, Chrome and Preview | 1,283 MB |
+|   | Memory | Without clangd |
+| --- | --- | --- |
+| mutible | 765 MB | 208 MB |
+| VS Code, Chrome and Preview | 1,786 MB | 1,213 MB |
 
-mutible has gained many features since 1.3.3 and has not been measured again on the Mac. On disk, Mutible.app 1.5.15 is 8.6 MB and Visual Studio Code.app 1.107.1 is 659 MB.
+On disk, Mutible.app 1.6.30 is 19 MB and Visual Studio Code.app 1.107.1 is 659 MB.
 
 On Linux, the numbers are the proportional set size (PSS), the median of five samples after a minute of settling, on an i7-8550U with Ubuntu 26.04 and a virtual display with no GPU, on 14 November 2026 with mutible 1.5.24, VS Code 1.145.2, Chrome 157, and Papers 50.2:
 
@@ -100,6 +100,27 @@ On Linux, the numbers are the proportional set size (PSS), the median of five sa
 | VS Code, Chrome and Papers | 2,081 MB | 1,578 MB |
 
 The two systems count memory differently, so compare each table only within itself. `make membench-mac` and `make membench-linux` run the workload on scratch profiles, so you can measure the version you have.
+
+## Speed
+
+The task benchmark drives mutible, VS Code, and Zed through the same twelve tasks with posted keys and clicks, and times each step from its last input to the moment its result showed, read through the Accessibility API, the disk, git, or the screen. The first six tasks are mutible's own features; the last six are ones where VS Code and Zed are expected to be strong. Memory is the peak physical footprint of the app with its helpers and language servers during the task. On an M3 Mac with 16 GB, on 5 December 2026 with mutible 1.6.30, VS Code 1.107.1, and Zed 1.29.2:
+
+| Task | mutible | VS Code | Zed |
+| --- | --- | --- | --- |
+| Stage one hunk from the uncommitted changes | 0.38 s, 138 MB | 0.40 s, 895 MB | 2.11 s, 557 MB |
+| Show a PDF, PNG, MP4, CSV, notebook, and SQLite file | 1.30 s, 216 MB | 8.71 s, 1,197 MB (the CSV as text) | 4.90 s, 262 MB (three refused, two as text) |
+| Stop a server left running on a port | 0.15 s, 50 MB | no such view | no such view |
+| Open a localhost page in the app | 0.26 s, 344 MB | 0.54 s, 796 MB | no browser |
+| Open a 500 MB log and find a line near its end | 2.13 s, 1,174 MB | 4.10 s, 1,412 MB | 1.96 s, 5,357 MB |
+| Open a file from Finder, ready to type | 0.25 s, 271 MB | 1.28 s, 719 MB | 0.68 s, 432 MB |
+| Go to a definition in another file | 0.48 s, 320 MB | 0.48 s, 1,557 MB | 1.34 s, 522 MB |
+| Rename a function across three files | 0.75 s, 376 MB | 0.66 s, 1,640 MB | 2.46 s, 488 MB |
+| Replace a string in three files | 0.31 s, 69 MB | 1.34 s, 781 MB | 1.26 s, 558 MB |
+| Open a file as it was in an older commit | 0.21 s, 114 MB | 0.55 s, 873 MB | 1.82 s, 487 MB |
+| Switch to a light theme | 0.05 s, 68 MB | 0.25 s, 810 MB | 0.07 s, 278 MB |
+| Rename a variable with a cursor on each use | 0.24 s, 538 MB | 0.23 s, 814 MB | 0.70 s, 457 MB |
+
+mutible was the fastest, or within 10% or a tenth of a second of the fastest, on all twelve tasks, and had the lowest peak memory on eleven. Its rename timed out on the first run and took 0.75 s when that task was run again on its own. `make taskbench-mac` runs the benchmark on your own Mac; it takes over the screen while it runs, and the terminal it runs in needs Accessibility permission.
 
 ## Get started
 

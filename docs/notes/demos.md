@@ -72,8 +72,10 @@ named for it (`-mac`, `-linux`).
 
 - **Mac**: `scripts/membench-mac.sh` and `tools/procmem-mac.c` (built as
   `build/procmem-mac`): VS Code + Chrome + Preview against mutible, summing
-  the physical footprint (`proc_pid_rusage`; 320 MB against 1,283 MB on
-  2026-09-21, in the README). A process belongs to a side by parent or
+  the physical footprint (`proc_pid_rusage`; 765 MB against 1,786 MB on
+  2026-12-05 with 1.6.30, in the README; 320 against 1,283 on 2026-09-21
+  with 1.3.3, when clangd on tests/run_tests.cpp took 87 MB, not 557,
+  and mutible itself 154, not 109). A process belongs to a side by parent or
   responsible pid (WebKit's helpers are launchd's children); a shell-launched
   app makes the terminal responsible, so mutible starts with `open -n -g
   --env`. `mac/src/Bench.mm` resolves paths like the tree; a tiny VS Code
@@ -299,9 +301,11 @@ clicks, ScreenCaptureKit and Vision read the screen.
   scratch HOME macOS shows "Keychain Not Found" (SecurityAgent, on the
   owner's screen, one per launch) and VS Code's main thread waits on it,
   ignoring SIGTERM. The first run's 90 s launch timeouts were this.
-  `--use-mock-keychain` (Chromium's switch) avoids it. If such a dialog is
-  ever left up, press only its Cancel; "Reset To Defaults" resets the
-  owner's keychain.
+  `--use-mock-keychain` (Chromium's switch) avoids it. membench-mac
+  lacked it until 2026-12-05, when the dialog held VS Code's terminal and
+  the run "gave up waiting for tectonic". If such a dialog is ever left
+  up, press only its Cancel; "Reset To Defaults" resets the owner's
+  keychain.
 - **Electron's AX tree**: set `AXManualAccessibility` on a starting app and
   the request is lost; set later, the tree takes seconds, and meanwhile
   the app lists its application element among its windows and as its own
