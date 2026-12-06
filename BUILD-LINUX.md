@@ -1585,6 +1585,12 @@ that are files, databases made with the C API) on Xvfb. The details are in
   each follows the other without jumps. Move the caret into a block far
   from the view. Double-click text and a table cell in the pane, edit, and
   commit; Ctrl+Z in the source undoes it. Click a task box.
+- [ ] Task boxes on a long page (HANDOFF item 186): a TODO file of a few
+  hundred lines on its page (Ctrl+Shift+V), scrolled halfway. Click boxes
+  with the mouse, then Ctrl+Z: the page does not move or flicker, the box
+  and the struck-through text look as after Ctrl+Shift+V twice. Open a
+  `<details>` block far down: it comes back to the same place after a
+  frame or two of the page's top. Click a box in the page to the side.
 - [ ] Math (item 58) with a real tectonic: a page with inline and display
   formulas. Check that they typeset, the sizes next to the text (sizes are
   a guess, 1 bp is 1.4 px, and do not follow the editor's font size), the

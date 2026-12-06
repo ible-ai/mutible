@@ -74,6 +74,21 @@ from an idle did not grow it, as the list view it hangs from places its
 children by hand, so `FileTree::onRightClick` pops the menu up from an
 idle, once the lines are in.
 
+A text view's adjustment sending "changed" with a range that holds an
+offset says nothing about a buffer just replaced: GTK's size-allocate sends
+one with the old text's upper bound still set (13,457 px against a 642 px
+page), before it measures the new text, and in the same allocation scrolls
+to the new text's first line, where `gtk_text_buffer_set_text` put its top
+line. The Markdown page held its scroll offset that way after a render, so
+a click on a task box in a long page went back to its top (the owner's
+report, item 186). A page rendered again keeps its top line by source line
+through `settleOnPlace` (`Editor::rerenderPreview`), and a change that only
+ticks boxes is drawn in place with no render (`Editor::tickPageInPlace`);
+`gtk_text_view_scroll_to_mark` on a page just rendered landed on the wrong
+line. Whether a view stayed put is a count of the frames drawn (the frame
+clock's after-paint): the final scroll passed on lucky runs while the page
+had been drawn at its top first (task_boxes).
+
 ## Traps
 
 Each trap's first sentence, in the order it appears above; the whole
@@ -84,3 +99,4 @@ text is in place in its section.
 - The Linux port: GTK keeps a list scrolled sideways anchored at its rows' far end: a tree a drag's autoscroll had nudged 9 px right jumped to 236 px when a font change made its rows wider, every name out of view, a blank tree that failed font_sizes in CI's order only (behind tree_drags, eleven suites earlier; item 183).
 - The Linux port: Two `query-tooltip` handlers on one widget: GTK runs them in the order they were connected and stops at the first that returns TRUE, so the editor's URL hint (`EditorUrls`) is connected in the Editor's constructor, before the language server's, made later in main.cpp (item 185). Two capture-phase click gestures on one widget both get "pressed" for the same press, whichever claims it (item 185).
 - The Linux port: A popover menu takes its size as it pops up, and GTK shows or hides its section lines afterwards, in an idle of its own: a section that `hidden-when` had just made visible brought two lines after the size was taken, and under X11 the tree's menu came up 26 px short, Adjust Settings… scrolled out of view (adjust_settings, item 182).
+- The Linux port: A text view's adjustment sending "changed" with a range that holds an offset says nothing about a buffer just replaced: GTK's size-allocate sends one with the old text's upper bound still set, before it measures the new text, and in the same allocation scrolls to the new text's first line (the Markdown page after a click on a task box, item 186).

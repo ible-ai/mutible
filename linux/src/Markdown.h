@@ -115,6 +115,16 @@ bool parseDetailsLink(const std::string& url, int* line, bool* open);
 // cells and task boxes report follow.
 void shiftLines(Page& page, int delta);
 
+// The task at source `line` ticked or cleared in the source, nothing else
+// changed: its box on the page set to match and its own text muted and
+// struck through or not, as render() draws it, in the buffer as it stands
+// (the rest of the page is not touched, so the view does not move).
+// `lastLine` is the item's last source line (its continuation lines).
+// False, with nothing changed, when the page has no box for `line` or the
+// task's text runs onto another line of the page (a hard line break):
+// render the page again then.
+bool setTaskChecked(GtkTextBuffer* buffer, const Page& page, int line, int lastLine, bool checked);
+
 // Replace the buffer's contents with the rendered Markdown.
 Page render(GtkTextView* view, GtkTextBuffer* buffer, const std::string& source,
             const Hooks& hooks);
