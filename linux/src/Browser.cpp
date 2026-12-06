@@ -213,8 +213,17 @@ Browser::Browser(const std::string& homeUrl) : home_(homeUrl) {
     g_signal_connect(root_, "map", G_CALLBACK(+[](GtkWidget*, gpointer p) {
         Browser* self = static_cast<Browser*>(p);
         self->shown_ = true;
-        if (self->tabs_.empty()) self->newTab(self->home_);   // a pane shown after its last tab closed
-        else self->applyLive();
+        if (self->tabs_.empty()) {
+            // A pane shown with no tabs (never opened, or its last tab
+            // closed) gets the home page in a tab, behind the page that was
+            // on show: `browse` shows the agent page, then the pane, and the
+            // new tab's selectTab put Yours back over it (HANDOFF 188).
+            const bool agent = self->agentPageShown();
+            self->newTab(self->home_);
+            if (agent) self->showAgentPage(true);
+        } else {
+            self->applyLive();
+        }
     }), this);
     // Adjust Settings… in the toolbar's right click and the address bar's
     // editing menu, as on the Mac (PARITY.md 2.11); the page's is below.

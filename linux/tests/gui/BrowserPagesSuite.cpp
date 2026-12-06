@@ -11,6 +11,8 @@
 //   - a page that is not local (about:blank) gives no text;
 //   - the keyboard in the pane keeps the agent page from being shown
 //     (pane_busy); the switcher's buttons and the x work with real clicks;
+//   - browse into a hidden pane with no tabs shows it on the agent page, a
+//     home tab behind Yours; opened by hand with none, it shows the home page;
 //   - open-url puts a local page in the user's page, and anything else goes
 //     to the fallback (a recorder here, xdg-open in life); BROWSER in the
 //     app's terminal names the script that does it.
@@ -325,6 +327,80 @@ MC_GUI_SUITE(browser_pages) {
     MCGuiWait("no agent page answered", 15, [] { return gRun->done; });
     MCGuiStep("page --text now has no agent page", [] { GCHECK(gRun->exitCode != 0); });
 
+    // ---- browse into a pane with no tabs (HANDOFF 188)
+    // A pane shown with no tabs (never opened, or its last tab closed) makes
+    // a home tab when it maps, and showing that tab put Yours back over the
+    // agent page browse had just shown: the page loaded, out of sight.
+    MCGuiStep("every tab is closed, which hides the pane", [] {
+        while (browser()->tabCount() > 0) browser()->closeTab(0);
+        gtk_widget_grab_focus(MCGuiApp().editor->textView());
+    });
+    MCGuiWait("the pane is hidden", 10, [] { return !MCGuiApp().layout->browserShown(); });
+    MCGuiStep("browse --wait a served page into the hidden pane", [] {
+        GCHECK(browser()->tabCount() == 0);
+        gRun = client({"browse", "--wait", "http://127.0.0.1:" + std::to_string(gPort) + "/ok"}, appEnv());
+    });
+    MCGuiWait("browse into no tabs answered", 30, [] { return gRun->done; });
+    MCGuiStep("the pane is shown on the agent page, loaded, a home tab behind Yours", [] {
+        PageProbe* agent = browser()->agentProbe();
+        MCGuiNote("exit %d, pane shown %d, mapped %d, agent page shown %d, Agent pressed %d, "
+                  "tabs %d (first %s), agent page at %s",
+                  gRun->exitCode, (int)MCGuiApp().layout->browserShown(),
+                  (int)gtk_widget_get_mapped(browser()->widget()), (int)browser()->agentPageShown(),
+                  (int)gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(browser()->agentButton())),
+                  browser()->tabCount(), browser()->tabUrl(0).c_str(),
+                  agent ? agent->url().c_str() : "(none)");
+        GCHECK(gRun->exitCode == 0);
+        GCHECK(has(gRun->out, "200"));
+        GCHECK(MCGuiApp().layout->browserShown());
+        GCHECK(gtk_widget_get_mapped(browser()->widget()));
+        GCHECK(browser()->agentPageShown());
+        GCHECK(gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(browser()->agentButton())));
+        GCHECK(agent && has(agent->url(), "/ok"));
+        GCHECK(browser()->tabCount() == 1);
+        GCHECK_EQ_STR(browser()->tabUrl(0), "about:blank");   // MUTIBLE_BROWSER_HOME in the checks
+        gRun = client({"page", "--text"});
+    });
+    MCGuiWait("its text answered", 15, [] { return gRun->done; });
+    MCGuiStep("the text is the served page's", [] { GCHECK(has(gRun->out, "served fine")); });
+    // Opened by hand with no tabs, the pane still shows the home page on
+    // Yours: with the agent page there but Yours on show, and with none.
+    MCGuiStep("Yours is shown and the last tab closed again", [] {
+        browser()->showAgentPage(false);
+        while (browser()->tabCount() > 0) browser()->closeTab(0);
+        gtk_widget_grab_focus(MCGuiApp().editor->textView());
+    });
+    MCGuiWait("the pane is hidden again", 10, [] { return !MCGuiApp().layout->browserShown(); });
+    MCGuiStep("the pane is opened by hand", [] {
+        g_action_group_activate_action(G_ACTION_GROUP(MCGuiApp().window), "togglebrowser", nullptr);
+    });
+    MCGuiWait("it is shown with a tab", 10, [] {
+        return MCGuiApp().layout->browserShown() && browser()->tabCount() == 1;
+    });
+    MCGuiStep("the home page on Yours, the agent page kept behind Agent", [] {
+        GCHECK(!browser()->agentPageShown());
+        GCHECK(browser()->hasAgentPage());
+        GCHECK(gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(browser()->yoursButton())));
+        GCHECK_EQ_STR(browser()->tabUrl(0), "about:blank");
+        browser()->closeAgentPage();
+        while (browser()->tabCount() > 0) browser()->closeTab(0);
+        gtk_widget_grab_focus(MCGuiApp().editor->textView());
+    });
+    MCGuiWait("hidden with no agent page", 10, [] { return !MCGuiApp().layout->browserShown(); });
+    MCGuiStep("opened by hand once more", [] {
+        g_action_group_activate_action(G_ACTION_GROUP(MCGuiApp().window), "togglebrowser", nullptr);
+    });
+    MCGuiWait("shown with a tab again", 10, [] {
+        return MCGuiApp().layout->browserShown() && browser()->tabCount() == 1;
+    });
+    MCGuiStep("the home page, no switcher", [] {
+        GCHECK(!browser()->agentPageShown());
+        GCHECK(!gtk_widget_get_visible(browser()->switcher()));
+        GCHECK_EQ_STR(browser()->tabUrl(0), "about:blank");
+        gtk_widget_grab_focus(MCGuiApp().editor->textView());
+    });
+    MCGuiWait("the home tab's page is made", 30, [] { return browser()->userProbe() != nullptr; });
+
     // ---- open-url and BROWSER
     MCGuiStep("open-url of a local page", [] {
         gRun = client({"open-url", "file://" + MCGuiProjectFile("agent-page.html")},
@@ -333,8 +409,13 @@ MC_GUI_SUITE(browser_pages) {
                        {"MUTIBLE_OPEN_FALLBACK", gRecorder}});
     });
     MCGuiWait("open-url answered", 30, [] { return gRun->done; });
+    // Landed is the page's title, not its address: WebKit gives the address
+    // asked for at once, and a tab whose first page (the home page, just
+    // made above) has not finished goes back to that page's address until
+    // it has, and the file's load commits after it.
     MCGuiWait("it lands in the user's page", 30, [] {
-        return has(browser()->userProbe()->url(), "agent-page.html");
+        return has(browser()->userProbe()->url(), "agent-page.html") &&
+               browser()->userProbe()->title() == "Agent page";
     });
     MCGuiStep("nothing went to the fallback; a remote address does", [] {
         GCHECK(gRun->exitCode == 0);
