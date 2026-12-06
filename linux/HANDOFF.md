@@ -62,6 +62,11 @@ session releases what is listed and clears it.
   definition (`TermLinks::urlAt`, item 185; the Mac's after, ROADMAP.md).
   The terminal's URLs, on both systems, now end at an unmatched `]` and
   leave Markdown's `**` out.
+- GTK: a click on a task box in a long Markdown page keeps the page where it
+  was (it went back to the top), and so do Ctrl+Z in the page, a file
+  ticked on disk by an agent, and a `<details>` block opened or closed; a
+  box clicked in the page to the side no longer jumps the pane to the
+  source's caret (item 186).
 
 ## Where it stands
 
@@ -10141,3 +10146,100 @@ definition. No setting and no command.
 
 The Mac's half (⌘-click, through `TermLinks::urlAt` and
 `TermLinks::restHint(true, "")`) is in `ROADMAP.md`.
+
+### 186. A click on a task box keeps the Markdown page where it was (December 2026)
+
+The owner's (2026-12-06): "When I click on a box within a TODO list-style
+markdown file, it brings me to the top of the page rather than keeping my
+focus as it was before clicking. For long documents, this is quite
+annoying."
+
+- **Why.** A click on a box changed the source and rendered the page again
+  (`Editor::rerenderPreview`), which replaced the page's whole buffer and
+  held the old scroll offset (`holdScrollOffset`): set again on each
+  "changed" of the vertical adjustment until its range could hold it. With
+  the hold's every step logged: GtkTextView's size-allocate after the
+  render sent a "changed" (a `g_object_set` on the adjustment) while the
+  old page's upper bound was still set, 13,457 px against a 642 px page,
+  so the hold took the offset as reached and stopped, and in the same
+  allocation GTK set the value to 8, the new page's first line
+  (`gtk_text_buffer_set_text` had moved its top-line mark there). Which
+  "changed" comes first varies: in one run the click got its first one with
+  the new, short range and was held through 268 more (the page drawn at its
+  top, then scrolled down over 171 ms) and the Ctrl+Z after it went to the
+  top; in the next the click itself went from 6,424 px to 5. In a plain
+  GtkTextView (a test program, 80 parts of tasks) a hold that did last left
+  at the old offset whatever line GTK's half laid out page had there: 8,023
+  px instead of 4,909, its top line 1,400 characters further on.
+- **In place.** A change to the page's source that only ticks or clears
+  task boxes (the one character between a task's brackets, as
+  `MarkdownTasks::boxOnLine` finds it, at most one a line and 16 in all) is
+  shown where the page stands: `Editor::tickPageInPlace` finds the boxes,
+  and `Markdown::setTaskChecked` sets each one's check button and puts the
+  task's own text in or out of the done style (`md_done`, from after the
+  marker's space to the newline closing the item, as `renderRuns` applies
+  it). Nothing is laid out again, so nothing moves, and the keyboard stays
+  in the page. It serves a click on a box, Ctrl+Z and Ctrl+Shift+Z of one
+  in the page, and the file ticked on disk by a script or an agent
+  (`documentWillReload` keeps the text the page showed). Any other change,
+  a task in a closed `<details>`, or a task whose text a hard line break
+  carries onto a second line of the page, is rendered again.
+- **Rendered again.** `rerenderPreview` (the block editor's edit, its undo,
+  a `<details>` block opened or closed, a setting, a formula or diagram
+  arriving, the file read again) keeps the page's top line instead of the
+  offset: found again in the new page by the source line it shows (and the
+  characters past that line's first on the page, since the text before it
+  may have changed: a formula typeset), and put back with how far into it
+  the view started by `settleOnPlace`, as a tab shown again is, which gives
+  way to the user scrolling or pressing. GTK still draws the new page's top
+  for a frame or two first (two of 28 frames when the `<details>` block
+  opens); a render that kept the rest of the buffer, as the side pane's
+  pieces do, would not. `holdScrollOffset` is left only for the source's
+  own reload, which splices the buffer rather than replacing it.
+- **The page to the side.** A box clicked there sent the pane to the
+  source's caret (in the check, to the pane's top) until its render 0.3 s
+  later brought it back near where it was (23 px off):
+  `applySourceFromPane`'s splice moved the source's caret, and the pane's
+  handlers on the source buffer (`syncSide`) took that for the caret going
+  elsewhere and the splice for typing, so the source led after the render.
+  They are blocked for the pane's own edits (a box, a block edited over the
+  pane), which schedule its render themselves; the pane stays where the
+  user had it.
+- **Checked.** The new `task_boxes` suite (TaskBoxesSuite.cpp), on a
+  650-line file of tasks with a closed `<details>` block, with real clicks:
+  the full page scrolled to its middle, a click on the box nearest the
+  view's middle ticks the task (the tab unsaved), the box shows checked and
+  the text done, the scroll never more than 20 px from where it was and the
+  clicked task's line within 20 px of its place on every frame drawn (from
+  the frame clock's after-paint), the keyboard still in the page; Ctrl+Z
+  takes the tick back the same way, the file clean; the file ticked on disk
+  is followed the same way; a click on the summary, scrolled to the middle,
+  opens the block, and once settled the scroll and the task line above it
+  are where they were; the page to the side scrolled to its middle, a click
+  on a box ticks the task and the pane shows it, the pane unmoved on every
+  frame and the source's scroll as it was. Each case notes its scroll, how
+  far it went and its frames drawn elsewhere. Against the old code: 20 of
+  its 42 checks fail, the click taking the page from 6,424 px to 5 ("task
+  40b" from 317 px to 6,736, on all 24 frames drawn), Ctrl+Z, the disk's
+  tick and the summary to 5, 5 and 14, the pane to 6,418 by way of 0. With
+  the fix 0.0 px moved and no frame elsewhere for the click, Ctrl+Z, the
+  disk and the pane, the summary back at 8,919 exactly; three runs alike.
+  tabs (its click on a box and Ctrl+Z), edit_boxes, markdown_details,
+  markdown_side, markdown_side_edit, markdown_side_sync, markdown_tables,
+  markdown_alerts, markdown_math, mermaid, export_html, preview_tabs,
+  sessions, zoom, tab_viewers, undo_history and themes pass.
+- **Traps.** A text view's adjustment sending "changed" with a range that
+  holds an offset says nothing about the new buffer: GTK's size-allocate
+  sends one with the old page's upper bound still set, before it measures
+  the new text. `gtk_text_buffer_set_text` puts GtkTextView's top line at
+  the buffer's start, and the next layout scrolls there.
+  `gtk_text_view_scroll_to_mark` on a page just rendered, every line still
+  unmeasured, landed on the wrong line (the test program: character 612
+  for 2,194), and did not spare the first frame either. To see what the
+  user saw, count frames: a check of the final scroll passed on the old
+  code's lucky runs, and the hold's 268 steps from the top were invisible
+  to it.
+- **Not verified.** A real mouse and the look: the tick drawn in place (the
+  box and the struck-through text) against a render's, on the owner's
+  screen; the frame or two of the page's top when a `<details>` block opens
+  or the block editor applies an edit far down a page.

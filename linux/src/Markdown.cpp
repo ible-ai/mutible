@@ -399,6 +399,59 @@ void Markdown::shiftLines(Page& page, int delta) {
     }
 }
 
+bool Markdown::setTaskChecked(GtkTextBuffer* buffer, const Page& page, int line, int lastLine,
+                              bool checked) {
+    GtkWidget* box = nullptr;
+    for (const Embed& e : page.embeds) {
+        auto* t = e.widget ? static_cast<TaskInfo*>(g_object_get_data(G_OBJECT(e.widget), "md-task"))
+                           : nullptr;
+        if (t && t->line == line && GTK_IS_CHECK_BUTTON(e.widget)) {
+            box = e.widget;
+            break;
+        }
+    }
+    if (!box) return false;
+    // Where it is anchored: its span, one character of its line (renderRuns'
+    // anchorWidget), between the marker's text before the box and the space
+    // after it, each a span of their own.
+    size_t k = 0;
+    int at = -1;
+    for (; k < page.spans.size() && at < 0; k++) {
+        const Span& s = page.spans[k];
+        if (s.line != line || s.end != s.start + 1) continue;
+        GtkTextIter it;
+        gtk_text_buffer_get_iter_at_offset(buffer, &it, s.start);
+        GtkTextChildAnchor* anchor = gtk_text_iter_get_child_anchor(&it);
+        if (!anchor) continue;
+        guint n = 0;
+        GtkWidget** widgets = gtk_text_child_anchor_get_widgets(anchor, &n);
+        for (guint i = 0; i < n; i++)
+            if (widgets[i] == box) at = s.start;
+        g_free(widgets);
+    }
+    if (at < 0) return false;
+    // `k` is the span after the box's: the marker's space, which is not done text.
+    int from = at + 1;
+    if (k < page.spans.size() && page.spans[k].start == from && page.spans[k].line == line)
+        from = page.spans[k].end;
+    GtkTextIter a, b;
+    gtk_text_buffer_get_iter_at_offset(buffer, &b, at);
+    if (!gtk_text_iter_ends_line(&b)) gtk_text_iter_forward_to_line_end(&b);
+    const int to = gtk_text_iter_get_offset(&b);
+    // The item's runs end with the newline closing it, not done text, at the
+    // line's end; a run of the item past it is on a line of its own.
+    for (size_t j = k; j < page.spans.size(); j++) {
+        const Span& s = page.spans[j];
+        if (s.line < line || s.line > lastLine) break;
+        if (s.start > to) return false;
+    }
+    gtk_check_button_set_active(GTK_CHECK_BUTTON(box), checked);
+    gtk_text_buffer_get_iter_at_offset(buffer, &a, std::min(from, to));
+    if (checked) gtk_text_buffer_apply_tag_by_name(buffer, "md_done", &a, &b);
+    else gtk_text_buffer_remove_tag_by_name(buffer, "md_done", &a, &b);
+    return true;
+}
+
 namespace {
 
 std::string escaped(const std::string& s) {

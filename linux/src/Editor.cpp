@@ -1178,6 +1178,8 @@ bool Editor::documentChangedOnDisk(Document* d) {
 }
 
 void Editor::documentWillReload(Document* d) {
+    reloadPage_ = d == active_ && inMarkdownPage();
+    reloadPageText_ = reloadPage_ ? d->text() : std::string();
     reloadKeep_ = d == active_ && buffer_ == d->buffer();
     if (!reloadKeep_) return;
     reloadH_ = gtk_adjustment_get_value(
@@ -1188,10 +1190,11 @@ void Editor::documentWillReload(Document* d) {
 
 namespace {
 // An adjustment's value, put back as soon as its range reaches it. GTK lays
-// out in idle slices, so right after a reload or a render the range may still
-// be short and set_value clamps; a low-priority idle ran before the layout on
-// a slow runner. This sets it now and again on each "changed" until the range
-// holds the value (or 3 s pass, so a shorter file gives up).
+// out in idle slices, so right after a reload the range may still be short
+// and set_value clamps; a low-priority idle ran before the layout on a slow
+// runner. This sets it now and again on each "changed" until the range holds
+// the value (or 3 s pass, so a shorter file gives up). Not for a Markdown
+// page rendered again (rerenderPreview has why).
 struct ScrollHold {
     GtkAdjustment* adj;
     double want;
@@ -1227,8 +1230,13 @@ void holdScrollOffset(GtkAdjustment* adj, double want) {
 }  // namespace
 
 void Editor::documentReloaded(Document* d) {
-    // A Markdown page shows the file's new text.
-    if (d == active_ && inMarkdownPage()) rerenderPreview();
+    // A Markdown page shows the file's new text: boxes ticked by a script
+    // or an agent in place, anything else by a render.
+    if (d == active_ && inMarkdownPage() &&
+        !(reloadPage_ && tickPageInPlace(reloadPageText_, d->text())))
+        rerenderPreview();
+    reloadPage_ = false;
+    reloadPageText_.clear();
     if (reloadKeep_) {
         reloadKeep_ = false;
         holdScrollOffset(gtk_scrolled_window_get_hadjustment(GTK_SCROLLED_WINDOW(scroller_)),
@@ -2428,13 +2436,109 @@ void Editor::notePreviewRest() {
     }, this);
 }
 
-// Rendered again in place (an edit from the preview, its undo, a setting):
-// the same scroll offset, set now and again as the new text is laid out.
+// Rendered again in place (an edit from the preview, its undo, a <details>
+// block opened, a setting, the file read again): the line at the top of the
+// view stays at the top. The render replaces the whole buffer, so GTK lays
+// the page out again from its first line, lazily, and keeps whatever line is
+// at the top in place as it goes. Until item 186 the old scroll offset was
+// held instead, set again on each "changed" of the adjustment until its range
+// could hold it; but GTK's size-allocate sends a "changed" while the old
+// page's upper bound is still set, which ended the hold at once, and in the
+// same allocation GTK put the view at the new page's first line: a long page
+// went back to its top after a click on a task box or a Ctrl+Z (the owner's
+// report). Even when the hold lasted, it left at the offset whatever line
+// GTK's half laid out page had there. So the top line is found again by its
+// source line (the page's text before it may have changed: a formula
+// typeset, a block edited) and put back as a tab's place is (settleOnPlace),
+// which gives way to the user scrolling.
 void Editor::rerenderPreview() {
-    GtkAdjustment* v = gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(scroller_));
-    const double keep = gtk_adjustment_get_value(v);
+    Document* d = active_;
+    if (!d) return;
+    GtkTextView* tv = GTK_TEXT_VIEW(view_);
+    // The page's line at the top of the view and how far into it the view
+    // starts; while an earlier place is still coming back, that place.
+    int top = -1, into = 0;
+    if (placeTick_ && placeMark_ && !placeFollowCaret_ &&
+        gtk_text_mark_get_buffer(placeMark_) == buffer_ && buffer_ == d->page()) {
+        GtkTextIter it;
+        gtk_text_buffer_get_iter_at_mark(buffer_, &it, placeMark_);
+        top = gtk_text_iter_get_offset(&it);
+        into = placeInto_;
+    } else if (buffer_ == d->page()) {
+        GdkRectangle vis;
+        gtk_text_view_get_visible_rect(tv, &vis);
+        if (vis.height > 0 && vis.y > 0) {
+            GtkTextIter it;
+            int lineTop = 0;
+            gtk_text_view_get_line_at_y(tv, &it, vis.y, &lineTop);
+            top = gtk_text_iter_get_offset(&it);
+            into = vis.y - lineTop;
+        }
+    }
+    // That line as the source line it shows and how far past that line's
+    // first character on the page it starts.
+    int line = -1, past = 0;
+    if (top >= 0) {
+        const Markdown::Page& was = d->pageInfo();
+        for (const Markdown::Span& sp : was.spans)
+            if (sp.end > top && sp.line >= 0) {
+                line = sp.line;
+                break;
+            }
+        if (line >= 0) past = top - was.offsetForLine(line, gtk_text_buffer_get_char_count(buffer_));
+    }
     renderPreview();
-    holdScrollOffset(v, keep);
+    if (top < 0) return;
+    const int count = gtk_text_buffer_get_char_count(buffer_);
+    const int at = line >= 0 ? d->pageInfo().offsetForLine(line, count) + past : top;
+    GtkTextIter it;
+    gtk_text_buffer_get_iter_at_offset(buffer_, &it, std::max(0, std::min(at, count)));
+    gtk_text_iter_set_line_offset(&it, 0);
+    settleOnPlace(gtk_text_buffer_create_mark(buffer_, nullptr, &it, TRUE), into);
+}
+
+// A box clicked, its Ctrl+Z, the file ticked on disk by a script or an
+// agent: when all the source change is task boxes ticked or cleared (the one
+// character between a task's brackets, MarkdownTasks::boxOnLine), the page
+// is changed where it stands, each box set and its text's style with it.
+// Nothing moves: a render, however well its place is kept, shows the page's
+// top for a frame or two while GTK lays it out again.
+bool Editor::tickPageInPlace(const std::string& before, const std::string& after) {
+    if (!inMarkdownPage() || active_->isNotebook() || before.size() != after.size()) return false;
+    const auto boxChar = [](char c) { return c == ' ' || c == 'x' || c == 'X'; };
+    const size_t first = (size_t)(std::mismatch(before.begin(), before.end(), after.begin()).first -
+                                  before.begin());
+    if (first == before.size()) return false;
+    std::vector<std::pair<int, size_t>> changed;   // source line, byte
+    int line = (int)std::count(before.begin(), before.begin() + (long)first, '\n');
+    for (size_t k = first; k < before.size(); k++) {
+        if (before[k] != after[k]) {
+            if (!boxChar(before[k]) || !boxChar(after[k]) ||
+                (!changed.empty() && changed.back().first == line))
+                return false;
+            changed.emplace_back(line, k);
+        }
+        if (before[k] == '\n') line++;
+    }
+    // Each box is found by a parse of the text: for many at once, one render costs less.
+    if (changed.size() > 16) return false;
+    std::vector<std::pair<int, bool>> ticks;   // source line, checked
+    for (const auto& c : changed) {
+        const MarkdownTasks::Box box = MarkdownTasks::boxOnLine(after, c.first);
+        if (!box.found || box.mark != c.second) return false;
+        if ((before[c.second] == ' ') != (after[c.second] == ' '))
+            ticks.emplace_back(c.first, after[c.second] != ' ');
+    }
+    for (const auto& t : ticks) {
+        const MarkdownEdit::Block item = MarkdownEdit::blockAt(after, t.first);
+        const int last = item.kind == MarkdownEdit::Block::ListItem && item.lastLine >= t.first
+                             ? item.lastLine : t.first;
+        // A task the page does not draw (in a closed <details>), or not on
+        // one line of it: the page is rendered again.
+        if (!Markdown::setTaskChecked(buffer_, active_->pageInfo(), t.first, last, t.second))
+            return false;
+    }
+    return true;
 }
 
 // ---------------------------------------------------------------- web pictures
@@ -3062,12 +3166,28 @@ void Editor::applySourceFromPane(const std::string& source) {
     GtkTextIter c;
     gtk_text_buffer_get_iter_at_mark(buffer_, &c, gtk_text_buffer_get_insert(buffer_));
     const int line = gtk_text_iter_get_line(&c), col = gtk_text_iter_get_line_offset(&c);
+    // The pane stays where it is for its own edit (a box clicked, a block
+    // edited). Its handlers on the source buffer (syncSide) took the splice
+    // for typing, so the source led after the render, and the caret's moves
+    // in it for the caret going elsewhere, so the pane jumped to the caret's
+    // block (to the page's top, with the caret on the first lines) until the
+    // render 0.3 s later brought it back near where it was (item 186).
+    const bool pane = side_ && sideDoc_ == d && sideChanged_ && sideCaret_;
+    if (pane) {
+        g_signal_handler_block(d->buffer(), sideChanged_);
+        g_signal_handler_block(d->buffer(), sideCaret_);
+    }
     d->spliceText(source);
     d->refreshTaskCount();
     // A caret on a line the edit did not touch keeps its place.
     GtkTextIter n;
     gtk_text_buffer_get_iter_at_line_offset(buffer_, &n, line, col);
     if (gtk_text_iter_get_line(&n) == line) gtk_text_buffer_place_cursor(buffer_, &n);
+    if (pane) {
+        g_signal_handler_unblock(d->buffer(), sideChanged_);
+        g_signal_handler_unblock(d->buffer(), sideCaret_);
+        side_->schedule();
+    }
     gtk_adjustment_set_value(v, keep);
 }
 
@@ -3123,8 +3243,9 @@ void Editor::applyMarkdownSource(const std::string& source) {
     if (!d || source == d->text()) return;
     GtkAdjustment* v = gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(scroller_));
     const double keep = gtk_adjustment_get_value(v);
+    const std::string before = d->text();
     d->spliceText(source);
-    rerenderPreview();
+    if (!tickPageInPlace(before, source)) rerenderPreview();
     d->place().previewEntryV = keep;
     d->refreshTaskCount();
 }
@@ -3135,11 +3256,12 @@ void Editor::undoFromPage(bool redo) {
     Document* d = active_;
     GtkAdjustment* v = gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(scroller_));
     const double keep = gtk_adjustment_get_value(v);
+    const std::string before = d->text();
     if ((redo ? d->redo() : d->undo()) != Document::UndoResult::Done) {
         gtk_widget_error_bell(view_);
         return;
     }
-    rerenderPreview();
+    if (!tickPageInPlace(before, d->text())) rerenderPreview();
     d->place().previewEntryV = keep;
     d->refreshTaskCount();
 }

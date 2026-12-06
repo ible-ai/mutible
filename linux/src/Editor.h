@@ -703,7 +703,11 @@ private:
     void downloadTectonicForMath();
 
     void renderPreview();        // build the active Markdown page into its buffer
-    void rerenderPreview();      // the same again, at the same scroll
+    void rerenderPreview();      // the same again, its top line kept at the top
+    // A change to the page's source that only ticked or cleared task boxes,
+    // shown on the page as it stands (Markdown::setTaskChecked); false, with
+    // the page to render again, for any other change.
+    bool tickPageInPlace(const std::string& before, const std::string& after);
     void fitPage();              // size the preview's tables and pictures to the pane
     void clearPage(Document* d); // its widgets off the view first, then its page forgotten
     // Web pictures (WebImages.h): the page's pending ones are fetched after
@@ -930,6 +934,9 @@ private:
     // The scroll of the tab on show around a change from the disk.
     double        reloadH_ = 0, reloadV_ = 0;
     bool          reloadKeep_ = false;
+    // The text its page showed, when the tab on show is a Markdown page.
+    std::string   reloadPageText_;
+    bool          reloadPage_ = false;
 
     // After revealLine: the caret is checked every frame until it has stayed
     // on screen for a few frames, and scrolled to again if a layout that was
