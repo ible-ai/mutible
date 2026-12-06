@@ -96,7 +96,9 @@ with no tabs showed the agent page, then the pane, and the map put Yours
 back over it, the agent's page loaded out of sight (item 188). Here the map
 came inside `WindowLayout::showBrowser`; in a window not mapped yet it comes
 later, so reordering the caller is not enough, and the handler keeps the
-page that was on show. WebKitGTK's `webkit_web_view_get_uri` gives an
+page that was on show. New Browser Tab showed the pane and then made its
+tab, so a pane with none got two; a caller makes what the pane is to show
+before it shows the pane, as the ones that load a page do. WebKitGTK's `webkit_web_view_get_uri` gives an
 address as soon as it is asked for, but a view whose first load has not
 finished goes back to that load's address until it has, and only then
 commits the new page: a check that a page landed reads something only the
@@ -113,4 +115,4 @@ text is in place in its section.
 - The Linux port: Two `query-tooltip` handlers on one widget: GTK runs them in the order they were connected and stops at the first that returns TRUE, so the editor's URL hint (`EditorUrls`) is connected in the Editor's constructor, before the language server's, made later in main.cpp (item 185). Two capture-phase click gestures on one widget both get "pressed" for the same press, whichever claims it (item 185).
 - The Linux port: A popover menu takes its size as it pops up, and GTK shows or hides its section lines afterwards, in an idle of its own: a section that `hidden-when` had just made visible brought two lines after the size was taken, and under X11 the tree's menu came up 26 px short, Adjust Settings… scrolled out of view (adjust_settings, item 182).
 - The Linux port: A text view's adjustment sending "changed" with a range that holds an offset says nothing about a buffer just replaced: GTK's size-allocate sends one with the old text's upper bound still set, before it measures the new text, and in the same allocation scrolls to the new text's first line (the Markdown page after a click on a task box, item 186).
-- The Linux port: A "map" handler that changes what a widget shows undoes what its caller set just before showing it: the browser pane's home tab, made on a map with no tabs, put Yours back over the agent page `browse` had just shown (item 188). WebKitGTK's `webkit_web_view_get_uri` gives an address as soon as it is asked for, but a view whose first load has not finished goes back to that load's address until it has (item 188).
+- The Linux port: A "map" handler that changes what a widget shows undoes what its caller set just before showing it: the browser pane's home tab, made on a map with no tabs, put Yours back over the agent page `browse` had just shown, and New Browser Tab, showing the pane before making its tab, made two (item 188). WebKitGTK's `webkit_web_view_get_uri` gives an address as soon as it is asked for, but a view whose first load has not finished goes back to that load's address until it has (item 188).

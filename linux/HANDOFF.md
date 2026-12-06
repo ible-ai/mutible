@@ -43,7 +43,8 @@ line here; the next release clears it.
 - GTK: `mutible browse` into a window whose browser pane has no tabs (never
   opened, or its last tab closed) shows the pane on the agent page; it
   showed Yours with the home page, the agent's page loaded out of sight
-  behind Agent (item 188).
+  behind Agent; and View > New Browser Tab into such a pane makes one tab,
+  not two (item 188).
 
 ## Where it stands
 
@@ -10274,7 +10275,7 @@ suffixed formatting that makes any command fail to run."
 - **Needs the owner's keyboard:** Toshy's real Alt+T, Alt+F, Alt+C, Alt+V
   and Alt+W in the terminal now that the setting is on.
 
-### 188. `browse` into a pane with no tabs shows the agent page (December 2026)
+### 188. `browse` and New Browser Tab into a pane with no tabs (December 2026)
 
 Found by another session on 2026-12-05 with the installed binary: `mutible
 browse --wait https://example.com` into a window whose browser pane had no
@@ -10321,6 +10322,19 @@ pane", and the handler's own comment says the same.
   had not finished went back to that address until it had, then committed
   the file: "the page did not move" read about:blank one run in five. The
   wait now also wants the page's title, which only the committed page has.
+- **New Browser Tab** (View > New Browser Tab, Ctrl+T in the page,
+  `act_new_browser_tab`) had the same map behind it: it showed the pane, then
+  made its tab, so a pane hidden with no tabs got the map's home tab and then
+  its own, two tabs. It makes the tab first now, then shows the pane, as the
+  callers that load a page do, so the map finds a tab whenever it comes; the
+  keyboard still goes to the new tab's address bar. It was the only caller
+  that showed the pane and then made a tab (the bookmark menu's makes its
+  tab first). Checked in `browser_pages` (a `urlEntry()` accessor for the
+  checks): with the pane shown, and hidden with tabs, one tab more, shown
+  right of the one before, the address bar with the keyboard; hidden with no
+  tabs and an agent page on show, exactly one tab, Yours on show, the
+  address bar with the keyboard. Before the fix the last gave "tabs 0
+  before, 2 after (about:blank, about:blank)".
 - **The Mac** has no such step: `agentBrowserPane` shows the pane before
   the agent page is shown, its BrowserView is never without a tab (closing
   the last leaves an empty one), and nothing runs on show. Nothing for

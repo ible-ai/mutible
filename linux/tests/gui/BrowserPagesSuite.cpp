@@ -13,6 +13,8 @@
 //     (pane_busy); the switcher's buttons and the x work with real clicks;
 //   - browse into a hidden pane with no tabs shows it on the agent page, a
 //     home tab behind Yours; opened by hand with none, it shows the home page;
+//   - New Browser Tab makes one tab, the pane shown or hidden, with tabs or
+//     none, the keyboard in the address bar;
 //   - open-url puts a local page in the user's page, and anything else goes
 //     to the fallback (a recorder here, xdg-open in life); BROWSER in the
 //     app's terminal names the script that does it.
@@ -125,6 +127,22 @@ VteTerminal* findVte(GtkWidget* root) {
     for (GtkWidget* c = gtk_widget_get_first_child(root); c; c = gtk_widget_get_next_sibling(c))
         if (VteTerminal* hit = findVte(c)) return hit;
     return nullptr;
+}
+
+// The window's focus is in the address bar (a GtkEntry's text child).
+bool urlBarHasKeyboard() {
+    GtkWidget* focus = gtk_root_get_focus(GTK_ROOT(MCGuiApp().window));
+    GtkWidget* entry = browser()->urlEntry();
+    return focus && entry && (focus == entry || gtk_widget_is_ancestor(focus, entry));
+}
+
+void noteNewTab(const char* where, int before) {
+    std::string urls;
+    for (int i = 0; i < browser()->tabCount(); i++) urls += (i ? ", " : "") + browser()->tabUrl(i);
+    MCGuiNote("New Browser Tab, %s: tabs %d before, %d after (%s), active %d, agent page shown %d, "
+              "address bar has the keyboard %d",
+              where, before, browser()->tabCount(), urls.c_str(), browser()->activeTab(),
+              (int)browser()->agentPageShown(), (int)urlBarHasKeyboard());
 }
 
 bool isPng(const std::string& path) {
@@ -397,6 +415,54 @@ MC_GUI_SUITE(browser_pages) {
         GCHECK(!browser()->agentPageShown());
         GCHECK(!gtk_widget_get_visible(browser()->switcher()));
         GCHECK_EQ_STR(browser()->tabUrl(0), "about:blank");
+        gtk_widget_grab_focus(MCGuiApp().editor->textView());
+    });
+
+    // ---- New Browser Tab makes one tab, wherever the pane was (HANDOFF 188)
+    // The action showed the pane, then made its tab: a pane hidden with no
+    // tabs made a home tab of its own on the map first, two tabs.
+    static int before = 0, activeBefore = 0;
+    MCGuiStep("New Browser Tab with the pane shown", [] {
+        before = browser()->tabCount();
+        activeBefore = browser()->activeTab();
+        g_action_group_activate_action(G_ACTION_GROUP(MCGuiApp().window), "newbrowsertab", nullptr);
+    });
+    MCGuiStep("one tab more, shown, the keyboard in the address bar", [] {
+        noteNewTab("pane shown", before);
+        GCHECK(browser()->tabCount() == before + 1);
+        GCHECK(browser()->activeTab() == activeBefore + 1);
+        GCHECK(urlBarHasKeyboard());
+        g_action_group_activate_action(G_ACTION_GROUP(MCGuiApp().window), "togglebrowser", nullptr);
+    });
+    MCGuiWait("hidden with its tabs", 10, [] { return !MCGuiApp().layout->browserShown(); });
+    MCGuiStep("New Browser Tab with the pane hidden, with tabs", [] {
+        before = browser()->tabCount();
+        activeBefore = browser()->activeTab();
+        g_action_group_activate_action(G_ACTION_GROUP(MCGuiApp().window), "newbrowsertab", nullptr);
+    });
+    MCGuiStep("shown with one tab more, the keyboard in the address bar", [] {
+        noteNewTab("pane hidden with tabs", before);
+        GCHECK(MCGuiApp().layout->browserShown());
+        GCHECK(browser()->tabCount() == before + 1);
+        GCHECK(browser()->activeTab() == activeBefore + 1);
+        GCHECK(urlBarHasKeyboard());
+        while (browser()->tabCount() > 0) browser()->closeTab(0);
+        gtk_widget_grab_focus(MCGuiApp().editor->textView());
+    });
+    MCGuiWait("hidden with no tabs", 10, [] { return !MCGuiApp().layout->browserShown(); });
+    MCGuiStep("New Browser Tab with the pane hidden, no tabs, an agent page on show", [] {
+        browser()->openAgentPage();   // nothing loaded: only what is on show matters here
+        browser()->showAgentPage(true);
+        g_action_group_activate_action(G_ACTION_GROUP(MCGuiApp().window), "newbrowsertab", nullptr);
+    });
+    MCGuiStep("shown with exactly one tab, Yours, the keyboard in the address bar", [] {
+        noteNewTab("pane hidden with no tabs", 0);
+        GCHECK(MCGuiApp().layout->browserShown());
+        GCHECK(browser()->tabCount() == 1);
+        GCHECK(!browser()->agentPageShown());
+        GCHECK(gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(browser()->yoursButton())));
+        GCHECK(urlBarHasKeyboard());
+        browser()->closeAgentPage();
         gtk_widget_grab_focus(MCGuiApp().editor->textView());
     });
     MCGuiWait("the home tab's page is made", 30, [] { return browser()->userProbe() != nullptr; });
