@@ -1916,6 +1916,11 @@ static void act_run_file(GSimpleAction*, GVariant*, gpointer userp) {
 static void act_new_terminal(GSimpleAction*, GVariant*, gpointer userp) {
     newTerminalTab(static_cast<App*>(userp), "", true);
 }
+// New Terminal Tab, the Mac's Cmd+T in the terminal: Ctrl+T there with
+// terminal.mac-style-keys on, and the Terminal menu's item from anywhere.
+static void act_new_terminal_tab(GSimpleAction*, GVariant*, gpointer userp) {
+    newTerminalTab(static_cast<App*>(userp), "", true);
+}
 static void act_next_terminal(GSimpleAction*, GVariant*, gpointer userp) {
     App* app = static_cast<App*>(userp);
     if (app->termDock) app->termDock->next();
@@ -4660,6 +4665,7 @@ static std::vector<HintRow> hintsRows(App* app) {
         plain(keyed("ctrl+v"), "Paste");
         plain(keyed("ctrl+a"), "Select all");
         plain(keyed("ctrl+w"), "Close the terminal");
+        row("mutible.terminal.newTab", "New terminal tab");
         plain(with(Commands::Ctrl, "click"), "Open a file:line or URL");
     } else {
         text("Plain Ctrl keys go to the program (Ctrl C,");
@@ -6909,6 +6915,7 @@ static App* newWindow(const std::string& root, const std::string& file,
 #ifdef MUTIBLE_ENABLE_TERMINAL
     addAction(app, "nextwaiting",    G_CALLBACK(act_next_waiting));
     addAction(app, "newterminal",    G_CALLBACK(act_new_terminal));
+    addAction(app, "newterminaltab", G_CALLBACK(act_new_terminal_tab));
     addAction(app, "nextterminal",   G_CALLBACK(act_next_terminal));
     addAction(app, "previousterminal", G_CALLBACK(act_previous_terminal));
     addAction(app, "closeterminal",  G_CALLBACK(act_close_terminal));

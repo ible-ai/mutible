@@ -152,6 +152,7 @@ const std::vector<Action>& actions() {
         {"mutible.togglePlayback", "win.playpause", true},
         {"mutible.terminal.nextWaiting", "win.nextwaiting", false},
         {"workbench.action.terminal.new", "win.newterminal", false},
+        {"mutible.terminal.newTab", "win.newterminaltab", false},
         {"workbench.action.terminal.split", "win.splitterminal", false},
         {"mutible.terminal.splitDown", "win.splitterminaldown", false},
         {"workbench.action.terminal.focusNext", "win.nextterminal", false},

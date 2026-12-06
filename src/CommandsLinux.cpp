@@ -301,13 +301,20 @@ const std::vector<LinuxRow>& linuxRows() {
         // The terminals' own zoom, with the editor's keys while the terminal
         // has the keyboard, as on the Mac (and GNOME Terminal's own Ctrl+=
         // and Ctrl+-). A Terminal command keeps its plain Ctrl keys there
-        // (linuxTerminalTakes), and applies nowhere else.
+        // but Ctrl with a letter (linuxTerminalTakes), and applies nowhere
+        // else.
         // Terminal tabs (PARITY.md 4.7). New Terminal is VS Code's Linux key,
         // Global so the shell never gets it. The Mac's Ctrl+Shift+W closes a
         // terminal but is Close Window here (VS Code's), so Close Terminal
         // takes Ctrl+Alt+Shift+W; next and previous are the Mac's
         // Option+Cmd+] and [ (those Ctrl+Alt keys are the fold commands) as Ctrl+Alt+PageDown and PageUp, Global so they leave the shell.
         {"workbench.action.terminal.new", "ctrl+shift+`", Global, nullptr, nullptr},
+        // The Mac's Cmd+T in the terminal (Terminal.app's new tab) as Ctrl+T.
+        // Ctrl with a letter, so the shell keeps Ctrl+T (readline's
+        // transpose, fzf's file widget) unless terminal.mac-style-keys makes
+        // Ctrl the Mac's Cmd there, as Toshy's Cmd+T arrives (2026-12-06, the
+        // owner's ask).
+        {"mutible.terminal.newTab", "ctrl+t", 0, nullptr, nullptr},
         // Split Terminal is VS Code's Linux key, Global so the shell never
         // gets it (the Mac's Cmd+\ is also Split Editor's). Split
         // Terminal Down has none, as on the Mac. The four resize commands
@@ -465,8 +472,13 @@ bool linuxTerminalTakes(const Command& c, const Key& k, bool macStyle) {
         isKey(k, Ctrl | Shift, "-"))
         return true;
     // A command of the terminal's own (its zoom) keeps its keys there: it
-    // applies nowhere else, so its plain Ctrl keys are no one else's.
-    if (c.when == When::Terminal) return false;
+    // applies nowhere else, so its plain Ctrl keys are no one else's. All
+    // but Ctrl with a letter, a control byte the program reads (New
+    // Terminal Tab's Ctrl+T is readline's transpose and fzf's file
+    // widget), which is the command's only with mac-style keys, above.
+    const bool controlByte = k.mods == Ctrl && k.name.size() == 1 && k.name[0] >= 'a' &&
+                             k.name[0] <= 'z';
+    if (c.when == When::Terminal && !controlByte) return false;
     // Alt with a letter alone is Meta to a terminal: readline's word moves
     // and case changes. The find bar's options have these keys (item 1.6).
     if (k.mods == Alt && k.name.size() == 1 && k.name[0] >= 'a' && k.name[0] <= 'z')

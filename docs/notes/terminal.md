@@ -797,6 +797,20 @@ SESSION-DESIGN.md's stage 5, core half (2026-11-17; `HostPty.{h,cpp}`,
     physical Ctrl+K, D and L as Super+Alt+K, D and L, and a keymap for
     mutible's window can do the same. Super with Ctrl (the Mac's
     Ctrl+Cmd), or with a key that types nothing, goes on to VTE.
+  - **Ctrl+T is New Terminal Tab** (2026-12-06, linux/HANDOFF.md item
+    187), the Mac's Cmd+T in the terminal: a Linux row for
+    `mutible.terminal.newTab` (a Terminal command, `win.newterminaltab`,
+    in the Terminal menu as on the Mac). A Terminal command keeps its
+    plain Ctrl keys in the terminal (`linuxTerminalTakes`, for the zoom)
+    all but Ctrl with a letter, a control byte, so with the setting off
+    Ctrl+T stays readline's transpose and fzf's file widget.
+  - **A paste after Toshy's Cmd+V with the setting off** (the owner's
+    report, 2026-12-06): Toshy sends Cmd+V as Ctrl+V, which reaches
+    readline as quoted-insert, so the paste that follows (the menu's,
+    or a middle click) has its first byte, the bracket's ESC, taken
+    literally: the line reads `^[[200~command~` and fails. Not a bug of
+    the terminal's (any terminal does it after Ctrl+V); the setting is
+    the fix, with Ctrl+V pasting.
   - The hints panel's "In the terminal" part says so while it is on. The
     editor, the other panes and the hints search box (which never takes a
     key with Super) are the same with it on or off, and so is everything
@@ -806,8 +820,9 @@ SESSION-DESIGN.md's stage 5, core half (2026-11-17; `HostPty.{h,cpp}`,
   punctuation against `terminalControlByte`; with the setting on Super's
   bytes from a raw `head` and VTE's commit, the dropped Ctrl keys, Super+W
   at a prompt, Super+Alt+K, Super+C on `sleep 100`, Ctrl+A, C and V
-  through the clipboard, Ctrl+W on a terminal tab and on an editor tab,
-  the hints, and off again) and core `commands:linux-terminal`.
+  through the clipboard, Ctrl+T opening a terminal tab, Ctrl+W on a
+  terminal tab and on an editor tab, the hints, and off again) and core
+  `commands:linux-terminal`.
 - **The Mac on it** (2026-11-17, with `editor.session-host` on, grid mode
   only): `TerminalView` keeps everything above (its own `TerminalStream`
   and `TerminalScreen` parse the same bytes, so the integration, nonce,

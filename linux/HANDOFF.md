@@ -24,49 +24,22 @@ Read these first:
 
 ## Unreleased on main (for the next release)
 
-The last release is v1.6.28 (db8e6a4, 2026-11-28), which carried #381 to
-#386 (the LaTeX preview over SSH on both systems, and the host's tectonic
-download). Each Linux PR merged since adds its line here; the next Mac
-session releases what is listed and clears it.
+The last release is v1.6.31 (821f092a, 2026-12-05), which carried
+everything through #406 (the panels' font sizes, the Evidence page in one
+scroll, and URLs in the editor's text, items 183 to 185); its PPA upload
+went from the ThinkPad on 2026-12-06. Each Linux PR merged since adds its
+line here; the next release clears it.
 
 - GTK: Open in New Window in the file tree's right click menu, on a folder
   or a file below the window's folder (the Mac's #388, item 182).
-- Core and GTK: the panels' font sizes in settings.conf, workbench.font-size
-  under tree., git., search., agents., processes., problems., palette.,
-  hints., statusbar. and tabs.font-size (`Settings::fontSize(FontElement,
-  platformDefault)`, `docs/notes/settings-and-keys.md`). View > Adjust
-  Settings lists Agents, Processes, Find in Folder, Problems, Command
-  Palette and Shortcut Hints, each opening at its key, on both systems. GTK
-  applies every key live (item 183), and with nothing set its side panels
-  now all read at the desktop's interface font, as the tree does: the
-  Agents, Processes and Problems panels were a fixed 12px, about 60% of
-  the tree under GNOME's text scaling; the status bar is 92% of it, and a
-  right click on the Agents, Processes or Problems panel or a Find in
-  Folder row opens Adjust Settings at its own keys. No font key changes
-  the window's size (a hidden panel grew it, item 183): a panel taller than
-  the sidebar scrolls there, and the Agents panel's plan usage and sessions
-  are one scroll. The file tree no longer scrolls sideways: a name wider
-  than the sidebar is shortened with "…", the whole name in its tooltip,
-  as on the Mac (a tree nudged sideways went blank when its rows grew). The
-  Mac's half after (ROADMAP.md); the Evidence page follows agents.font-size
-  (item 184).
-- GTK: the Evidence page is one document in one scroll: the final message and
-  the last test run show whole above the commands, and the place being read
-  stays put while the session's transcript grows; agents.font-size (or
-  workbench.font-size) sizes the whole page, the commands and their output
-  included (item 184; the Mac's after).
-- Core and GTK: a web address in the editor's text, in any file's source,
-  opens in the browser pane with Ctrl+click; Ctrl held over one underlines
-  it with the hand, and resting on one shows "Ctrl+click to open". A plain
-  click still places the caret, and Ctrl+click elsewhere is still go to
-  definition (`TermLinks::urlAt`, item 185; the Mac's after, ROADMAP.md).
-  The terminal's URLs, on both systems, now end at an unmatched `]` and
-  leave Markdown's `**` out.
 - GTK: a click on a task box in a long Markdown page keeps the page where it
   was (it went back to the top), and so do Ctrl+Z in the page, a file
   ticked on disk by an agent, and a `<details>` block opened or closed; a
   box clicked in the page to the side no longer jumps the pane to the
   source's caret (item 186).
+- GTK: Ctrl+T in the terminal opens a terminal tab while
+  terminal.mac-style-keys is on, as Cmd+T does in the Mac's terminal; with
+  it off Ctrl+T stays the shell's (item 187).
 
 ## Where it stands
 
@@ -10243,3 +10216,56 @@ annoying."
   box and the struck-through text) against a render's, on the owner's
   screen; the frame or two of the page's top when a `<details>` block opens
   or the block editor applies an edit far down a page.
+
+### 187. Ctrl+T opens a terminal tab with terminal.mac-style-keys (December 2026)
+
+The owner's reports from the ThinkPad (2026-12-06), typing through Toshy:
+"I cannot search within the terminal (ctrl + F)", "I cannot create a new
+tab with ctrl + T, which I expect to be able to (and I believe the mac
+version allows for)", "I cannot copy and paste with hotkeys out of the
+terminal ... (though, it's alt + c/v on this machine because of Toshy key
+remapping)", "In the terminal, ctrl + W does not work", and "When I use
+the mouse to paste into the terminal, I get the ^[[200~ prefixed and ~
+suffixed formatting that makes any command fail to run."
+
+- **The cause of all but Ctrl+T.** Toshy sends the key beside the space
+  bar (the Mac's Cmd, physically Alt) as Ctrl in mutible's window, and
+  `terminal.mac-style-keys` (item 113) was off in the owner's settings
+  (their settings.conf predates it), so in the terminal Ctrl+F, C, V and W
+  went to bash as readline's keys. With it on they find, copy, paste and
+  close the terminal, and the physical Ctrl keys (Toshy's Super) reach
+  bash as Ctrl, the owner's inputrc's Ctrl+W (unix-line-discard)
+  included. The coordinator turned it on in the owner's settings.conf.
+- **The paste.** Reproduced on the owner's own bash (5.3, their inputrc
+  and bashrc) in a pty: a bracketed paste alone runs; after Ctrl+V, which
+  is Toshy's Cmd+V and readline's quoted-insert, the paste's first byte,
+  the bracket's ESC, is inserted literally, `\e[201~` is an unbound
+  sequence (a bell, then its `~` inserted), and the line reads
+  `^[[200~echo PASTED~`: "command not found". The terminal sends the same
+  bytes any terminal would; the setting is the fix, with Ctrl+V pasting.
+- **Ctrl+T.** The Mac's `mutible.terminal.newTab` (Cmd+T in the terminal,
+  Terminal.app's new tab) had no Linux row. It has Ctrl+T now
+  (`CommandsLinux.cpp`). A Terminal command kept every plain Ctrl key in
+  the terminal (`linuxTerminalTakes`, for the terminals' zoom), so the
+  first build took Ctrl+T from the shell with the setting off too
+  (terminal_keys caught it); now a Terminal command keeps all but Ctrl
+  with a letter, a control byte, which is the program's unless the setting
+  is on. So with it off the shell keeps Ctrl+T (readline's transpose,
+  fzf's file widget); with it on Ctrl+T in the terminal runs `win.newterminaltab`,
+  which opens a terminal tab with the keyboard, as New Terminal does. The
+  Terminal menu has New Terminal Tab, as on the Mac, and the hints panel's
+  "In the terminal" part lists it while the setting is on. Elsewhere
+  Ctrl+T is still Go to Symbol in Workspace, and in the browser New
+  Browser Tab.
+- **Checks.** `terminal_keys`: with the setting on, Ctrl+T is
+  `win.newterminaltab` in the terminal, the hints list it, and Ctrl+T
+  pressed there opens the second terminal tab (it used to be made by
+  `TerminalDock::newTerminal`), which takes the keyboard with no editor
+  tab opened, before Ctrl+W closes it; with the setting off again Ctrl+T is
+  no accelerator there. Core `commands:linux-terminal`: the row's key,
+  its place, and who takes Ctrl+T with the setting on and off. The
+  `terminal_keys`, `terminal_tabs`, `keys`, `hints_panel`, `terminal_find`,
+  `zoom`, `terminal_splits`, `terminal_draw` and `palette` suites pass
+  together (1,779 checks).
+- **Needs the owner's keyboard:** Toshy's real Alt+T, Alt+F, Alt+C, Alt+V
+  and Alt+W in the terminal now that the setting is on.

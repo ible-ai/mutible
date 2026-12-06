@@ -359,6 +359,13 @@ static void testLinuxTerminalKeys() {
     CHECK(!macTakes("mutible.togglePlayback", "ctrl+shift+space"));
     CHECK(!macTakes("workbench.action.terminal.toggleTerminal", "ctrl+`"));
     CHECK(!macTakes("workbench.action.terminal.fontZoomIn", "ctrl+="));
+    // New Terminal Tab, the Mac's Cmd+T there: Ctrl+T, a terminal command,
+    // so with the setting off the shell keeps it (readline's transpose).
+    CHECK(d.keysOf("mutible.terminal.newTab").size() == 1 &&
+          format(d.keysOf("mutible.terminal.newTab")[0]) == "ctrl+t");
+    CHECK(find("mutible.terminal.newTab")->when == When::Terminal);
+    CHECK(!macTakes("mutible.terminal.newTab", "ctrl+t"));
+    CHECK(takes("mutible.terminal.newTab", "ctrl+t"));
     // VTE's copy and paste stay its own; keys without Ctrl are as before.
     CHECK(macTakes("markdown.showPreview", "ctrl+shift+v"));
     CHECK(macTakes("editor.action.revealDefinition", "f12"));

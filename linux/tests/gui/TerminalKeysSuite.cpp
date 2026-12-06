@@ -27,9 +27,12 @@
 //     the line, and Super+C interrupts a `sleep 100`;
 //   - Ctrl+A selects all and Ctrl+C copies it (the clipboard read back),
 //     and Ctrl+V pastes into the prompt;
+//   - Ctrl+T opens a terminal tab, which takes the keyboard, as Cmd+T in
+//     the Mac's terminal (the owner's ask, 2026-12-06, item 187);
 //   - Ctrl+W closes the terminal tab with the keyboard, as Cmd+W on the
 //     Mac, and in the editor still closes the editor's tab;
-//   - with the setting off again, Ctrl+W is the shell's once more.
+//   - with the setting off again, Ctrl+W and Ctrl+T are the shell's once
+//     more.
 #include "Harness.h"
 #include "HintsColumns.h"
 #include "AppSeam.h"
@@ -305,18 +308,21 @@ MC_GUI_SUITE(terminal_keys) {
         std::string hints;
         const HintsColumns* columns = MCGuiApp().hintsColumns;
         for (int c = 0; c < columns->count(); ++c) hints += columns->text(c) + "\n";
-        return hints.find("Super keys go to the program as Ctrl") != std::string::npos;
+        return hints.find("Super keys go to the program as Ctrl") != std::string::npos &&
+               hints.find("New terminal tab") != std::string::npos;
     });
     MCGuiStep("hidden again", [] { MCGuiKey("ctrl+shift+h"); });
     MCGuiWait("they are", 10, [] { return !gtk_widget_get_visible(MCGuiApp().hintsPanel); });
     MCGuiStep("Ctrl keys are mutible's in the terminal", [] {
         GCHECK(terminalHasKeyboard());
         const std::string w = accelsFor("<Control>w"), f = accelsFor("<Control>f"),
-                          s = accelsFor("<Control>s");
-        MCGuiNote("Ctrl+W runs %s, Ctrl+F %s, Ctrl+S %s", w.c_str(), f.c_str(), s.c_str());
+                          s = accelsFor("<Control>s"), t = accelsFor("<Control>t");
+        MCGuiNote("Ctrl+W runs %s, Ctrl+F %s, Ctrl+S %s, Ctrl+T %s", w.c_str(), f.c_str(),
+                  s.c_str(), t.c_str());
         GCHECK(w == "win.closetab");
         GCHECK(f == "win.find");
         GCHECK(s == "win.save");
+        GCHECK(t == "win.newterminaltab");
         for (const char* k : kDropped) {
             const std::string accel = std::string("<Control>") + k[std::string(k).size() - 1];
             GCHECK(accelsFor(accel).empty());
@@ -405,15 +411,21 @@ MC_GUI_SUITE(terminal_keys) {
     MCGuiWait("the pasted command ran", 20, [] {
         return MCGuiReadFile(MCGuiProjectFile("pasted.txt")) == "pasted\n";
     });
-    MCGuiStep("a second terminal tab, with the keyboard", [] {
+    MCGuiStep("Ctrl+T in the terminal", [] {
         stopRecording();
         gTabs = MCGuiApp().editor->tabCount();
-        gSecond = dock()->newTerminal();
-        GCHECK(dock()->count() == 2);
+        GCHECK(dock()->count() == 1);
+        GCHECK(terminalHasKeyboard());
+        MCGuiKey("ctrl+t");
+    });
+    MCGuiWait("a second terminal tab, as Cmd+T on the Mac", 10, [] { return dock()->count() == 2; });
+    MCGuiStep("the new one, and no editor tab or symbol search", [] {
+        gSecond = dock()->active();
+        GCHECK(gSecond && gSecond != gT);
+        GCHECK(MCGuiApp().editor->tabCount() == gTabs);
     });
     MCGuiWait("its bash is at its prompt", 30, [] { return ready(gSecond); });
-    MCGuiStep("it takes the keyboard", [] { gSecond->focus(); });
-    MCGuiWait("it has it", 10, [] {
+    MCGuiWait("it has the keyboard", 10, [] {
         return MCGuiApp().terminal == gSecond && terminalHasKeyboard();
     });
     MCGuiStep("Ctrl+W there", [] { MCGuiKey("ctrl+w"); });
@@ -453,6 +465,9 @@ MC_GUI_SUITE(terminal_keys) {
     MCGuiWait("bash is at its prompt", 20, [] { return ready(gT); });
     MCGuiStep("Ctrl+W is no accelerator there; echo one two, Ctrl+W, three", [] {
         GCHECK(accelsFor("<Control>w").empty());
+        const std::string t = accelsFor("<Control>t");   // readline's transpose again
+        if (!t.empty()) MCGuiNote("Ctrl+T runs %s", t.c_str());
+        GCHECK(t.empty());
         g_remove(MCGuiProjectFile("off-w.txt").c_str());
         MCGuiType("echo one two");
         MCGuiKey("ctrl+w");
