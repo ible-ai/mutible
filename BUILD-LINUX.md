@@ -224,13 +224,16 @@ Verified by running it:
   with `--overwrite`, which replaces a plain file; `--full`); the text of
   about:blank refused; other schemes refused; `pane_busy` with the keyboard
   in the address bar; the Yours | Agent buttons and the x with real clicks; a
-  typed or linked address going to the user's page; `open-url` of a local
-  page landing in the user's page and a remote one going to a recording
-  stand-in for xdg-open; `$BROWSER` in the app's terminal naming the script,
-  which run as a program opens a page. The suite fails (42 checks) with the
-  commands switched off. Not tested: a very tall `--full` page being cut,
-  `control.page-any-origin`, Vite's `--open` or Claude Code's links, the
-  look of the switcher.
+  typed or linked address going to the user's page; `browse` into a hidden
+  pane with no tabs showing it on the agent page, and the pane opened by hand
+  with none showing the home page on Yours, and New Browser Tab making one
+  tab with the pane shown, hidden with tabs, or hidden with none (item 188);
+  `open-url` of a local page landing in the user's page and a remote one
+  going to a recording stand-in for xdg-open; `$BROWSER` in the app's
+  terminal naming the script, which run as a program opens a page. The suite
+  fails (42 checks) with the commands switched off. Not tested: a very tall
+  `--full` page being cut, `control.page-any-origin`, Vite's `--open` or
+  Claude Code's links, the look of the switcher.
 - The Claude Code IDE link (item 3.9): the `idelink` GUI suite, with a
   WebSocket client built on the core's frame code and a scratch
   `CLAUDE_CONFIG_DIR` (never `~/.claude`; the wrapper sets it). The lock

@@ -40,6 +40,11 @@ line here; the next release clears it.
 - GTK: Ctrl+T in the terminal opens a terminal tab while
   terminal.mac-style-keys is on, as Cmd+T does in the Mac's terminal; with
   it off Ctrl+T stays the shell's (item 187).
+- GTK: `mutible browse` into a window whose browser pane has no tabs (never
+  opened, or its last tab closed) shows the pane on the agent page; it
+  showed Yours with the home page, the agent's page loaded out of sight
+  behind Agent; and View > New Browser Tab into such a pane makes one tab,
+  not two (item 188).
 
 ## Where it stands
 
@@ -10269,3 +10274,73 @@ suffixed formatting that makes any command fail to run."
   together (1,779 checks).
 - **Needs the owner's keyboard:** Toshy's real Alt+T, Alt+F, Alt+C, Alt+V
   and Alt+W in the terminal now that the setting is on.
+
+### 188. `browse` and New Browser Tab into a pane with no tabs (December 2026)
+
+Found by another session on 2026-12-05 with the installed binary: `mutible
+browse --wait https://example.com` into a window whose browser pane had no
+tabs (never opened, or its last tab closed) opened the pane on Yours, the
+home page in a new tab, with the agent's page loaded out of sight behind
+Agent. A second `browse` worked, the pane being open by then.
+`docs/REFERENCE.md` says `browse` shows "the agent page in the browser
+pane", and the handler's own comment says the same.
+
+- **Cause.** The handler shows the agent page, then the pane
+  (`showAgentPage(true)`, then `ControlHost::showBrowser`). Showing the pane
+  maps it, and `Browser`'s "map" handler makes a home tab when there is none;
+  `newTab` selects it, and `selectTab` shows the user's page. A trace of
+  one run: `showAgentPage(1)` with the pane unmapped, then the map (inside
+  `showBrowser`, before the answer) with the agent page on show, then
+  `showAgentPage(0)` from `selectTab`, the agent page no longer on show.
+- **Fix.** The map handler keeps the page that was on show: it reads
+  `agentPageShown()` before its `newTab(home_)` and calls
+  `showAgentPage(true)` after it when the agent page was showing. Changing
+  the order in the handler instead (the pane first) would have worked here,
+  where the map comes inside `showBrowser`, but not where the window is not
+  mapped yet and the pane's map comes later. Opened by hand with no tabs,
+  the pane shows the home page on Yours as before, an agent page there or
+  not, since Yours was on show. The other callers that show the pane after
+  putting something in it (`showWebAddresses`, `openLink`, the session
+  browser's `showAddress`, a bookmark) load the user's page first, which
+  makes the tab, so the map finds one; `page --reload` shows the agent page
+  without showing the pane, as on the Mac, and a pane opened by hand after
+  it now shows that page, as it already did when the pane had tabs.
+- **Checks.** `browser_pages` (BrowserPagesSuite.cpp), a new section:
+  every tab closed (the pane hides), `browse --wait` of the in-process
+  server's `/ok`, then the pane shown and mapped on the agent page, Agent
+  pressed, the page at `/ok` with status 200 and its text read back, and one
+  home tab behind Yours. Before the fix it failed on `agentPageShown()` and
+  the Agent button ("agent page shown 0, Agent pressed 0, tabs 1 (first
+  about:blank), agent page at http://127.0.0.1:.../ok"). Then the pane
+  opened by hand (the `togglebrowser` action) with no tabs, once with the
+  agent page there and Yours on show, once with none: the home page on
+  Yours each time, no switcher the second time.
+- **Trap in the check after it.** The new section leaves the pane on a home
+  tab just made, where it used to leave a page long loaded, and the
+  open-url step's "lands in the user's page" read the address, which
+  WebKitGTK gives as asked at once. A view whose first load (about:blank)
+  had not finished went back to that address until it had, then committed
+  the file: "the page did not move" read about:blank one run in five. The
+  wait now also wants the page's title, which only the committed page has.
+- **New Browser Tab** (View > New Browser Tab, Ctrl+T in the page,
+  `act_new_browser_tab`) had the same map behind it: it showed the pane, then
+  made its tab, so a pane hidden with no tabs got the map's home tab and then
+  its own, two tabs. It makes the tab first now, then shows the pane, as the
+  callers that load a page do, so the map finds a tab whenever it comes; the
+  keyboard still goes to the new tab's address bar. It was the only caller
+  that showed the pane and then made a tab (the bookmark menu's makes its
+  tab first). Checked in `browser_pages` (a `urlEntry()` accessor for the
+  checks): with the pane shown, and hidden with tabs, one tab more, shown
+  right of the one before, the address bar with the keyboard; hidden with no
+  tabs and an agent page on show, exactly one tab, Yours on show, the
+  address bar with the keyboard. Before the fix the last gave "tabs 0
+  before, 2 after (about:blank, about:blank)".
+- **The Mac** has no such step: `agentBrowserPane` shows the pane before
+  the agent page is shown, its BrowserView is never without a tab (closing
+  the last leaves an empty one), and nothing runs on show. Nothing for
+  `ROADMAP.md`.
+- **Not done.** A pane made by `browse` with no tabs still loads the home
+  page in its new tab behind the agent page (duckduckgo.com outside the
+  checks, as before the fix, only out of sight now); the Mac makes its pane
+  for an agent with no home page, so nothing loads from off the machine
+  first.

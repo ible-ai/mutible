@@ -133,6 +133,7 @@ public:
     GtkWidget* agentButton() const { return agentBtn_; }
     GtkWidget* closeButton() const { return close_; }
     GtkWidget* switcher() const { return switcher_; }
+    GtkWidget* urlEntry() const { return entry_; }
 
 private:
     static void onGo(GtkWidget* w, gpointer self);

@@ -2058,13 +2058,15 @@ static void act_toggle_editor(GSimpleAction*, GVariant*, gpointer userp) {
 
 // New Browser Tab: Ctrl+T in the browser's page (Safari's Cmd+T on the Mac),
 // View > New Browser Tab from anywhere. The pane is shown, the keyboard in
-// the new tab's address bar.
+// the new tab's address bar. The tab is made first: a pane shown with no
+// tabs makes a home tab of its own when it maps, and this one after it made
+// two (HANDOFF 188).
 static void act_new_browser_tab(GSimpleAction*, GVariant*, gpointer userp) {
 #ifdef MUTIBLE_ENABLE_BROWSER
     App* app = static_cast<App*>(userp);
     if (!app->browser) return;
-    app->layout->showBrowser();
     app->browser->newTab(MUTIBLE_BROWSER_HOME);
+    app->layout->showBrowser();
     app->browser->focusUrlBar();
 #else
     (void)userp;
