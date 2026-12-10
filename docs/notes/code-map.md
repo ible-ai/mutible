@@ -196,6 +196,10 @@ goes here first, with tests; the GUI only displays it.
 - `ProcessEnv` (the environment as an immutable snapshot and a child's
   explicit envp, so threads that start programs never read `environ`;
   docs/notes/build.md).
+- `LoginShell` (the PATH the user's login shell has: the command that
+  asks `$SHELL -l -i -c` for it between markers, the parsing, and the
+  asking itself, in a session of its own with a timeout;
+  docs/notes/lsp.md, "Lookup").
 - `Rename.h` (header only): every name from before the rename to mutible
   (1.6.0) that is still read (MINICODE_* variables, `minicode.*` command <!-- rename-mutible: keep -->
   ids, an old copy's socket folder, the old hook command and ideName), and
@@ -252,6 +256,10 @@ goes here first, with tests; the GUI only displays it.
   hints in the storage's gaps), `ProblemsPanel`, `InstallPanel`.
 - `Environment` (`MCEnvironment`, `MCEnv`, `MCSetEnv` over the core's
   `ProcessEnv`: every child's environment, on any thread).
+- `LoginPath` (`MCLoginPathFolders`: the login shell's PATH, asked once
+  at launch off the main thread through the core's `LoginShell`, again
+  after a terminal command while a server is missing; `MCSearchDirs`
+  searches it after its fixed list).
 - `Migration` (the first launch since the rename: copies Application
   Support, ~/.config, WebKit's data and the defaults domain from
   minicode's names, once, by `Rename.h`'s rules). <!-- rename-mutible: keep -->

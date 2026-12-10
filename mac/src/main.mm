@@ -5,6 +5,7 @@
 #import "SessionLink.h"
 #import "SessionStore.h"
 #import "Lsp.h"
+#import "LoginPath.h"
 #import "Demo.h"
 #import "Bench.h"
 #import "Appearance.h"
@@ -60,6 +61,11 @@ NSURL * (^MCDockFolderChooser)(void) = nil;
 // something, application:openURLs: arrives before didFinishLaunching.
 - (void)applicationWillFinishLaunching:(NSNotification *)note {
     self.controllers = [NSMutableArray array];
+    // The login shell's PATH, asked off the main thread while the windows
+    // open: started from the Dock, mutible has only launchd's short PATH,
+    // and a server a shell profile puts on PATH is found once it answers
+    // (LoginPath.h).
+    MCLoginPathStart();
     [EditorController loadShowHiddenFiles];   // before any window lists its tree
 
     // Keep each window independent. Otherwise macOS auto-merges them into

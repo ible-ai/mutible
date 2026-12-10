@@ -2,6 +2,7 @@
 // running it (MCLspServer); see LspServer.h.
 #import "LspShared.h"
 #import "Environment.h"
+#import "LoginPath.h"
 #import "LspServer.h"
 #import "LspRemote.h"
 #include <atomic>
@@ -41,7 +42,8 @@ static NSString *NpmrcPrefix(NSString *home) {
 }
 
 // A Finder-launched app gets a short PATH (/usr/bin:/bin:/usr/sbin:/sbin), so
-// the places package managers put language servers are searched as well.
+// the places package managers put language servers are searched as well,
+// then the login shell's PATH once it has answered.
 NSArray<NSString *> *MCSearchDirs(void) {
     NSMutableArray<NSString *> *dirs = [NSMutableArray array];
     NSString *path = MCEnvironment()[@"PATH"] ?: @"";
@@ -62,7 +64,12 @@ NSArray<NSString *> *MCSearchDirs(void) {
     for (NSString *v in VersionedSubdirs(h(@"Library/Application Support/fnm/node-versions")))
         [extra addObject:[v stringByAppendingPathComponent:@"installation/bin"]];
     [extra addObjectsFromArray:@[h(@".volta/bin"), h(@"Library/pnpm"), h(@".bun/bin"),
-                                 h(@".cargo/bin"), h(@"go/bin"),
+                                 h(@".cargo/bin"),
+                                 // `brew install rustup` is keg-only: its
+                                 // proxies (rust-analyzer, cargo) are not
+                                 // linked into Homebrew's bin.
+                                 @"/opt/homebrew/opt/rustup/bin", @"/usr/local/opt/rustup/bin",
+                                 h(@"go/bin"),
                                  h(@".local/bin")]];   // pipx, uv tool, pip --user on Linux
     // pip install --user on a Mac.
     for (NSString *v in VersionedSubdirs(h(@"Library/Python")))
@@ -82,6 +89,11 @@ NSArray<NSString *> *MCSearchDirs(void) {
     for (NSString *d in [[path componentsSeparatedByString:@":"]
                             arrayByAddingObjectsFromArray:existing])
         if (d.length && ![dirs containsObject:d]) [dirs addObject:d];
+    // Last, what the user's login shell has on its PATH (LoginPath.h): a
+    // folder their profile adds that no list here knows. After the rest,
+    // so what was found before is found still.
+    for (NSString *d in MCLoginPathFolders())
+        if (![dirs containsObject:d]) [dirs addObject:d];
     return dirs;
 }
 

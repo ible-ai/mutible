@@ -655,8 +655,9 @@ void MCForgetFolderToolsConsent(NSString *root);
 // (a Finder-launched app gets a short PATH): Homebrew, MacPorts, npm (a
 // prefix in ~/.npmrc, ~/.npm-global, nvm, fnm, volta), pnpm, bun, Cargo, Go,
 // pipx and uv (~/.local/bin), pip --user (~/Library/Python/*/bin), pyenv's
-// shims; Homebrew's llvm last, for its clangd. Also the PATH given to
-// children.
+// shims, Homebrew's keg-only rustup; Homebrew's llvm after /usr/bin, for its
+// clangd; last, the login shell's PATH once it has answered (LoginPath.h).
+// Also the PATH given to children.
 NSArray<NSString *> *MCSearchDirs(void);
 // A program by name (or path) on those directories, or nil. /usr/bin's
 // developer-tool shims are never run: the real binary is found instead, so

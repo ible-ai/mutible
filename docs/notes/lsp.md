@@ -118,8 +118,30 @@ click elsewhere in the window cancels. Checked by `lsp_popups`.
   under 2 (`lsp_watch`).
 - **Lookup** (`MCFindProgram`): PATH plus Homebrew, Cargo, Go, ~/.local/bin,
   npm's prefixes, nvm and fnm (newest first), volta, pnpm, bun, pip --user,
-  pyenv, MacPorts, /usr/bin and keg-only llvm, since a Finder-launched app has
-  a short PATH. `/usr/bin/clangd` and `/usr/bin/git` are xcrun shims that pop
+  pyenv, keg-only rustup (`/opt/homebrew/opt/rustup/bin`,
+  `/usr/local/opt/rustup/bin`), MacPorts, /usr/bin and keg-only llvm, since a
+  Finder-launched app has a short PATH; then, last, the login shell's PATH
+  (2026-12-10, round 13: rust-analyzer from `brew install rustup`, on PATH
+  only through ~/.zshrc, was "not installed" from the Dock, even after the
+  banner's `rustup component add` and a relaunch; two blind testers set
+  `lsp.rust` to the full path, and C45 in round 12 was likely the same).
+  `MCLoginPathStart` (main.mm, applicationWillFinishLaunching) asks
+  `$SHELL -l -i -c 'echo M; /usr/bin/printenv PATH; echo M'` once, off the
+  main thread (core `LoginShell`, tests `login-shell:*`): its own session
+  (POSIX_SPAWN_SETSID, so `make run`'s terminal is not taken), stdin
+  /dev/null, stderr dropped, `MUTIBLE_RESOLVING_ENVIRONMENT=1`, 10 s, then
+  its process group is killed; the closing marker ends the read, not EOF (a
+  profile's background job keeps the pipe open). Its folders come after
+  the fixed list (nothing found before changes), and reach every child
+  whose PATH is built from `MCSearchDirs` (servers, formatters, git, mmdc,
+  the inline agent). A change posts `MCLoginPathDidChangeNotification`;
+  each LspSession then `lookAgainForMissingServer`. After a terminal
+  command (the install bar's runs there) with the file's server still not
+  installed, `MCLoginPathAskAgain(NO)` asks again, at most every 10 s, so
+  a profile edited meanwhile counts without a restart. No answer keeps the
+  last one. GUI check: `login_path` (a stand-in `$SHELL` through
+  `MCSetEnv`). The GTK port does not ask yet (`LspSearchDirs`).
+  `/usr/bin/clangd` and `/usr/bin/git` are xcrun shims that pop
   the install dialog: never run them; `MCDeveloperTool` finds the real binary
   through /var/db/xcode_select_link. The child's PATH puts the server's own
   folder first (an nvm script's `#!/usr/bin/env node` then gets nvm's node;
@@ -501,6 +523,7 @@ text is in place in its section.
 - LSP (read before touching it): Trap: the session's boxes are invalidated a run-loop turn after a storage edit; asking the layout manager for rects inside NSTextStorageDidProcessEditing left it broken, and the next firstRectForCharacterRange threw.
 - LSP (read before touching it): Trap: the list's `close` must `reloadData` after emptying its labels, or layout asks for a vanished row.
 - LSP (read before touching it): Trap: `stringByResolvingSymlinksInPath` turns /private/tmp into /tmp; use realpath for URIs.
+- Lookup: never ask the login shell on the main thread or without a timeout (a profile that starts tmux, or `exec fish`, never ends), nor read its whole output to EOF (a background job the profile starts holds the pipe); a shell that answers nothing keeps the last answer rather than emptying the list.
 - Over SSH: a pid of this Mac's sent as initialize's processId names nothing on the other machine, and a server that watches its parent ends; a remote server gets null.
 - Over SSH: the session's host copy of the text (`hostText`) settles with a round trip on every flush; a remote window's servers follow the storage instead.
 - Over SSH: the stand-in's folder is this Mac's, so a server started here on that path would pass remote_ssh; it checks the server's parent is not the app, and that the URIs and the definition's file came through the host.
