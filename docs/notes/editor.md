@@ -325,6 +325,9 @@ found through that list.
   off the main thread. Still copying whole: a clean large tab reloaded from
   disk (`replaceSourceWithText:`'s UTF-16 diff), turning the features on
   (an ordinary store, UTF-16), and the session's host (off by default).
+  Lines appended to a large file on show copy nothing (2026-12-10,
+  `appendDiskGrowth:toCleanTab:`, sessions.md's "A clean tab follows the
+  disk"): one piece more in the storage, `savedText` a snapshot of it.
 - **Trap: a freed large malloc block stays in the footprint** (macOS 27,
   2026-11-19). Freeing a 256 MB malloc'd block left all 256 MB in
   `phys_footprint`, `malloc_zone_pressure_relief` returned nothing, and a

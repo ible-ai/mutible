@@ -5,6 +5,8 @@
 #include <set>
 
 #include "TabSessions.h"
+#include "LargeFile.h"
+#import "PieceString.h"
 #import "SessionStore.h"
 
 @implementation EditorController (Persistence)
@@ -1092,11 +1094,61 @@ static NSString *MCTabEncodingName(MCTab *t) {
     return YES;
 }
 
-// A clean tab whose file is larger than this is not followed live: each
+// A clean tab whose file is larger than this is not read whole live: each
 // change would be read and diffed whole (a log a job appends to, several
-// times a second). It is read again when shown or when the window comes
-// forward, and the status bar says so once.
+// times a second). On show, a file that only grew has the new bytes read
+// and put at its end (appendDiskGrowth:toCleanTab:); any other change, and
+// any change in a tab not on show, is read again when shown or when the
+// window comes forward, and the status bar says so once.
 static const unsigned long long kFollowLiveBytes = 8ull * 1024 * 1024;
+
+// A clean tab on show whose file only grew (lines appended to a log: the
+// old bytes untouched, MCReadDiskGrowth): the new text goes at the end as
+// one undo step, "Reload from Disk", without reading the file or copying
+// the text whole (a large file's text stays the piece string over the
+// bytes first read, PieceString.h). The caret stays; the view stays where
+// it was, or follows the end when it showed the last line. NO when the tab
+// is not as it was when the read was planned: then the file is read whole
+// when shown, as before.
+- (BOOL)appendDiskGrowth:(MCDiskGrowth *)g toCleanTab:(MCTab *)t {
+    CodeTextView *tv = self.textView;
+    NSString *saved = t.savedText ?: @"";
+    if (!g.appended.length || !g.stamp || t != _activeTab || !tv.editable || t.showingMessage ||
+        t.gone || t.dirty || tv.hasMarkedText || tv.string.length != saved.length)
+        return NO;
+    const NSUInteger length = saved.length;
+    const NSRect visible = tv.visibleRect;
+    // The view shows the end when the line at its bottom is the last.
+    const NSUInteger bottom = [tv characterIndexForInsertionAtPoint:
+        NSMakePoint(NSMinX(visible) + tv.textContainerOrigin.x + 1, NSMaxY(visible) - 1)];
+    const BOOL atEnd = bottom >= length ||
+        NSMaxRange([tv.string lineRangeForRange:NSMakeRange(bottom, 0)]) >= length;
+    NSArray<NSValue *> *selection = tv.selectedRanges;
+    // The text as now on disk, set before the edit so the edit reads as
+    // clean (noteEdited): a piece string over the old text, no copy of it.
+    MCPieceString *grown = [[MCPieceString alloc] initWithText:saved];
+    [grown appendString:g.appended];
+    t.savedText = [grown copy];
+    t.diskReadGeneration++;   // any read still out is older than this
+    t.hostChanged = NO;
+    if (![tv replaceRanges:@[ [NSValue valueWithRange:NSMakeRange(length, 0)] ]
+               withStrings:@[ g.appended ]
+                actionName:@"Reload from Disk"]) {
+        t.savedText = saved;
+        return NO;
+    }
+    [tv setSelectedRanges:selection affinity:NSSelectionAffinityDownstream stillSelecting:NO];
+    if (atEnd) [tv scrollRangeToVisible:NSMakeRange(tv.string.length, 0)];
+    else if (!NSEqualPoints(tv.visibleRect.origin, visible.origin)) [tv scrollPoint:visible.origin];
+    // The storage's own copy from now on: it shares the storage's pieces,
+    // so the next dirty check reads only what differs.
+    if ([tv.string isKindOfClass:MCPieceString.class]) t.savedText = [tv.string copy];
+    t.dirty = NO;
+    [self recordStamp:g.stamp ofTab:t];
+    [self sessionTab:t savedAs:nil];
+    [self updateTitle];
+    return YES;
+}
 
 // A tab with nothing unsaved whose file changed on disk takes the new text
 // with no question, as one undoable step ("Reload from Disk"), so the steps
@@ -1117,9 +1169,20 @@ static const unsigned long long kFollowLiveBytes = 8ull * 1024 * 1024;
     // The text a diff is made against: the text view's, when it shows the
     // tab as editable text (equal to saved, the tab being clean).
     const BOOL shownText = t == _activeTab && self.textView.editable && !t.showingMessage;
+    // Too large to read whole, a UTF-8 file on show may only have grown:
+    // its old text's two ends, to check against what is on disk there.
+    const int64_t oldSize = t.fileSize;
+    const uint64_t oldInode = t.fileID;
+    const BOOL bom = t.bom;
+    NSData *textStart = nil, *textEnd = nil;
+    if (shownText && t.encoding == MCTextEncodingUtf8 && oldSize >= 0 && oldInode)
+        MCTextEndsUtf8(saved, (NSUInteger)LargeFile::kGrowthCheckBytes, &textStart, &textEnd);
     __weak EditorController *weakSelf = self;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         MCDiskText *d = MCReadDiskText(path, kFollowLiveBytes);
+        MCDiskGrowth *grew =
+            d.tooLarge && textStart && textEnd
+                ? MCReadDiskGrowth(path, oldInode, (uint64_t)oldSize, bom, textStart, textEnd) : nil;
         std::shared_ptr<MCSourceDiff> diff;
         if (d.text && shownText && ![d.text isEqualToString:saved]) {
             diff = std::make_shared<MCSourceDiff>();
@@ -1134,6 +1197,12 @@ static const unsigned long long kFollowLiveBytes = 8ull * 1024 * 1024;
                 ![t.savedText ?: @"" isEqualToString:saved] || ![s holdsTab:t])
                 return;
             if (d.tooLarge) {
+                // Only grew: the new lines at the end, now. Part of a
+                // character so far: its rest comes with the next change.
+                if (grew && t.fileSize == oldSize && t.fileID == oldInode) {
+                    if (grew.partial) return;
+                    if ([s appendDiskGrowth:grew toCleanTab:t]) return;
+                }
                 if (!t.tooLargeToFollow)
                     [s showStatusNote:[NSString stringWithFormat:
                         @"%@ changed on disk. It is too large to follow live, so it is read "

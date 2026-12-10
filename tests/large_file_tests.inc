@@ -576,4 +576,150 @@ void testLargeFiles() {
                                             &stop, &cancelled, 4096);
         CHECK(none.empty() && cancelled);
     }
+
+    GROUP("large-file:growth");
+    {
+        // A file that grew: what is read of it, and whether what was read is
+        // an append (the Mac's clean tab on show following a large log).
+        using namespace LargeFile;
+        // What the reader gives growth: the bytes read, the text's two ends.
+        auto readOf = [](const std::string &end, const std::string &head, const std::string &text) {
+            GrowthRead g;
+            g.end = end.data();
+            g.endLength = end.size();
+            g.head = head.data();
+            g.headLength = head.size();
+            g.textEnd = g.textStart = text.data();
+            g.textEndLength = g.textStartLength = text.size();
+            return g;
+        };
+        // The disk as a string, and the tab's text (UTF-8, no mark) as the
+        // file was when it was `oldSize` bytes.
+        auto run = [&](const std::string &disk, const std::string &text, uint64_t oldSize,
+                       uint64_t bom, uint64_t inode = 7, uint64_t newInode = 7) {
+            const GrowthPlan p = growthPlan(inode, oldSize, newInode, disk.size(), bom);
+            GrowthResult r;
+            if (!p.read) return std::make_pair(p, r);
+            const std::string end = disk.substr(p.from, p.length);
+            const std::string head = disk.substr(p.headFrom, p.head);
+            r = growth(p, readOf(end, head, text));
+            return std::make_pair(p, r);
+        };
+        auto appended = [](const std::string &disk, const GrowthPlan &p, const GrowthResult &r) {
+            return disk.substr(p.from + r.from, r.length);
+        };
+        std::string log;
+        for (int i = 0; i < 2000; i++) log += "2026-12-10T10:00:00Z INFO line " + std::to_string(i) + "\n";
+        const std::string more = "2026-12-10T10:00:01Z WARN one\nsecond\nthird\n";
+        {   // Three lines appended: the check is the 4096 bytes before the old end,
+            // and only the new bytes go in.
+            auto [p, r] = run(log + more, log, log.size(), 0);
+            CHECK(p.read && p.check == kGrowthCheckBytes && p.from == log.size() - kGrowthCheckBytes);
+            CHECK(p.length == kGrowthCheckBytes + more.size());
+            CHECK(p.headFrom == 0 && p.head == kGrowthCheckBytes);   // and the first 4096
+            CHECK(r.what == Growth::Appended && appended(log + more, p, r) == more);
+        }
+        {   // The same file rewritten: its last bytes before the old end, or its
+            // first, differ.
+            std::string disk = log + more;
+            disk[log.size() - 10] = 'X';
+            auto [p, r] = run(disk, log, log.size(), 0);
+            CHECK(p.read && r.what == Growth::Changed);
+            disk = log + more;
+            disk[10] = 'X';
+            CHECK(run(disk, log, log.size(), 0).second.what == Growth::Changed);
+            // A change only in the middle is not seen: the price of reading
+            // no more than the two ends (the old text is the tab's).
+            disk = log + more;
+            disk[log.size() / 2] = 'X';
+            CHECK(run(disk, log, log.size(), 0).second.what == Growth::Appended);
+        }
+        {   // A text under twice the check: the head is what the end leaves.
+            const std::string text = log.substr(0, 5000);
+            auto [p, r] = run(text + more, text, text.size(), 0);
+            CHECK(p.check == kGrowthCheckBytes && p.head == 5000 - kGrowthCheckBytes);
+            CHECK(r.what == Growth::Appended);
+            std::string disk = text + more;
+            disk[0] = 'X';
+            CHECK(run(disk, text, text.size(), 0).second.what == Growth::Changed);
+        }
+        // Not an append at all: no read.
+        CHECK(!run(log, log, log.size(), 0).first.read);                       // same size
+        CHECK(!run(log.substr(0, 100), log, log.size(), 0).first.read);        // truncated
+        CHECK(!run(log + more, log, log.size(), 0, 7, 8).first.read);          // another inode
+        CHECK(!run(log + more, log, log.size(), 0, 0, 0).first.read);          // inode not known
+        CHECK(!growthPlan(7, 100, 7, 100 + kMaxGrowthBytes + 1, 0).read);      // too much at once
+        CHECK(growthPlan(7, 100, 7, 100 + kMaxGrowthBytes, 0).read);
+        {   // A short text: all of it is the check, never the byte order mark.
+            const std::string text = "ab\n";
+            const std::string disk = "\xEF\xBB\xBF" + text + "cd\n";
+            auto [p, r] = run(disk, text, 3 + text.size(), 3);
+            CHECK(p.read && p.check == text.size() && p.from == 3 && p.head == 0);
+            CHECK(r.what == Growth::Appended && appended(disk, p, r) == "cd\n");
+            // An empty text grows too: nothing to compare.
+            auto [p0, r0] = run("\xEF\xBB\xBF" "x\n", "", 3, 3);
+            CHECK(p0.check == 0 && r0.what == Growth::Appended && r0.length == 2);
+        }
+        {   // A partial last line goes in as it is; its break comes later.
+            const std::string half = "2026-12-10T10:00:02Z INFO no break yet";
+            auto [p, r] = run(log + half, log, log.size(), 0);
+            CHECK(r.what == Growth::Appended && appended(log + half, p, r) == half);
+            const std::string grown = log + half + "\r";
+            auto [p2, r2] = run(grown + "\n", grown, grown.size(), 0);
+            CHECK(r2.what == Growth::Appended && appended(grown + "\n", p2, r2) == "\n");
+        }
+        {   // A character cut short at the end waits for its last bytes.
+            const std::string euro = "\xE2\x82\xAC";   // €
+            std::string disk = log + "price 5" + euro.substr(0, 2);
+            auto [p, r] = run(disk, log, log.size(), 0);
+            CHECK(r.what == Growth::Appended && appended(disk, p, r) == "price 5");
+            disk = log + euro.substr(0, 1);
+            CHECK(run(disk, log, log.size(), 0).second.what == Growth::Partial);
+            // The rest came: from where the text ends now.
+            const std::string text = log + "price 5";
+            disk = text + euro + "\n";
+            auto [p3, r3] = run(disk, text, text.size(), 0);
+            CHECK(r3.what == Growth::Appended && appended(disk, p3, r3) == euro + "\n");
+            // A four-byte character (an emoji) whole, and cut at each byte.
+            const std::string smile = "\xF0\x9F\x98\x80";
+            for (size_t k = 1; k < 4; k++)
+                CHECK(run(log + smile.substr(0, k), log, log.size(), 0).second.what == Growth::Partial);
+            CHECK(run(log + smile, log, log.size(), 0).second.length == 4);
+        }
+        {   // Bytes that are not UTF-8 (or a NUL) are read whole, which decides.
+            for (const std::string &bad : {std::string("caf\xE9\n"), std::string("a\0b\n", 4),
+                                           std::string("\xC0\xAF"), std::string("\xED\xA0\x80"),
+                                           std::string("\xF4\x90\x80\x80"), std::string("\xFF"),
+                                           std::string("x\xC3("), std::string("\xE0\x80")})
+                CHECK(run(log + bad, log, log.size(), 0).second.what == Growth::Changed);
+        }
+        {   // A read that came back short (truncated meanwhile) is no append.
+            const GrowthPlan p = growthPlan(7, log.size(), 7, log.size() + more.size(), 0);
+            const std::string head = log.substr(0, p.head);
+            const std::string got = (log + more).substr(p.from, p.length - 1);
+            CHECK(growth(p, readOf(got, head, log)).what == Growth::Changed);
+            CHECK(growth(p, readOf((log + more).substr(p.from, p.length), head.substr(1), log)).what ==
+                  Growth::Changed);
+            // Nor one checked against too little of the text.
+            const std::string full = (log + more).substr(p.from, p.length);
+            GrowthRead g = readOf(full, head, log);
+            g.textEnd = log.data() + log.size() - 100;
+            g.textEndLength = 100;
+            CHECK(growth(p, g).what == Growth::Changed);
+            g = readOf(full, head, log);
+            g.textStartLength = 100;
+            CHECK(growth(p, g).what == Growth::Changed);
+            // The text's ends given longer than the checks: its last and
+            // first bytes count.
+            CHECK(growth(p, readOf(full, head, log)).what == Growth::Appended);
+        }
+        {   // wholeUtf8 on its own.
+            bool ok = false;
+            const std::string s = "a\xC3\xA9\xE2\x82\xAC\xF0\x9F\x98\x80";
+            CHECK(wholeUtf8(s.data(), s.size(), &ok) == s.size() && ok);
+            CHECK(wholeUtf8(s.data(), s.size() - 1, &ok) == 6 && ok);
+            CHECK(wholeUtf8("\xE0\xA0", 2, &ok) == 0 && ok);    // U+0800's first two bytes
+            CHECK(wholeUtf8("\xE0\x9F", 2, &ok) == 0 && !ok);   // an overlong start
+        }
+    }
 }

@@ -204,7 +204,19 @@ found through that list.
   not ask first on a gone file. **A clean tab follows the disk**: from FSEvents
   (`followCleanTabInBackground:`) the file is read and diffed off the main
   thread, generation-counted, and a file over 8 MB is only noted and read on
-  show or focus; on show or focus (`reloadCleanTab:`) on the main thread. The
+  show or focus, unless it is on show as UTF-8 text and only grew
+  (2026-12-10, a 34 MB log on show kept its old last line: two testers on
+  1.6.31): then `MCReadDiskGrowth` reads the bytes past the old end and
+  4 KB at each end of the old text, `LargeFile::growthPlan` and `growth`
+  decide (same inode, longer, both ends unchanged, the new bytes UTF-8
+  without NUL; a character cut short waits for the next change; the
+  `large-file:growth` group), and `appendDiskGrowth:toCleanTab:` puts the
+  text at the end as one "Reload from Disk" step, the caret kept, the view
+  following the end when it showed the last line. `savedText` is set to a
+  piece string over the old one before the edit, so `noteEdited` sees no
+  change (a preview tab stays a preview) and nothing is copied whole
+  (large_file checks it from FSEvents alone). On show or focus
+  (`reloadCleanTab:`) the file is read on the main thread. The
   new text goes in as one undo step, "Reload from Disk", keeping caret, top
   line and the steps before it (`replaceSourceWithText:`, or for a tab not on
   show as text an undo action of its own, `registerReloadUndoForTab:`; an

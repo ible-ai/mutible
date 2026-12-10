@@ -5,7 +5,8 @@
 // that fails never marking old text as the disk's, reloads of clean tabs as
 // one undoable step (on show and in the background, and a file deleted and
 // made again), auto-save's guards (composing text, a change the date
-// misses, the close question), a file too large to follow live, and a
+// misses, the close question), a file too large to follow live changed
+// other than by lines appended, and a
 // restored backup opening in its viewer.
 #import "Harness.h"
 #import "EditorController.h"
@@ -367,7 +368,10 @@ MC_GUI_SUITE(save) {
     });
 
     // --------------------------------------------- too large to follow live
-    MCGuiStep(@"a 9 MB log in a clean tab, appended to", ^{
+    // Lines only appended are followed live on show (large_file); anything
+    // else waits, as here: its first line rewritten in place, and a line
+    // added.
+    MCGuiStep(@"a 9 MB log in a clean tab, rewritten from its start", ^{
         EditorController *c = MCGuiController();
         NSMutableString *big = [NSMutableString stringWithCapacity:9500000];
         while (big.length < 9 * 1024 * 1024) [big appendString:@"a line of the log, as a job writes it\n"];
@@ -375,6 +379,7 @@ MC_GUI_SUITE(save) {
         GCHECK([c showFile:F(@"train.log")]);
         GCHECK(TV(c).string.length == big.length);
         NSFileHandle *h = [NSFileHandle fileHandleForWritingAtPath:F(@"train.log")];
+        [h writeData:Utf8(@"A LINE")];
         [h seekToEndOfFile];
         [h writeData:Utf8(@"one more\n")];
         [h closeFile];
@@ -385,10 +390,10 @@ MC_GUI_SUITE(save) {
     });
     MCGuiStep(@"read when the window comes forward", ^{
         EditorController *c = MCGuiController();
-        GCHECK(![TV(c).string hasSuffix:@"one more\n"]);
+        GCHECK(![TV(c).string hasSuffix:@"one more\n"] && [TV(c).string hasPrefix:@"a line"]);
         GCHECK(Active(c).tooLargeToFollow);
         [c checkExternalChange];
-        GCHECK([TV(c).string hasSuffix:@"one more\n"]);
+        GCHECK([TV(c).string hasSuffix:@"one more\n"] && [TV(c).string hasPrefix:@"A LINE"]);
         GCHECK(!c.dirty);
         GCHECK(!Active(c).tooLargeToFollow);
     });

@@ -257,4 +257,162 @@ inline std::string hiddenNote(size_t before, size_t after) {
     return more + ", " + grouped(before) + " before";
 }
 
+// ---- A file that grew (the Mac: a clean tab on show following a log)
+//
+// A clean tab follows its file: each change is read whole and diffed. Past
+// 8 MB that is not done live (a log a job appends to changes several times
+// a second), and such a tab was read again only when shown or when the
+// window came forward, so a 34 MB log on show kept its old last line (two
+// testers' report on 1.6.31; VS Code and Zed show appended lines at once).
+// Most changes to such a file are lines appended, its old bytes untouched.
+// Then only the new bytes are read, from the old end on, and put at the end
+// of the text:
+//
+//   - growthPlan says what to read: nothing when the file is another file
+//     (its inode: an atomic save, a log rotated), is no longer than it was
+//     (truncated, or rewritten at the same size), or grew by more than
+//     kMaxGrowthBytes (read whole when shown, as before); else from
+//     kGrowthCheckBytes before the old end (fewer in a shorter text, never
+//     into a byte order mark) to the new end, and the text's first
+//     kGrowthCheckBytes (those not already in the end's). The bytes at
+//     both ends of the old text are the check that it is still there:
+//     nothing reads the middle, which would be reading all of it.
+//   - growth looks at what was read: the check bytes against the tab's
+//     text's first and last bytes in UTF-8 (a file rewritten from its start
+//     differs at one end, most likely), then the new bytes, which must be
+//     UTF-8 with no NUL (anything else is read whole, which decides the
+//     encoding again).
+//     A character cut short at the end (a writer between two write()s) is
+//     left for the next read: the bytes taken end on a character, and the
+//     size the tab records is the old one plus them, so the file still
+//     reads as changed and the rest comes next time. A line without its
+//     break yet is taken as it is; the break joins it when it comes, as the
+//     file would read whole ("\r" now and "\n" later make one "\r\n").
+constexpr uint64_t kGrowthCheckBytes = 4096;
+constexpr uint64_t kMaxGrowthBytes = 64ull * 1024 * 1024;
+
+struct GrowthPlan {
+    bool read = false;     // false: not an append; the file is read whole (when shown)
+    uint64_t from = 0;     // the offset to read from
+    uint64_t length = 0;   // the bytes to read, to the file's new end
+    uint64_t check = 0;    // the first `check` of them end at the old end
+    // And the text's start: `head` bytes from `headFrom` (after the mark),
+    // 0 when the end's check covers all of the old text.
+    uint64_t headFrom = 0, head = 0;
+};
+
+// A file that was `oldSize` bytes (inode `oldInode`, `bomBytes` of them a
+// byte order mark kept out of the text) and is now `newSize` (`newInode`).
+// An inode of 0 is not known: no plan.
+inline GrowthPlan growthPlan(uint64_t oldInode, uint64_t oldSize, uint64_t newInode,
+                             uint64_t newSize, uint64_t bomBytes) {
+    GrowthPlan p;
+    if (!oldInode || newInode != oldInode) return p;
+    if (newSize <= oldSize || oldSize < bomBytes) return p;
+    if (newSize - oldSize > kMaxGrowthBytes) return p;
+    const uint64_t text = oldSize - bomBytes;
+    p.check = text < kGrowthCheckBytes ? text : kGrowthCheckBytes;
+    p.from = oldSize - p.check;
+    p.length = newSize - p.from;
+    p.headFrom = bomBytes;
+    p.head = text - p.check < kGrowthCheckBytes ? text - p.check : kGrowthCheckBytes;
+    p.read = true;
+    return p;
+}
+
+// Of the UTF-8 bytes text[0, n), how many end on a whole character: n, or
+// fewer when the last character is cut short. *ok false, and the bytes
+// before it, at a byte that is not UTF-8 there (a stray byte, an overlong
+// form, a surrogate, past U+10FFFF) or a NUL.
+inline size_t wholeUtf8(const char* text, size_t n, bool* ok) {
+    *ok = true;
+    size_t i = 0;
+    while (i < n) {
+        const unsigned char c = (unsigned char)text[i];
+        if (c == 0) {
+            *ok = false;
+            return i;
+        }
+        if (c < 0x80) {
+            i++;
+            continue;
+        }
+        size_t len = 0;
+        uint32_t cp = 0, least = 0;
+        if ((c & 0xE0) == 0xC0) len = 2, cp = c & 0x1F, least = 0x80;
+        else if ((c & 0xF0) == 0xE0) len = 3, cp = c & 0x0F, least = 0x800;
+        else if ((c & 0xF8) == 0xF0) len = 4, cp = c & 0x07, least = 0x10000;
+        else {
+            *ok = false;
+            return i;
+        }
+        size_t k = 1;
+        for (; k < len && i + k < n; k++) {
+            const unsigned char d = (unsigned char)text[i + k];
+            if ((d & 0xC0) != 0x80) {
+                *ok = false;
+                return i;
+            }
+            cp = (cp << 6) | (d & 0x3F);
+        }
+        if (k < len) {
+            // Cut short at the end. What is there must be able to begin a
+            // character (C0 never can, nor E0 80, nor F4 90: past U+10FFFF).
+            const unsigned char d = k > 1 ? (unsigned char)text[i + 1] : 0x80;
+            if (c == 0xC0 || c == 0xC1 || c > 0xF4 ||
+                (k > 1 && ((c == 0xE0 && d < 0xA0) || (c == 0xED && d > 0x9F) ||
+                           (c == 0xF0 && d < 0x90) || (c == 0xF4 && d > 0x8F))))
+                *ok = false;
+            return i;
+        }
+        if (cp < least || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF)) {
+            *ok = false;
+            return i;
+        }
+        i += len;
+    }
+    return i;
+}
+
+enum class Growth {
+    Appended,   // put read[from, from + length) at the end of the text
+    Partial,    // only part of a character came: nothing to put in yet
+    Changed,    // not an append after all: read whole, as before
+};
+struct GrowthResult {
+    Growth what = Growth::Changed;
+    size_t from = 0, length = 0;   // of what was read: the bytes to append
+};
+
+// The bytes read and the tab's text as UTF-8, for growth.
+struct GrowthRead {
+    const char* end = nullptr;     // read at plan.from (plan.length asked for)
+    size_t endLength = 0;
+    const char* head = nullptr;    // read at plan.headFrom (plan.head asked for)
+    size_t headLength = 0;
+    const char* textEnd = nullptr;   // the text's last bytes, at least plan.check (or all)
+    size_t textEndLength = 0;
+    const char* textStart = nullptr;   // its first bytes, at least plan.head
+    size_t textStartLength = 0;
+};
+
+inline GrowthResult growth(const GrowthPlan& plan, const GrowthRead& g) {
+    GrowthResult r;
+    const size_t n = g.endLength, m = g.textEndLength;
+    if (!plan.read || n != plan.length || n <= plan.check || m < plan.check) return r;
+    for (size_t i = 0; i < plan.check; i++)
+        if (g.end[i] != g.textEnd[m - plan.check + i]) return r;
+    if (g.headLength != plan.head || g.textStartLength < plan.head) return r;
+    for (size_t i = 0; i < plan.head; i++)
+        if (g.head[i] != g.textStart[i]) return r;
+    const char* read = g.end;
+    bool ok = true;
+    const size_t whole = wholeUtf8(read + plan.check, n - (size_t)plan.check, &ok);
+    if (!ok) return r;
+    r.from = (size_t)plan.check;
+    r.length = whole;
+    r.what = whole ? Growth::Appended : Growth::Partial;
+    return r;
+}
+
 }  // namespace LargeFile
