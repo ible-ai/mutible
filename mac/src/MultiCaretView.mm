@@ -72,6 +72,7 @@ NSString *LimitNote() {
     std::vector<Caret> _carets;
     std::vector<CGFloat> _goalX;   // for Up and Down in a row; empty otherwise
     BOOL _applying;
+    BOOL _editing;
     // Where the last column press began (its character and x), and the
     // carets it left. The next Cmd+Shift press extends from it while the
     // carets and the text are still as it left them.
@@ -121,6 +122,7 @@ NSString *LimitNote() {
 
 - (BOOL)active { return _carets.size() > 1; }
 - (BOOL)applying { return _applying; }
+- (BOOL)editing { return _editing; }
 
 // ---- geometry
 
@@ -365,8 +367,11 @@ NSString *LimitNote() {
 // change its own storage edit (CodeTextView replaceRanges:).
 - (void)applyEdit:(const MultiCaret::Edit &)e action:(NSString *)action {
     CodeTextView *tv = (CodeTextView *)_tv;
-    if (e.changes.empty()) {
+    if (e.changes.empty()) {   // a closer typed over: the carets move, as typing
+        const BOOL wasEditing = _editing;
+        _editing = YES;
         [self setCarets:e.carets];
+        _editing = wasEditing;
         return;
     }
     NSMutableArray *ranges = [NSMutableArray arrayWithCapacity:e.changes.size()];
@@ -375,10 +380,13 @@ NSString *LimitNote() {
         [ranges addObject:[NSValue valueWithRange:NSMakeRange(c.start, c.length)]];
         [strings addObject:NSFrom(c.text)];
     }
+    const BOOL wasEditing = _editing;
+    _editing = YES;
     _applying = YES;
     const BOOL ok = [tv replaceRanges:ranges withStrings:strings actionName:action];
     _applying = NO;
     if (ok) [self setCarets:e.carets];
+    _editing = wasEditing;
 }
 
 - (void)insertStrings:(const std::vector<std::u16string> &)texts action:(NSString *)action {

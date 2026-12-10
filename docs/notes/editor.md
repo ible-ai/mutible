@@ -143,6 +143,27 @@ found through that list.
   character are mapped by counting non-whitespace characters within a hunk;
   hunks with only blank lines between are joined. Small edits (Cmd+/, F9) call
   `breakUndoCoalescing`, so each is its own undo step.
+- **Typing at several carets is one undo step a run** (2026-12-10; 1.6.31
+  made each character a step, twelve undos for a twelve-letter word after
+  Cmd+D twice). `replaceRanges:` named "Typing" while `sessionTyping` and
+  two or more carets are in play (`typingAtSeveralCarets:`) keeps the
+  step it registers as `_typingRun` (an `MCReplaceStep`, its changes in
+  the core's `UndoHistory::Change` shape, which the undo handler reads when
+  it runs) and grows it in place for the next character by the core's rule
+  (`UndoHistory::joinTyping`: one replacement touching each empty caret the
+  step left), registering nothing. The run ends at any other change of the
+  view's (`shouldChangeTextIn...` outside `replaceRanges:`), a selection
+  set by anything but an edit (`MCMultiCarets editing` covers an edit's
+  own carets, an overtype included), `breakUndoCoalescing`, an undo, or a
+  run no longer on top of the undo manager or no longer holding its text.
+  With the session host the host joins it (`openStepWithName:` marks the
+  step coalescing, `replaceRanges:` leaves the host's coalescing alone for
+  it, and the host is told every caret, `sessionSelectedRanges`, not
+  NSTextView's one empty selection). GUI trap: the run joins only edits
+  that came in as typing (`[tv insertText:replacementRange:]`, `doCommand`),
+  not `[tv.multiCarets insertText:]` called directly, and a joined key
+  registers nothing, so wrapping one in `MCGuiUndoGroup` leaves an empty
+  group on top: type a run one MCGuiStep a key, unwrapped (multiedit).
 - **No smart copy and paste** (2026-11-14): `smartInsertDeleteEnabled` is
   off on the editor, since AppKit's default put a space before a word
   pasted after a dot ("obj. thing"); editor_keys checks paste and cut.
@@ -643,3 +664,4 @@ text is in place in its section.
 - Several carets and line commands (Mac): **Trap (2026-11-06)**: the window server counts clicks by time alone (HIDClickSpace is (0,0)), so a second click within 0.5 s is clickCount 2 wherever it lands; the old `clickCount > 1` bail sent the owner's quick second Cmd+Shift click to NSTextView.
 - Several carets and line commands (Mac): Trap: AppKit's selection affinity is not the selection's direction (Shift+End to a wrapped paragraph's end left it upstream), and a selection set with `setSelectedRange:` extends from its start whatever affinity it is given; keep AppKit's anchor by moving with its own `...AndModifySelection:` methods (`extendSoleFrom:`). Those paragraph moves never cross the anchor: from {10, 5} with the anchor at 15, moveToEndOfParagraphAndModifySelection: gave {10, 15}, so a move past the anchor starts from an empty selection there (CI's editor_keys caught it).
 - Several carets and line commands (Mac): GUI trap: a simulated key press that changes nothing, wrapped in `MCGuiUndoGroup`, leaves an empty undo group on top that a real key press never opens.
+- Programmatic edits (Mac): typing at several carets joins its run only when it comes in as typing (`[tv insertText:replacementRange:]`, `doCommandBySelector:`), and a joined key registers nothing; to check a run, type it one MCGuiStep a key without `MCGuiUndoGroup`, which would leave an empty group on top of each joined key (multiedit's three-caret run).

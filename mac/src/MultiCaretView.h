@@ -4,7 +4,8 @@
 // caret or selection on every line between the press and the pointer, from
 // the press's x to the pointer's. Typing, Backspace, Delete, Return, Tab,
 // Paste, Copy, Cut, the arrows (with Shift, Option and Command) then act at
-// every caret, each edit one undo step. A Cmd+Shift click after another
+// every caret, each edit one undo step, except that a run of typing is one
+// step, as at one caret (CodeTextView replaceRanges:). A Cmd+Shift click after another
 // makes the column between them. Shift+Option click or drag is VS Code's
 // box selection: the column from the caret to the pointer. Option+click
 // adds a caret (or removes one already there). Esc, a plain click, or
@@ -25,6 +26,9 @@
 // Set while this object edits the text or sets the selection, so the view
 // can tell its own changes from anyone else's.
 @property(nonatomic, readonly) BOOL applying;
+// Set while an edit goes in and its carets are set after it: a selection
+// set then is the edit's, which keeps a run of typing one undo step.
+@property(nonatomic, readonly) BOOL editing;
 // A press with the column modifiers: tracks the drag (or the click) and
 // returns YES. NO for any other press.
 - (BOOL)mouseDown:(NSEvent *)event;
