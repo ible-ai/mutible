@@ -174,6 +174,28 @@ static NSString *const kIndexHeader = @"mutible-math-index 1";
     CGContextRestoreGState(ctx);
 }
 
+- (NSData *)pngDataAtScale:(CGFloat)pixels {
+    if (_failed || !_pages || pixels <= 0 || _size.width <= 0 || _size.height <= 0) return nil;
+    // A very long formula is drawn at fewer pixels rather than not at all.
+    pixels = MIN(pixels, 8192 / MAX(_size.width, _size.height));
+    const size_t w = (size_t)MAX(1.0, ceil(_size.width * pixels));
+    const size_t h = (size_t)MAX(1.0, ceil(_size.height * pixels));
+    CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    CGContextRef ctx = CGBitmapContextCreate(NULL, w, h, 8, 0, space, kCGImageAlphaPremultipliedLast);
+    CGColorSpaceRelease(space);
+    if (!ctx) return nil;
+    [NSGraphicsContext saveGraphicsState];
+    NSGraphicsContext.currentContext = [NSGraphicsContext graphicsContextWithCGContext:ctx flipped:NO];
+    [self drawInRect:NSMakeRect(0, 0, w, h) color:NSColor.blackColor flipped:NO];
+    [NSGraphicsContext restoreGraphicsState];
+    CGImageRef image = CGBitmapContextCreateImage(ctx);
+    CGContextRelease(ctx);
+    if (!image) return nil;
+    NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithCGImage:image];
+    CGImageRelease(image);
+    return [rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+}
+
 @end
 
 // -------------------------------------------------------------------- cache
@@ -715,6 +737,87 @@ static void MCMathFlush(void) {
             if (gQueued.count) MCMathScheduleFlush(0.01);
         });
     });
+}
+
+NSUInteger MCMathWhenSettled(NSArray<NSArray *> *formulas, NSTimeInterval limit,
+                             void (^done)(void)) {
+    NSMutableSet<NSString *> *waiting = [NSMutableSet set];
+    NSMutableArray<NSArray *> *ask = [NSMutableArray array];
+    for (NSArray *f in formulas) {
+        if (f.count != 2 || ![f[0] isKindOfClass:NSString.class]) continue;
+        if (MCMathLookup(f[0], [f[1] boolValue])) continue;   // typeset, or failed a moment ago
+        NSString *key = MCMathKey(f[0], [f[1] boolValue]);
+        if ([waiting containsObject:key]) continue;
+        [waiting addObject:key];
+        [ask addObject:f];
+    }
+    if (waiting.count == 0) {
+        done();
+        return 0;
+    }
+    // A run settles the keys it names, typeset or failed; one already under
+    // way for some of these settles them too.
+    __block id observer = nil;
+    __block BOOL finished = NO;
+    void (^finish)(void) = ^{
+        if (finished) return;
+        finished = YES;
+        if (observer) [[NSNotificationCenter defaultCenter] removeObserver:observer];
+        observer = nil;
+        done();
+    };
+    observer = [[NSNotificationCenter defaultCenter]
+        addObserverForName:MCMathTypesetNotification object:nil queue:NSOperationQueue.mainQueue
+                usingBlock:^(NSNotification *note) {
+        NSSet *keys = note.userInfo[MCMathKeysKey];
+        if ([keys isKindOfClass:NSSet.class]) [waiting minusSet:keys];
+        if (waiting.count == 0) finish();
+    }];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(limit * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), finish);
+    MCMathTypeset(ask);
+    return ask.count;
+}
+
+// ------------------------------------------------------------------- export
+
+// The first line of `s`, at most 100 characters.
+static NSString *MCMathShortReason(NSString *s) {
+    NSString *line = [s componentsSeparatedByCharactersInSet:NSCharacterSet.newlineCharacterSet]
+                         .firstObject ?: @"";
+    line = [line stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
+    if (line.length > 100) line = [[line substringToIndex:99] stringByAppendingString:@"…"];
+    return line;
+}
+
+MarkdownHtml::MathPictures MCMathExportPictures(CGFloat emPerPoint,
+                                                NSMutableArray<NSString *> *reasons) {
+    // Pixels to the PDF point: at 16 px text a point is about 1.8 px, so
+    // this is a little over three times that, sharp on a Retina screen and
+    // zoomed in some.
+    static const CGFloat kPixels = 6;
+    return [emPerPoint, reasons](const std::string &tex, bool display,
+                                 MarkdownHtml::MathPicture &out) -> bool {
+        NSString *t = MCStr(tex);
+        MCMathFormula *f = t.length ? MCMathLookup(t, display) : nil;
+        if (!f || f.failed) {
+            [reasons addObject:!f ? (MCTectonicPath() ? @"not typeset yet" : @"tectonic is not installed")
+                               : f.error.length ? MCMathShortReason(f.error)
+                                                : @"TeX could not typeset it"];
+            return false;
+        }
+        NSData *png = [f pngDataAtScale:kPixels];
+        if (!png) {
+            [reasons addObject:@"its picture could not be made"];
+            return false;
+        }
+        out.src = "data:image/png;base64,";
+        out.src += [png base64EncodedStringWithOptions:0].UTF8String;
+        out.width = f.size.width * emPerPoint;
+        out.depth = f.descent * emPerPoint;
+        out.side = f.margin * emPerPoint;
+        return true;
+    };
 }
 
 // ---------------------------------------------------------------- attachment

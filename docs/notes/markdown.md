@@ -123,16 +123,31 @@ found through that list.
   `md:html-export`) writes a standalone page from the same runs: GitHub's
   heading anchors, lists rebuilt from `listDepth`/`quoteIndent`/`quoteDepth`
   (a `gap` outside a quote ends the quotes open), footnotes in a `<section>`,
-  math as `\(...\)` text. Links keep only relative, #, http(s) and mailto
-  addresses, pictures relative, https and data:image, the scheme read as a
-  browser reads it (leading and trailing controls and spaces stripped, tabs
+  math as `\(...\)` text unless the caller gives pictures (below). Links
+  keep only relative, #, http(s) and mailto addresses, pictures relative,
+  https and data:image, the scheme read as a browser reads it (leading and trailing controls and spaces stripped, tabs
   and line breaks removed, and again with references decoded and every
   control dropped; every reading must pass): `&#9;javascript:` was a
   javascript: link to the browser. The golden page is
   `tests/markdown/corpus.html`: after a deliberate change,
   `MC_WRITE_GOLDEN=1 ./build/run_tests` writes it again; read the diff.
   The Mac writes it through the atomic writer after a save panel, or where
-  `MCHtmlExportPathChooser` says (the harness).
+  `MCHtmlExportPathChooser` says (the harness). **Math in the export**
+  (2026-12-10, `md:html-export`, `markdown_math`): `render`/`page` take a
+  `MathPictures` lookup (TeX, display) to a data:image address and sizes in
+  ems; a formula with one is an `<img class="math-picture">` (alt = the
+  TeX, `vertical-align` = its depth, negative side margins as the preview
+  draws them) followed by its delimited TeX in a `.math-tex` span hidden
+  from the eye but not from a copy; without one, or with any address but
+  data:image, the old `\(...\)` text, so a caller without a lookup (Linux,
+  the session page) writes its formulas as before. The Mac's
+  lookup is `MCMathExportPictures` (MarkdownMath.mm): the cache's PDF page
+  drawn black on clear at 6 px a point as a PNG, sized by
+  `MCMathScaleFor(1)`; the stylesheet inverts it on a dark page. Before
+  writing, `MCMathWhenSettled` asks tectonic for the formulas not cached
+  and writes once each is typeset or failed (660 s at most), so the page
+  is written later than the menu click when anything was missing; the
+  status line names how many stayed TeX and the first reason.
 - **The Mac's page** (+MarkdownRender): a paragraph's style comes from its
   first run; quotes and code blocks are `NSTextBlock`s, one object carried
   across a block's paragraphs so its bar or box is drawn once (a quote one
