@@ -298,6 +298,7 @@ goes here first, with tests; the GUI only displays it.
   row of panel icons, workbench.sidebar-icons).
 - Agents: `AgentPanel` (Cmd+I), `ChangePanel` (Request a Change),
   `ControlServer`, `ControlCommands`, `IdeLinkServer` (Claude Code's /ide),
+  `AtMention` (Insert @-Mention in Claude Code, Option+K),
   `ClaudeHooksOffer` (the waiting dots' hooks, offered in the app),
   `StatusLineOffer` and `UsageView` (the plan usage forecast in the
   Agents panel, and its status line log's install and undo),

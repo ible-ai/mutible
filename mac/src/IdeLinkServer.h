@@ -25,7 +25,8 @@
 //   - openDiff: the proposed text against the file on disk, side by side,
 //     with Accept and Reject over it; Claude Code writes the file itself
 //     when accepted. close_tab and closeAllDiffTabs close only these tabs;
-//   - getOpenEditors, getWorkspaceFolders, checkDocumentDirty.
+//   - getOpenEditors, getWorkspaceFolders, checkDocumentDirty;
+//   - at_mentioned, from Insert @-Mention in Claude Code (AtMention.h).
 // Not offered: saveDocument (an agent does not save the user's buffer) and
 // executeCode (nothing runs by itself).
 #import <Cocoa/Cocoa.h>
@@ -39,6 +40,15 @@
 @property(nonatomic, readonly, copy) NSString *authToken;     // tests
 @property(nonatomic, readonly) NSUInteger connectionCount;    // peers past the handshake
 @property(nonatomic, readonly) NSUInteger clientCount;        // those that said initialize
+// The pids those clients gave (ide_connected), in the order they joined;
+// 0 for one that gave none.
+@property(nonatomic, readonly) NSArray<NSNumber *> *clientPids;
+// Insert @-Mention in Claude Code (AtMention.h): at_mentioned, as the VS
+// Code extension sends it, to the client whose pid is `pid` (0: the one
+// that joined last), naming `path` and lines `start` to `end` (1-based; 0
+// for the file alone). Claude Code writes the mention into its prompt. NO
+// when no such client is connected.
+- (BOOL)sendAtMentioned:(NSString *)path startLine:(int)start endLine:(int)end toPid:(int)pid;
 @end
 
 // The folder lock files go in: $CLAUDE_CONFIG_DIR/ide, else ~/.claude/ide.

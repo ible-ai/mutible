@@ -1,6 +1,7 @@
 // EditorController+Agents.mm — EditorController: the inline agent, Request a Change, the control channel and agent work.
 #import "EditorController+Private.h"
 #import "EditorController+AgentsIvars.h"
+#import "AtMention.h"
 #include "TermLinks.h"
 
 @implementation EditorController (Agents)
@@ -141,6 +142,11 @@ static NSUInteger MCLineStart(NSString *text, int line) {
                                      NSUnderlineColorAttributeName: green}
                  forCharacterRange:body];
     }
+}
+
+- (void)insertAtMention:(id)sender {
+    (void)sender;
+    MCInsertAtMention(self);
 }
 
 - (void)inlineAgent:(id)sender {

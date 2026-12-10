@@ -147,6 +147,30 @@ static NSUInteger MCCloseOfferedDiffs(EditorController *c, NSString *name);
     return n;
 }
 
+- (NSArray<NSNumber *> *)clientPids {
+    NSMutableArray *out = [NSMutableArray array];
+    for (auto &c : _conns)
+        if (c->mcp && c->mcp->initialized() && !c->closed && !c->closing)
+            [out addObject:@(atoi(c->clientPid.c_str()))];
+    return out;
+}
+
+- (BOOL)sendAtMentioned:(NSString *)path startLine:(int)start endLine:(int)end toPid:(int)pid {
+    std::shared_ptr<IdeConn> to;
+    for (auto &c : _conns) {
+        if (!c->mcp || !c->mcp->initialized() || c->closed || c->closing) continue;
+        if (pid == 0 || atoi(c->clientPid.c_str()) == pid) to = c;
+    }
+    if (!to || !path.length) return NO;
+    IdeLink::MentionLines lines;
+    lines.start = start;
+    lines.end = end;
+    [self send:to bytes:IdeLink::encodeFrame(IdeLink::Opcode::Text,
+                                             IdeLink::McpServer::notification(
+                                                 "at_mentioned", IdeLink::atMentionedJson(Utf8String(path), lines)))];
+    return YES;
+}
+
 // ------------------------------------------------------------ listening
 - (BOOL)start {
     if (_listenFD >= 0) return YES;
