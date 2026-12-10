@@ -12,6 +12,12 @@ Mark strongest(Mark a, Mark b) {
 
 bool Board::apply(int terminal, ClaudeHooks::Action action, const std::string &message,
                   const Session &session, double now) {
+    return apply(terminal, action, message, session, now, "", "");
+}
+
+bool Board::apply(int terminal, ClaudeHooks::Action action, const std::string &message,
+                  const Session &session, double now, const std::string &event,
+                  const std::string &tool) {
     if (terminal <= 0) return false;
     Entry &e = entries_[terminal];
     if (!session.empty()) {
@@ -20,20 +26,33 @@ bool Board::apply(int terminal, ClaudeHooks::Action action, const std::string &m
     }
     const Mark oldMark = e.mark;
     const std::string oldMessage = e.message;
+    const bool waiting = e.mark == Mark::Waiting;
+    const bool askedByTool = e.waitEvent == "PreToolUse" || e.waitEvent == "PermissionRequest";
     switch (action) {
     case ClaudeHooks::Action::Waiting:
+        // Claude Code's idle Notification adds nothing to a known question.
+        if (waiting && event == "Notification" && (askedByTool || e.waitEvent == "Stop")) break;
         e.mark = Mark::Waiting;
         e.message = message;
+        e.waitEvent = event;
+        e.waitTool = tool;
         break;
     case ClaudeHooks::Action::Done:
         e.mark = Mark::Done;
         e.message.clear();
         break;
     case ClaudeHooks::Action::Clear:
+        if (waiting && event == "PostToolUse" &&
+            (e.waitEvent == "Stop" || (askedByTool && !e.waitTool.empty() && tool != e.waitTool)))
+            break;
         e.mark = Mark::None;
         e.message.clear();
         break;
     case ClaudeHooks::Action::None: break;
+    }
+    if (e.mark != Mark::Waiting) {
+        e.waitEvent.clear();
+        e.waitTool.clear();
     }
     if (e.mark != oldMark) e.markTime = now;
     return e.mark != oldMark || e.message != oldMessage;
@@ -44,6 +63,8 @@ bool Board::typed(int terminal) {
     if (it == entries_.end() || it->second.mark == Mark::None) return false;
     it->second.mark = Mark::None;
     it->second.message.clear();
+    it->second.waitEvent.clear();
+    it->second.waitTool.clear();
     return true;
 }
 

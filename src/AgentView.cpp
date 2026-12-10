@@ -75,8 +75,42 @@ std::string countsText(int files, int commands) {
 
 std::string detailLine(bool running, const std::string &age, const std::string &where,
                        int files, int commands) {
+    return detailLine(running ? RowState::Running : RowState::Finished, age, where, files,
+                      commands);
+}
+
+RowState rowState(bool running, int mark, int depth) {
+    if (depth == 0 && mark == 1) return RowState::Waiting;
+    if (depth == 0 && mark == 2) return RowState::Done;
+    return running ? RowState::Running : RowState::Finished;
+}
+
+const char *stateWords(RowState s) {
+    switch (s) {
+    case RowState::Running: return "running";
+    case RowState::Finished: return "finished";
+    case RowState::Waiting: return "waiting for you";
+    case RowState::Done: return "done";
+    }
+    return "";
+}
+
+const char *stateWord(RowState s) {
+    return s == RowState::Waiting ? "waiting" : stateWords(s);
+}
+
+std::string summaryLine(int waiting, int running, int total) {
+    if (total <= 0) return "";
+    std::string s;
+    if (waiting > 0) s += std::to_string(waiting) + " waiting \xC2\xB7 ";
+    if (running > 0) s += std::to_string(running) + " running \xC2\xB7 ";
+    return s + std::to_string(total) + (total == 1 ? " session" : " sessions");
+}
+
+std::string detailLine(RowState state, const std::string &age, const std::string &where,
+                       int files, int commands) {
     std::vector<std::string> parts;
-    parts.push_back(running ? "running" : "finished");
+    parts.push_back(stateWords(state));
     if (!age.empty()) parts.push_back(age);
     if (!where.empty()) parts.push_back(where);
     parts.push_back(countsText(files, commands));

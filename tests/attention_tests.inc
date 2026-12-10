@@ -15,7 +15,8 @@ static void testClaudeHooks() {
         CHECK(actionFor("UserPromptSubmit") == Action::Clear);
         CHECK(actionFor("PostToolUse") == Action::Clear);
         CHECK(actionFor("SubagentStop") == Action::None);
-        CHECK(actionFor("PreToolUse") == Action::None);
+        CHECK(actionFor("PreToolUse") == Action::None);   // by its tool: decide()
+        CHECK(actionFor("PermissionRequest") == Action::Waiting);
         CHECK(actionFor("") == Action::None && actionFor("stop") == Action::None);
         for (Action a : {Action::Waiting, Action::Done, Action::Clear})
             CHECK(actionNamed(actionName(a)) == a);
@@ -63,6 +64,8 @@ static void testClaudeHooks() {
         CHECK(!notifyArgsFromHook("{}", "3", "4242", a, pid));
         CHECK(!notifyArgsFromHook("not json", "3", "4242", a, pid));
         CHECK(!notifyArgsFromHook(R"({"hook_event_name":"PreToolUse"})", "3", "4242", a, pid));
+        CHECK(!notifyArgsFromHook(R"({"hook_event_name":"PreToolUse","tool_name":"Bash"})", "3",
+                                  "4242", a, pid));
         // A message is cleaned as a note is: one line, at most 500 characters.
         std::string longMsg(900, 'x');
         CHECK(notifyArgsFromHook(R"({"hook_event_name":"Notification","message":"Allow\n\u202eBash?)" +
@@ -75,6 +78,172 @@ static void testClaudeHooks() {
               parsePositive("") == 0 && parsePositive(nullptr) == 0 && parsePositive("1 ") == 0);
     }
 
+    GROUP("hooks:decide");
+    {
+        // What Claude Code 2.1.341 sends (seen with `claude -p --settings`):
+        // PermissionRequest names the tool, Stop carries the reply.
+        HookInput in;
+        CHECK(parseHookInput(R"({"hook_event_name":"PermissionRequest","tool_name":"Bash",
+            "tool_input":{"command":"touch x"},"permission_suggestions":[]})", in));
+        CHECK(in.tool == "Bash" && in.question.empty() && !in.hasLastReply);
+        Decision d = decide(in, "");
+        CHECK(d.action == Action::Waiting && d.message == "Claude needs your permission to use Bash");
+        CHECK(parseHookInput(R"({"hook_event_name":"PreToolUse","tool_name":"AskUserQuestion",
+            "tool_use_id":"toolu_1","tool_input":{"questions":[{"question":"Which database?",
+            "header":"DB","options":[{"label":"Postgres"},{"label":"SQLite"}],"multiSelect":false},
+            {"question":"Second?"}]}})", in));
+        CHECK(in.tool == "AskUserQuestion" && in.question == "Which database?");
+        d = decide(in, "");
+        CHECK(d.action == Action::Waiting && d.message == "Which database?");
+        CHECK(parseHookInput(R"({"hook_event_name":"PreToolUse","tool_name":"AskUserQuestion",
+            "tool_input":{}})", in));
+        CHECK(decide(in, "").message == "Claude has a question for you");
+        CHECK(parseHookInput(R"({"hook_event_name":"PreToolUse","tool_name":"ExitPlanMode"})", in));
+        d = decide(in, "");
+        CHECK(d.action == Action::Waiting && d.message == "Claude has a plan for you to approve");
+        CHECK(parseHookInput(R"({"hook_event_name":"PreToolUse","tool_name":"Bash"})", in));
+        CHECK(decide(in, "").action == Action::None);
+        CHECK(isAskingTool("AskUserQuestion") && isAskingTool("ExitPlanMode") &&
+              !isAskingTool("Bash") && !isAskingTool(""));
+        // Stop: a question at the end of the reply waits; anything else is done.
+        CHECK(parseHookInput(R"({"hook_event_name":"Stop","stop_hook_active":false,
+            "last_assistant_message":"Should I use red or blue?","background_tasks":[]})", in));
+        CHECK(in.hasLastReply && in.lastReply == "Should I use red or blue?");
+        d = decide(in, in.lastReply);
+        CHECK(d.action == Action::Waiting && d.message == "Should I use red or blue?");
+        d = decide(in, "Done: the tests pass.");
+        CHECK(d.action == Action::Done && d.message.empty());
+        CHECK(decide(in, "").action == Action::Done);
+        CHECK(parseHookInput(R"({"hook_event_name":"Notification","message":"Claude is waiting for your input",
+            "notification_type":"idle_prompt"})", in));
+        CHECK(in.notificationType == "idle_prompt");
+        d = decide(in, "");
+        CHECK(d.action == Action::Waiting && d.message == "Claude is waiting for your input");
+        for (const char *ev : {"UserPromptSubmit", "PostToolUse"}) {
+            in = HookInput();
+            in.event = ev;
+            CHECK(decide(in, "").action == Action::Clear);
+        }
+        in = HookInput();
+        in.event = "SubagentStop";
+        CHECK(decide(in, "Which?").action == Action::None);
+    }
+
+    GROUP("hooks:question-at-end");
+    {
+        CHECK(questionAtEnd("Should I use red or blue?") == "Should I use red or blue?");
+        CHECK(questionAtEnd("I fixed it.\n\nWant me to add a test too?\n") ==
+              "Want me to add a test too?");
+        // The last paragraph only: a question earlier, then a statement, is done.
+        CHECK(questionAtEnd("Is it the cache?\n\nIt was the cache; fixed.").empty());
+        CHECK(questionAtEnd("Fixed. Is that all? Yes.").empty());
+        CHECK(questionAtEnd("").empty() && questionAtEnd("\n\n  \n").empty());
+        // Emphasis, quotes and brackets around the end.
+        CHECK(questionAtEnd("**Which one do you want?**") == "Which one do you want?");
+        CHECK(questionAtEnd("Shall I go ahead (and push)?)") == "Shall I go ahead (and push)?)");
+        CHECK(questionAtEnd("He asked \xE2\x80\x9C" "ready?\xE2\x80\x9D") ==
+              "He asked \xE2\x80\x9C" "ready?\xE2\x80\x9D");
+        CHECK(!questionAtEnd("\xE3\x81\xA9\xE3\x81\xA1\xE3\x82\x89\xEF\xBC\x9F").empty());
+        // A question, then its choices: in its paragraph or the next.
+        CHECK(questionAtEnd("Which approach?\n1. Rewrite it\n2. Patch it") == "Which approach?");
+        CHECK(questionAtEnd("Two ways:\n\nWhich do you prefer?\n\n- A: fast\n- B: safe\n") ==
+              "Which do you prefer?");
+        CHECK(questionAtEnd("Notes:\n\n- one\n- two").empty());
+        // Open questions as a list, the last one asking.
+        CHECK(!questionAtEnd("Before I start:\n- Which branch?\n- May I push?").empty());
+        // A code block at the end is not a question, even with ? inside.
+        CHECK(questionAtEnd("Run this:\n\n```sh\nls ?\n```").empty());
+        CHECK(questionAtEnd("Run this:\n\n```\nwhy?\n\nreally?\n```\n").empty());
+        CHECK(questionAtEnd("```\ncode\n```\n\nDoes that look right?") == "Does that look right?");
+        // A long paragraph: its end, from a sentence's start.
+        std::string longer(300, 'x');
+        std::string q = questionAtEnd("First " + longer + ". Then a long one here. Which should I take?");
+        CHECK(q == "Then a long one here. Which should I take?");
+        // No sentence starts near the end: from a word's start, after "…".
+        std::string words;
+        for (int i = 0; i < 80; i++) words += "word ";
+        q = questionAtEnd(words + "ok?");
+        CHECK(q.size() <= 210 && q.size() > 150 && q.rfind("\xE2\x80\xA6word ", 0) == 0 &&
+              q.compare(q.size() - 8, 8, "word ok?") == 0);
+        CHECK(questionAtEnd(longer + " " + longer + " ok?") == "\xE2\x80\xA6ok?");
+        // Lines of a paragraph are one line in the tooltip.
+        CHECK(questionAtEnd("I can do it now\nor after the release.\nWhich is better?") ==
+              "I can do it now or after the release. Which is better?");
+    }
+
+    GROUP("hooks:transcript-reply");
+    {
+        auto line = [](const std::string &type, const std::string &content) {
+            return R"({"type":")" + type + R"(","message":{"role":")" + type +
+                   R"(","content":)" + content + "}}\n";
+        };
+        const std::string prompt = line("user", R"("Pick a color")");
+        const std::string text = line("assistant", R"([{"type":"text","text":"Red or blue?"}])");
+        const std::string think = line("assistant", R"([{"type":"thinking","thinking":"hmm"}])");
+        const std::string tool = line("assistant",
+                                      R"([{"type":"tool_use","id":"t","name":"Bash","input":{}}])");
+        const std::string result = line("user", R"([{"type":"tool_result","tool_use_id":"t"}])");
+        const std::string other = R"({"type":"system","subtype":"stop_hook_summary"})" "\n";
+        CHECK(lastReplyInTranscript(prompt + text) == "Red or blue?");
+        CHECK(lastReplyInTranscript(prompt + think + text + other) == "Red or blue?");
+        CHECK(lastReplyInTranscript(prompt + text + think) == "Red or blue?");
+        CHECK(lastReplyInTranscript(prompt + text + tool).empty());
+        CHECK(lastReplyInTranscript(prompt + tool + result).empty());   // not written yet
+        CHECK(lastReplyInTranscript(text + prompt).empty());
+        CHECK(lastReplyInTranscript(tool + result + text) == "Red or blue?");
+        // The first line cut by the tail, a subagent's line, and garbage.
+        CHECK(lastReplyInTranscript(text.substr(5) + text + "{not json\n") == "Red or blue?");
+        const std::string side = R"({"type":"assistant","isSidechain":true,"message":{"content":[{"type":"text","text":"sub?"}]}})" "\n";
+        CHECK(lastReplyInTranscript(text + side) == "Red or blue?");
+        CHECK(lastReplyInTranscript("").empty());
+    }
+
+    GROUP("hooks:stop-reply");
+    {
+        namespace fs = std::filesystem;
+        std::error_code ec;
+        const fs::path dir = fs::temp_directory_path() /
+                             ("mutible-hooks-stop-" + std::to_string((long)getpid()));
+        fs::remove_all(dir, ec);
+        fs::create_directories(dir, ec);
+        const fs::path t = dir / "s.jsonl";
+        {
+            std::ofstream out(t, std::ios::binary);
+            out << std::string(300 * 1024, ' ') << "\n"
+                << R"({"type":"user","message":{"role":"user","content":"go"}})" "\n"
+                << R"({"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Done. Push it now?"}]}})" "\n";
+        }
+        CHECK(readTail(t.string(), 100).size() == 100);
+        CHECK(readTail((dir / "none").string(), 100).empty() && readTail("", 10).empty());
+        Json a;
+        int pid = 0;
+        // Without last_assistant_message (an older Claude Code): the
+        // transcript's end says the reply asked.
+        const std::string stop = R"({"hook_event_name":"Stop","session_id":"s","transcript_path":")" +
+                                 t.string() + R"("})";
+        CHECK(notifyArgsFromHook(stop, "3", "7", a, pid));
+        CHECK(a["state"].asString() == "waiting" && a["message"].asString() == "Done. Push it now?");
+        // With it, it wins over the transcript.
+        const std::string stop2 = R"({"hook_event_name":"Stop","transcript_path":")" + t.string() +
+                                  R"(","last_assistant_message":"All done."})";
+        CHECK(notifyArgsFromHook(stop2, "3", "7", a, pid));
+        CHECK(a["state"].asString() == "done" && !a.has("message") && !a.has("tool"));
+        // A tool event carries its tool; the protocol takes it.
+        CHECK(notifyArgsFromHook(R"({"hook_event_name":"PostToolUse","tool_name":"AskUserQuestion"})",
+                                 "3", "7", a, pid));
+        CHECK(a["state"].asString() == "clear" && a["tool"].asString() == "AskUserQuestion");
+        std::string err;
+        CHECK(ControlChannel::validateArgs(*ControlChannel::findCommand("notify"), a, err));
+        CHECK(notifyArgsFromHook(R"({"hook_event_name":"PreToolUse","tool_name":"AskUserQuestion",
+            "tool_input":{"questions":[{"question":"Which?\nOne line"}]}})", "3", "7", a, pid));
+        CHECK(a["state"].asString() == "waiting" && a["tool"].asString() == "AskUserQuestion" &&
+              a["message"].asString() == "Which? One line");
+        CHECK(notifyArgsFromHook(R"({"hook_event_name":"UserPromptSubmit","tool_name":"x"})", "3",
+                                 "7", a, pid));
+        CHECK(!a.has("tool"));
+        fs::remove_all(dir, ec);
+    }
+
     GROUP("hooks:configuration");
     {
         Json c = configuration();
@@ -84,8 +253,16 @@ static void testClaudeHooks() {
             CHECK(list.isArray() && list.size() == 1 && runsOurCommand(list[0]));
             CHECK(list[0]["hooks"][0]["type"].asString() == "command" &&
                   list[0]["hooks"][0]["command"].asString() == kCommand);
-            CHECK(actionFor(ev) != Action::None);
+            if (ev == "PreToolUse") {
+                // Only for the tools that ask: every other call stays hook-free.
+                CHECK(list[0]["matcher"].asString() == kAskingTools);
+                CHECK(list[0].items()[0].first == "matcher");
+            } else {
+                CHECK(!list[0].has("matcher") && actionFor(ev) != Action::None);
+            }
         }
+        CHECK(events().size() == 6 && events()[4] == "PreToolUse" &&
+              events()[5] == "PermissionRequest");
         // A merge into nothing is the configuration itself.
         MergeResult r = merge("");
         CHECK(r.ok && r.changed && r.added == events());
@@ -129,8 +306,9 @@ static void testClaudeHooks() {
 })";
         MergeResult r = merge(mine);
         CHECK(r.ok && r.changed);
-        CHECK((r.added == std::vector<std::string>{"Stop", "Notification", "UserPromptSubmit",
-                                                   "PostToolUse"}));
+        CHECK((r.added == std::vector<std::string>{"Stop", "PreToolUse", "Notification",
+                                                   "UserPromptSubmit", "PostToolUse",
+                                                   "PermissionRequest"}));
         Json before, after;
         CHECK(Json::parse(mine, before) && Json::parse(r.text, after));
         // Every top-level key in its place, every value but hooks untouched.
@@ -146,7 +324,11 @@ static void testClaudeHooks() {
         CHECK(h.items()[0].first == "Stop" && h.items()[1].first == "PreToolUse");
         CHECK(h["Stop"].size() == 2 && h["Stop"][0] == before["hooks"]["Stop"][0] &&
               runsOurCommand(h["Stop"][1]));
-        CHECK(h["PreToolUse"] == before["hooks"]["PreToolUse"]);
+        // The user's PreToolUse entry first and as it was; ours, with its
+        // own matcher, after it.
+        CHECK(h["PreToolUse"].size() == 2 && h["PreToolUse"][0] == before["hooks"]["PreToolUse"][0] &&
+              runsOurCommand(h["PreToolUse"][1]) &&
+              h["PreToolUse"][1]["matcher"].asString() == kAskingTools);
         for (const std::string &ev : events()) {
             int ours = 0;
             for (size_t i = 0; i < h[ev].size(); i++) ours += runsOurCommand(h[ev][i]);
@@ -161,7 +343,28 @@ static void testClaudeHooks() {
         MergeResult spelled = merge(R"({"hooks":{"Notification":[{"hooks":[{"type":"command",
             "command":"/opt/homebrew/bin/mutible notify --from-hook"}]}]}})");
         CHECK(spelled.ok && spelled.changed &&
-              (spelled.added == std::vector<std::string>{"Stop", "UserPromptSubmit", "PostToolUse"}));
+              (spelled.added == std::vector<std::string>{"Stop", "UserPromptSubmit", "PostToolUse",
+                                                         "PreToolUse", "PermissionRequest"}));
+        // The hooks as mutible wrote them until 2026-12-10, the four events:
+        // not installed, and an install adds only the two new ones, so the
+        // offer asks again and shows just those.
+        const std::string four = configuration(kCommand, {"Notification", "Stop",
+                                                          "UserPromptSubmit", "PostToolUse"})
+                                     .dump();
+        CHECK(!installed(four) && partlyInstalled(four));
+        CHECK(!partlyInstalled("{}") && !partlyInstalled("") && !partlyInstalled("[1]") &&
+              !partlyInstalled(merge("").text));
+        MergeResult up = merge(four);
+        CHECK(up.ok && up.changed &&
+              (up.added == std::vector<std::string>{"PreToolUse", "PermissionRequest"}));
+        CHECK(installed(up.text));
+        // A PreToolUse entry of ours with a matcher the user changed is ours.
+        CHECK(installed(R"({"hooks":{"Notification":[{"hooks":[{"type":"command","command":"mutible notify --from-hook"}]}],
+            "Stop":[{"hooks":[{"type":"command","command":"mutible notify --from-hook"}]}],
+            "UserPromptSubmit":[{"hooks":[{"type":"command","command":"mutible notify --from-hook"}]}],
+            "PostToolUse":[{"hooks":[{"type":"command","command":"mutible notify --from-hook"}]}],
+            "PreToolUse":[{"matcher":"AskUserQuestion","hooks":[{"type":"command","command":"mutible notify --from-hook"}]}],
+            "PermissionRequest":[{"hooks":[{"type":"command","command":"mutible notify --from-hook"}]}]}})"));
         // An event list that has ours among other entries keeps all of them.
         Json s;
         CHECK(Json::parse(spelled.text, s) && s["hooks"]["Notification"].size() == 1);
@@ -260,7 +463,7 @@ static void testClaudeHooks() {
         CHECK(some["hooks"].size() == 2 && some["hooks"].has("Stop") &&
               some["hooks"].has("PostToolUse") && !some["hooks"].has("Notification"));
         MergeResult r = merge("{}", commandFor("/opt/m/mutible"));
-        CHECK(r.ok && r.changed && r.added.size() == 4 &&
+        CHECK(r.ok && r.changed && r.added.size() == 6 &&
               r.text.find("/opt/m/mutible notify --from-hook") != std::string::npos);
         CHECK(installed(r.text) && !installed("{}") && !installed("[1]") && !installed(""));
         CHECK(eventList({"A"}) == "A" && eventList({"A", "B"}) == "A and B" &&
@@ -287,7 +490,7 @@ static void testClaudeHooks() {
         // A file not there yet: its folder made 0700, the file 0600, no backup.
         const fs::path fresh = dir / "new" / "settings.json";
         InstallResult r = install(fresh.string(), kCommand, 1763200000);
-        CHECK(r.ok && r.changed && r.backup.empty() && r.added.size() == 4);
+        CHECK(r.ok && r.changed && r.backup.empty() && r.added.size() == 6);
         CHECK(installed(read(fresh)));
         struct stat st;
         CHECK(::stat(fresh.c_str(), &st) == 0 && (st.st_mode & 07777) == 0600);
@@ -428,6 +631,60 @@ static void testAttentionBoard() {
         CHECK(strongest(Mark::Done, Mark::Waiting) == Mark::Waiting &&
               strongest(Mark::None, Mark::Done) == Mark::Done &&
               strongest(Mark::None, Mark::None) == Mark::None);
+    }
+
+    GROUP("attention:what-clears");
+    {
+        // Round 13: two sessions, one asks. The mark comes from the hook
+        // that asked, and only an answer takes it away.
+        Board b;
+        Session s1{"s1", "/t/s1.jsonl", "/w"}, s2{"s2", "/t/s2.jsonl", "/w"};
+        // AskUserQuestion in terminal 1; terminal 2 works on.
+        CHECK(b.apply(1, Action::Waiting, "Which database?", s1, 1, "PreToolUse", "AskUserQuestion"));
+        CHECK(!b.apply(2, Action::Clear, "", s2, 1, "PostToolUse", "Bash"));
+        CHECK(b.mark(1) == Mark::Waiting && b.waitingCount() == 1);
+        // Another tool of the same session finishing (a parallel call, a
+        // subagent's) is no answer.
+        CHECK(!b.apply(1, Action::Clear, "", s1, 2, "PostToolUse", "Bash"));
+        CHECK(b.mark(1) == Mark::Waiting && b.message(1) == "Which database?");
+        // Claude Code's own idle Notification a minute on keeps the question.
+        CHECK(!b.apply(1, Action::Waiting, "Claude is waiting for your input", s1, 60, "Notification", ""));
+        CHECK(b.message(1) == "Which database?");
+        // The answer: the question tool's own PostToolUse.
+        CHECK(b.apply(1, Action::Clear, "", s1, 61, "PostToolUse", "AskUserQuestion"));
+        CHECK(b.mark(1) == Mark::None && b.waitingCount() == 0);
+
+        // A permission prompt: cleared by that tool's PostToolUse.
+        CHECK(b.apply(1, Action::Waiting, "Claude needs your permission to use Bash", s1, 70,
+                      "PermissionRequest", "Bash"));
+        CHECK(!b.apply(1, Action::Clear, "", s1, 71, "PostToolUse", "Read"));
+        CHECK(b.apply(1, Action::Clear, "", s1, 72, "PostToolUse", "Bash") && b.mark(1) == Mark::None);
+
+        // A reply ending in a question: the session is idle, so no tool's
+        // PostToolUse (a background subagent's) answers it; the prompt does.
+        CHECK(b.apply(1, Action::Waiting, "Red or blue?", s1, 80, "Stop", ""));
+        CHECK(!b.apply(1, Action::Clear, "", s1, 81, "PostToolUse", "Bash"));
+        CHECK(!b.apply(1, Action::Waiting, "Claude is waiting for your input", s1, 140, "Notification", ""));
+        CHECK(b.mark(1) == Mark::Waiting && b.message(1) == "Red or blue?");
+        CHECK(b.apply(1, Action::Clear, "", s1, 150, "UserPromptSubmit", "") && b.mark(1) == Mark::None);
+
+        // A Stop that did not ask: done, distinct from waiting.
+        CHECK(b.apply(1, Action::Done, "", s1, 160, "Stop", "") && b.mark(1) == Mark::Done &&
+              b.waitingCount() == 0);
+        // The idle Notification after it is still Claude Code's "waiting".
+        CHECK(b.apply(1, Action::Waiting, "Claude is waiting for your input", s1, 220, "Notification", ""));
+        CHECK(b.mark(1) == Mark::Waiting);
+        // A waiting mark from Notification alone clears on any PostToolUse,
+        // as before (Claude Code's permission prompt message, no tool named).
+        CHECK(b.apply(1, Action::Clear, "", s1, 221, "PostToolUse", "Bash") && b.mark(1) == Mark::None);
+        // Typing answers anything, and forgets what set the mark.
+        b.apply(1, Action::Waiting, "Which?", s1, 230, "PreToolUse", "AskUserQuestion");
+        CHECK(b.typed(1) && b.mark(1) == Mark::None);
+        b.apply(1, Action::Waiting, "", s1, 231, "Notification", "");
+        CHECK(b.apply(1, Action::Clear, "", s1, 232, "PostToolUse", "Bash"));
+        // The five-argument form (`notify --state`, the Linux app) as before.
+        b.apply(2, Action::Waiting, "m", s2, 240);
+        CHECK(b.apply(2, Action::Clear, "", s2, 241) && b.mark(2) == Mark::None);
     }
 
     GROUP("attention:sessions");

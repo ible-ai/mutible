@@ -5,7 +5,10 @@
 // settings file without touching anything else in it.
 //
 // A hook's command gets one JSON object on stdin: hook_event_name,
-// session_id, transcript_path, cwd, and for a Notification its message.
+// session_id, transcript_path, cwd, and for a Notification its message;
+// PreToolUse, PermissionRequest and PostToolUse name the tool (tool_name,
+// tool_input), and Stop gives the reply that ended the turn
+// (last_assistant_message, Claude Code 2.1; older ones only the transcript).
 // The terminal it came from is named by the environment mutible gives
 // every terminal: MUTIBLE_TERMINAL_ID and MUTIBLE_PID (Terminal.mm).
 //
@@ -22,8 +25,10 @@ namespace ClaudeHooks {
 // What a hook event does to its terminal's mark.
 enum class Action { None, Waiting, Done, Clear };
 
-// Notification -> Waiting (a permission prompt, or idle at the prompt),
-// Stop -> Done, UserPromptSubmit and PostToolUse -> Clear, else None.
+// By the event's name alone: Notification and PermissionRequest -> Waiting
+// (a permission prompt, or idle at the prompt), Stop -> Done,
+// UserPromptSubmit and PostToolUse -> Clear, else None (PreToolUse depends
+// on its tool, Stop on its reply: decide() says).
 Action actionFor(const std::string &eventName);
 // "waiting", "done", "clear" (the protocol's and --state's words), "" for None.
 const char *actionName(Action a);
@@ -31,16 +36,64 @@ Action actionNamed(const std::string &word);   // None for anything else
 
 struct HookInput {
     std::string event, sessionId, transcriptPath, cwd, message;
+    std::string tool;            // tool_name (PreToolUse, PermissionRequest, PostToolUse)
+    std::string question;        // AskUserQuestion's first question (tool_input)
+    std::string notificationType;   // a Notification's notification_type
+    std::string lastReply;       // Stop's last_assistant_message
+    bool hasLastReply = false;   // the field was there (Claude Code 2.1)
 };
 
 // The JSON a hook reads on stdin. False when it is not a JSON object.
 bool parseHookInput(const std::string &text, HookInput &out);
 
+// The tools that stop to ask the user, as PreToolUse's matcher names them:
+// AskUserQuestion (a question with choices) and ExitPlanMode (a plan to
+// approve). Claude Code's own Notification for them comes only after a
+// minute idle, so mutible's PreToolUse hook marks the terminal at once.
+extern const char *const kAskingTools;   // "AskUserQuestion|ExitPlanMode"
+bool isAskingTool(const std::string &tool);
+
+struct Decision {
+    Action action = Action::None;
+    std::string message;   // a waiting terminal's tooltip; "" for the default
+};
+
+// What a hook means for its terminal, with what the session said:
+//   Notification            Waiting, Claude Code's message
+//   PermissionRequest       Waiting, "Claude needs your permission to use <tool>"
+//   PreToolUse, an asking tool   Waiting, the question (or "Claude has a plan
+//                           for you to approve"); any other tool None
+//   Stop                    Waiting with the question when `reply` (the turn's
+//                           last reply) ends with one (questionAtEnd), else Done
+//   UserPromptSubmit, PostToolUse   Clear
+Decision decide(const HookInput &in, const std::string &reply);
+
+// The question a reply ends with, as a tooltip shows it (at most about 200
+// characters, its end kept), or "" when it does not end with one. The reply
+// is Markdown: its last paragraph, past a list of choices after a question
+// ("Which one?" then "1. ...", "2. ..."), with emphasis, quotes and
+// brackets around the end taken off, must end with "?" (or a full-width
+// one). A reply that ends in a code block does not.
+std::string questionAtEnd(const std::string &reply);
+
+// The text of the reply that ended the turn, from the end of a transcript
+// (JSON lines, the first maybe cut): the last assistant entry's text blocks,
+// unless the last assistant entry is a tool call, or the user's prompt or a
+// tool result comes after it ("" then). For a Claude Code older than
+// last_assistant_message.
+std::string lastReplyInTranscript(const std::string &jsonlTail);
+
+// The last `maxBytes` of a file ("" when it cannot be read).
+std::string readTail(const std::string &path, size_t maxBytes);
+
 // The `notify` request's arguments for a hook's stdin and the two variables
 // (as found in the environment, null when unset). False, with nothing to
 // send, when the variables are missing or malformed, the input is not a
 // hook's, or its event means nothing here: the command then exits 0 and
-// prints nothing, so a hook can never break Claude Code.
+// prints nothing, so a hook can never break Claude Code. A Stop's reply is
+// its last_assistant_message, else read from the end of its transcript;
+// "tool" is sent for PreToolUse, PermissionRequest and PostToolUse, so a
+// waiting mark is cleared only by its own tool's PostToolUse (AttentionBoard).
 bool notifyArgsFromHook(const std::string &stdinText, const char *terminalIdVar,
                         const char *pidVar, Json &args, int &pid);
 
@@ -50,9 +103,15 @@ int parsePositive(const char *text);
 // ------------------------------------------------------- the configuration
 // The command each hook runs.
 extern const char *const kCommand;   // "mutible notify --from-hook"
-// The events it is installed for, in order.
+// The events it is installed for, in order: Notification, Stop,
+// UserPromptSubmit and PostToolUse since 2026-11-06, PreToolUse (for the
+// asking tools only, by its matcher) and PermissionRequest since
+// 2026-12-10. A settings file with only the first four is not installed():
+// the offer, the menu item and `hooks --install` add the two, with the
+// user's yes, as they add any missing event.
 const std::vector<std::string> &events();
-// {"hooks": {"Notification": [{"hooks": [{"type": "command", "command": ...}]}], ...}}
+// {"hooks": {"Notification": [{"hooks": [{"type": "command", "command": ...}]}], ...},
+// PreToolUse's entry with "matcher": kAskingTools.
 Json configuration();
 // The same with another spelling of the command (commandFor's), for only
 // these events (every event when empty): what an install adds, to show.
@@ -85,6 +144,10 @@ MergeResult merge(const std::string &settingsText, const std::string &command);
 // Are the hooks in this settings text already (every event runs our
 // command)? False for a file merge would refuse.
 bool installed(const std::string &settingsText);
+// Some of the events run our command, not all: hooks an older mutible
+// installed (the four events before 2026-12-10), which an install brings up
+// to date. False for none, all, or a file merge would refuse.
+bool partlyInstalled(const std::string &settingsText);
 
 // "Notification, Stop, and PostToolUse": the events in prose, with an
 // Oxford comma, for the messages that name what was added.

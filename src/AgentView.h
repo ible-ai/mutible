@@ -44,6 +44,27 @@ std::string countsText(int files, int commands);
 std::string detailLine(bool running, const std::string &age, const std::string &where,
                        int files, int commands);
 
+// A session row's state. The transcript alone says running (written in the
+// last two minutes, not marked finished) or finished; the hooks say more,
+// and sooner, for a session in one of mutible's terminals: Claude Code
+// writes its transcript while it waits on a question too, so a waiting
+// session would read "running" for two minutes. The terminal's mark
+// (AttentionBoard, the tab's dot) wins: waiting for you, or done (the turn
+// ended). A subagent's row (depth > 0) keeps the transcript's word: the
+// mark is its parent's.
+enum class RowState { Running, Finished, Waiting, Done };
+// mark: 0 none, 1 waiting, 2 done (Attention::Mark's order).
+RowState rowState(bool running, int mark, int depth);
+// "running", "finished", "waiting for you", "done".
+const char *stateWords(RowState s);
+// One word, for `rowDescriptions` and tests: running, finished, waiting, done.
+const char *stateWord(RowState s);
+std::string detailLine(RowState state, const std::string &age, const std::string &where,
+                       int files, int commands);
+// The panel's summary: "1 waiting · 2 running · 3 sessions", "1 session";
+// "" for none.
+std::string summaryLine(int waiting, int running, int total);
+
 // What the panel shows when it has no rows.
 //   projectsMissing: the transcripts folder is not there.
 std::string emptyText(bool projectsMissing, bool loaded, const std::string &projectsDir);

@@ -85,7 +85,7 @@ std::vector<CommandSpec> makeCommands() {
                  {arg("terminal", ArgType::Int, true), arg("state", ArgType::String, true),
                   arg("message", ArgType::String), arg("event", ArgType::String),
                   arg("session_id", ArgType::String), arg("transcript_path", ArgType::String),
-                  arg("cwd", ArgType::String)}});
+                  arg("cwd", ArgType::String), arg("tool", ArgType::String)}});
     {
         CommandSpec s{"procs", "What the window's terminals started and what runs in its folder", {}};
         addTarget(s.args);

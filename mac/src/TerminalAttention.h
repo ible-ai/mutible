@@ -31,7 +31,8 @@ typedef NS_ENUM(NSInteger, MCAttentionMark) {
 + (instancetype)shared;
 
 // A `notify` request's arguments (ControlProtocol.h's table: terminal,
-// state, message, event, session_id, transcript_path, cwd) for `terminal`.
+// state, message, event, session_id, transcript_path, cwd, tool) for
+// `terminal`.
 // NO with *error for a state that is not waiting, done or clear.
 - (BOOL)applyNotify:(const Json &)args toTerminal:(TerminalView *)terminal
               error:(NSString **)error;

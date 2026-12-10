@@ -26,6 +26,9 @@ NSString *MCClaudeSettingsPath(void);
 NSString *MCClaudeHooksCommand(void);
 // Every event's hook is in the settings file already.
 BOOL MCClaudeHooksInstalled(void);
+// Some of them are, from an older mutible (ClaudeHooks::partlyInstalled):
+// the bar then offers the missing ones in their own words.
+BOOL MCClaudeHooksPartlyInstalled(void);
 // The text the first question shows: what would be added, as JSON; nil when
 // nothing would (installed, or a file merge refuses).
 NSString *MCClaudeHooksPreview(void);
