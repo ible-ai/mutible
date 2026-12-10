@@ -120,12 +120,14 @@
 // indentation in source, never in a page or a viewer's text, which have
 // indents of their own. displaySourceEditable sets it before the source
 // goes in and makeEditorReadOnly takes it off before a page does, so the
-// change lays nothing out twice; here it follows the settings.
+// change lays nothing out twice; here it follows the settings. Rows of
+// source end where code breaks, except in large-file mode.
 - (void)applyWrappingIndent {
     NSTextView *tv = self.textView;
     if (![tv.textContainer isKindOfClass:MCWrapIndentContainer.class]) return;
-    ((MCWrapIndentContainer *)tv.textContainer).mode =
-        tv.editable ? [AppSettings shared].settings.wrappingIndent() : WrapIndent::Mode::None;
+    MCWrapIndentContainer *box = (MCWrapIndentContainer *)tv.textContainer;
+    box.mode = tv.editable ? [AppSettings shared].settings.wrappingIndent() : WrapIndent::Mode::None;
+    box.codeBreaks = tv.editable && ![self largeFileFeaturesOff];
 }
 
 // ---------------------------------------------------------- the menu

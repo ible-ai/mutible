@@ -372,7 +372,15 @@ found through that list.
   clip, and the other group's views are made at the first split, over the
   first strip and a terminal opened before: each ruler sets
   `clipsToBounds` (macOS 14+), or the left group's numbers drew over the
-  strip and the terminal (2026-12-04, split_editor).
+  strip and the terminal (2026-12-04, split_editor). The other group's
+  numbers (`MCMirrorGutter`, reported on 1.6.31 with a wrapped Rust file)
+  follow the editor gutter's rules: an empty line's number sits on the
+  baseline of the line of text before it, never where TextKit puts its
+  break's glyph (the foot of the row: 5 points low at the editor's size,
+  nearly on the next number), and they are drawn again when the text view's
+  frame changes (the bar between the groups, the sidebar) and on any edit,
+  attributes too; before, a new width laid the rows out again under
+  numbers that stayed (2026-12-10, split_editor, `eachLineNumberIn:`).
   Left out: squiggles, inlay labels, folds and carets in the mirror; a find
   bar per group; dragging tabs between strips; a third group or a split
   down. Cmd+2 was Focus Terminal (a Command-only key, so it yields).

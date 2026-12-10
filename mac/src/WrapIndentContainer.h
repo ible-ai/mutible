@@ -23,6 +23,19 @@
 // changes), which layout reads anyway; a 5,000,000-character line costs
 // one scan of it per edit, against the 0.35 s TextKit takes to lay it out
 // again.
+//
+// Rows end where code breaks (codeBreaks, 2026-12-10; WrapIndent::rowEnd,
+// VS Code's rule): TextKit alone breaks only where Unicode's line breaking
+// allows, which in "self.accounts.insert(id, account);" is after the
+// spaces, so a narrow row cut the run wherever its room ran out
+// ("self.account", then "s" on the next row), and a line whose indentation
+// came before such a run had a row of indentation alone. For a row of
+// plain ASCII in one fixed-pitch width (no gaps, no folds; anything else
+// is left to TextKit), the rect answered ends just past the place rowEnd
+// picks, and the layout manager's typesetter (MCWrapTypesetter, set when
+// the container is added) refuses the earlier word breaks on that row, so
+// TextKit breaks exactly there. Each row reads its own characters once,
+// about as many as fit it, as TextKit does.
 #import <Cocoa/Cocoa.h>
 #include "WrapIndent.h"
 
@@ -31,10 +44,17 @@
 // from the settings while it shows source, and None while it shows a page
 // or a viewer's text (a Markdown page has indents of its own).
 @property(nonatomic, assign) WrapIndent::Mode mode;
+// Rows end where code breaks (above). On while the editor shows source;
+// off for a page or a viewer's text, which TextKit breaks as prose. A
+// change lays the text out again.
+@property(nonatomic, assign) BOOL codeBreaks;
 // The text changed: what was read about the last paragraph is stale. The
 // editor's layout manager calls it from processEditing.
 - (void)textDidChange;
 // How far in a continuation of the paragraph holding `index` starts, in
 // points (0: at the edge), for checks.
 - (CGFloat)continuationIndentAt:(NSUInteger)index;
+// Whether the row being laid out may end before `index` (the typesetter
+// asks): not before the place rowEnd picked for it.
+- (BOOL)allowsBreakBefore:(NSUInteger)index;
 @end
