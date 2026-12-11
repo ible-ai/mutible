@@ -116,12 +116,20 @@ MC_GUI_SUITE(lsp_idle) {
         GCHECK_EQ_STR(info.stateText, @"paused while the window is idle");
         GCHECK([info.message containsString:@"lsp.idle-minutes"]);
         GCHECK(info.pid == 0);
-        MCGuiNote(@"status: %@", Session(c).statusText);
-        GCHECK([Session(c).statusText
-            hasSuffix:@" paused while the window is idle: 2 errors when last checked"]);
         GCHECK(Text(c).diagnostics.count == 2);
         GCHECK(Session(c).problemErrors == 2);
         MCGuiFakeLspClearLog(@"idle");
+    });
+    // The request's own answer ("No definition found": the script has no
+    // definition rule) holds the status line for its 3 seconds, longer than
+    // the idle time; the paused line shows once it ends.
+    MCGuiWait(@"the request's flash ends", 10, ^BOOL {
+        return [Session(c).statusText hasSuffix:@" errors when last checked"];
+    });
+    MCGuiStep(@"the status line says paused, with the kept count", ^{
+        MCGuiNote(@"status: %@", Session(c).statusText);
+        GCHECK([Session(c).statusText
+            hasSuffix:@" paused while the window is idle: 2 errors when last checked"]);
     });
     MCGuiWait(@"its process has ended", 10, ^BOOL { return kill(pid, 0) != 0; });
     MCGuiStep(@"an agent rewrites the background tab's file", ^{
@@ -152,10 +160,15 @@ MC_GUI_SUITE(lsp_idle) {
         GCHECK(MCGuiFakeLspReceived(@"idle", @"initialize").count == 1);
         GCHECK(MCGuiFakeLspReceived(@"idle", @"textDocument/definition").count >= 1);
         GCHECK([Opened(@"/b.go").firstObject containsString:@"// rewritten"]);
+        GCHECK_EQ_STR(Text(c).diagnostics.firstObject.message, @"Error: fresh problem (fake)");
+    });
+    MCGuiWait(@"the second request's flash ends", 10, ^BOOL {
+        return [Session(c).statusText hasSuffix:@" error"];
+    });
+    MCGuiStep(@"the status line counts the fresh error, no longer paused", ^{
         MCGuiNote(@"status: %@", Session(c).statusText);
         GCHECK([Session(c).statusText hasSuffix:@": 1 error"]);
         GCHECK(![Session(c).statusText containsString:@"paused"]);
-        GCHECK_EQ_STR(Text(c).diagnostics.firstObject.message, @"Error: fresh problem (fake)");
     });
     MCGuiStep(@"a hover the server answers after 4 seconds", ^{
         MCGuiFakeLsp(@"idle", Script(@[Diag(0, 0, 7, 1, @"fresh problem")], 4000), nil, nil);
