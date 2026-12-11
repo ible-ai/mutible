@@ -103,6 +103,7 @@ core_sources = [
   core_dir / 'LspSync.cpp',
   core_dir / 'LspFeatures.cpp',
   core_dir / 'LspEdits.cpp',
+  core_dir / 'LspSharing.cpp',
   core_dir / 'TermLinks.cpp',
   # The control channel's table and parsing (ControlServer.cpp, the client).
   core_dir / 'ControlProtocol.cpp',
@@ -668,7 +669,7 @@ if xtst_dep.found() and x11_dep.found() and gtk_x11_dep.found()
                core_dir / 'LspText.cpp', core_dir / 'LspServers.cpp',
                core_dir / 'LspDiagnostics.cpp', core_dir / 'LspCompletion.cpp',
                core_dir / 'LspSync.cpp', core_dir / 'LspFeatures.cpp',
-               core_dir / 'LspEdits.cpp'],
+               core_dir / 'LspEdits.cpp', core_dir / 'LspSharing.cpp'],
     include_directories : inc,
     install : false)
 

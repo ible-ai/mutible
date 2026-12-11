@@ -44,6 +44,8 @@
     if (!server || server.stopping || server.client.state() != Lsp::Client::State::Ready ||
         !server.client.offers(Lsp::Feature::SemanticTokens))
         return;
+    // A background window of a shared server waits for the one in front.
+    if ([self holdForFront:_cmd request:YES]) return;
     // One that can no longer be answered (its server went, or has said
     // nothing for 10 s) is let go; else its answer asks again.
     if (_semRequest) {

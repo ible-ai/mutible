@@ -271,7 +271,11 @@ StatusLine statusLine(const std::string& language, const std::vector<ServerStatu
                 runningAt = (long)parts.size();
                 parts.push_back("");   // filled in below
             }
-            running.push_back(name);
+            // A shared server says so, and how many windows use it.
+            running.push_back(s.sharedWindows > 1
+                                  ? name + " (shared by " + std::to_string(s.sharedWindows) +
+                                        " windows)"
+                                  : name);
             if (!s.progress.empty() && (progress.empty() || s.progressBegun > progressBegun)) {
                 progress = s.progress;
                 progressBegun = s.progressBegun;
@@ -361,7 +365,10 @@ IdleVerdict idleVerdict(const IdleCheck& c) {
         v.checkAfter = limit - std::max(0.0, c.idleSeconds);
         return v;
     }
-    if (!c.running || c.progress || c.pendingRequests > 0 || c.editInFlight) {
+    // Shared with other windows, it only leaves the server, so the
+    // server's own work (theirs too) does not hold it.
+    const bool serverBusy = c.othersUsing <= 0 && (c.progress || c.pendingRequests > 0);
+    if (!c.running || serverBusy || c.editInFlight) {
         v.checkAfter = std::min(kIdleBusyRecheck, limit);
         return v;
     }

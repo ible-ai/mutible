@@ -249,14 +249,14 @@ static BOOL IsRunnable(NSString *path) {
         MCLspEntry *e = _entries[key];
         if (Lsp::serverMayRunProjectCode(Std(key)) &&
             (e.server || e.state == MCLspStateWaiting))
-            [self restartServer:key];
+            [self restartEntryKey:key];   // this folder's answer: this window's entry
     }
     for (NSString *key in @[@"python", NS(Lsp::alsoKey("python"))]) {
         MCLspEntry *e = _entries[key];
         if (!e) continue;
         if (e.server || e.state == MCLspStateNotInstalled) {
             if (Lsp::isAlsoKey(Std(key))) e.alsoCommand = [self alsoCommandForKey:key];
-            [self restartServer:key];
+            [self restartEntryKey:key];   // this folder's answer: this window's entry
         }
     }
     if (![_alsoKey length] && [_langKey isEqualToString:@"python"])
@@ -313,7 +313,14 @@ static BOOL IsRunnable(NSString *path) {
     // jedi-language-server reads it only when starting, and pylsp cannot be
     // told to forget one.
     if (Lsp::pythonInterpreterNeedsRestart(kind) || (kind == Lsp::PythonServer::Pylsp && !interp)) {
-        [self restartServer:@"python"];
+        [self restartEntryKey:@"python"];
+        return;
+    }
+    // A server other windows share was started for their interpreter too
+    // (it is part of the key): this window takes one of its own, or joins
+    // one with its new interpreter.
+    if ([self serverIsShared:e.server]) {
+        [self restartEntryKey:@"python"];
         return;
     }
     e.interpreter = interp;

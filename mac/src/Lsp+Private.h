@@ -15,6 +15,7 @@
 #import "LspShared.h"
 #import "EditorFont.h"
 #import "LspServer.h"
+#import "LspSharedServer.h"
 #import "LspPopups.h"
 
 // ------------------------------------------------------------------ helpers
@@ -231,6 +232,9 @@ NSHashTable<LspSession *> *MCLspAllSessions(void);
 - (void)forgetDocumentsOf:(MCLspServer *)server;
 - (void)dropServer:(MCLspServer *)server;
 - (MCLspServer *)startEntry:(MCLspEntry *)e;
+// The window's entry stops (leaving a shared server for the others) and
+// starts again; restartServer: restarts a shared server for every window.
+- (void)restartEntryKey:(NSString *)key;
 - (void)stopEntry:(MCLspEntry *)e;
 @end
 
@@ -249,6 +253,42 @@ NSHashTable<LspSession *> *MCLspAllSessions(void);
 // The file on show's URI while only its kept diagnostics (a paused
 // server's) are there to draw, else nil.
 - (NSString *)keptUriOnShow;
+@end
+
+@interface LspSession (Sharing)
+// The key windows on one repository's folders share the entry's server
+// under (Lsp::shareKey), or nil when it is the window's own.
+- (NSString *)shareKeyForEntry:(MCLspEntry *)e argv:(NSArray<NSString *> *)argv
+                       options:(const Json &)options
+                      settings:(const Json &)settings;
+// A running shared server with that key the window may join, or nil.
+- (MCLspServer *)joinSharedServerWithKey:(NSString *)key;
+// A server just made by the window is shared under `key` (nil: its own).
+- (void)startSharingServer:(MCLspServer *)server key:(NSString *)key
+                   program:(NSString *)program;
+- (BOOL)serverIsShared:(MCLspServer *)server;
+// How many windows use a shareable server (1 while only this one does), 0
+// for one that is never shared.
+- (NSUInteger)sharedWindowsOf:(MCLspServer *)server;
+// wireServer: on a shared server: the window joins with what it hears.
+- (void)joinShared:(MCLspServer *)server events:(const MCLspEvents &)events;
+// stopEntry: on a shared server: the window's documents closed there, its
+// folder removed, the process stopped with the last window. NO when the
+// server is the window's own.
+- (BOOL)leaveShared:(MCLspServer *)server;
+// Another window has the document open on the (shared) server: not here.
+- (BOOL)mayOpen:(NSString *)uri on:(MCLspServer *)server;
+// The window was used (Lsp+Idle.mm): in front, what waited goes.
+- (void)sharedNoteUse;
+// The window in front first (Lsp::FrontFirst): YES when `sel` waits and
+// has been queued again for when its hold ends.
+- (BOOL)holdForFront:(SEL)sel request:(BOOL)request;
+- (void)flushChangesUnlessHeld;
+- (void)dropHeldWork;   // the window closes
+- (void)syncOpenDocumentsUnlessHeld;
+- (BOOL)holdFileChanges:(const std::vector<Lsp::FileChange> &)changes;
+- (BOOL)fileChangesKept;
+- (std::vector<Lsp::FileChange>)takeHeldFileChanges;
 @end
 
 @interface LspSession (Remote)
@@ -280,6 +320,9 @@ NSHashTable<LspSession *> *MCLspAllSessions(void);
 - (void)stopWatchingFilesAfter:(dispatch_block_t)stopping;
 - (void)filesChangedOnDisk:(const std::vector<Lsp::FileChange> &)changes
                    batches:(const std::vector<Lsp::WatchedBatch> &)batches;
+// The same, never held for the window in front (Lsp+Sharing.mm).
+- (void)sendFileChanges:(const std::vector<Lsp::FileChange> &)changes
+                batches:(const std::vector<Lsp::WatchedBatch> &)batches;
 - (void)flushChanges;
 // editor.session-host: the host's text of the document on show (SessionLink.h).
 - (const Model::Text *)hostText;

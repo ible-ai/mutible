@@ -453,6 +453,9 @@ struct ServerStatus {
     // having crashed.
     std::string host = std::string();
     bool waitsForHost = false;
+    // A server shared by windows on one repository's folders (shareKey):
+    // how many use it, this one included; 0 or 1 when it is the window's own.
+    int sharedWindows = 0;
 };
 enum class StatusDot { None, Gray, Green, Yellow, Red };
 struct StatusLine {
@@ -489,6 +492,10 @@ struct IdleCheck {
     bool progress = false;     // reports work ($/progress, Client::progress())
     size_t pendingRequests = 0;   // requests from the window not answered yet
     bool editInFlight = false;    // a rename or code action's edit, or its command
+    // Other windows use the server too (a shared server, shareKey): the
+    // window only leaves it, and the process stays for their work, so its
+    // progress and requests out do not hold the window.
+    int othersUsing = 0;
 };
 struct IdleVerdict {
     bool stop = false;
@@ -511,6 +518,121 @@ std::string keptDiagnosticsId(const std::string& key);
 // kKeptGrace seconds with no work in progress.
 bool dropKeptDiagnostics(double readySeconds, bool progress);
 constexpr double kKeptGrace = 10;
+
+// ------------------------------------------------------------ shared servers
+// (LspSharing.cpp.) Windows on folders of one repository (its worktrees,
+// an agent's each) share one server process where the server handles
+// several roots in one process and nothing about the server differs
+// between them: round 13 measured eight worktree windows holding eight
+// TypeScript setups, about 370 MB each, that loaded the same lib.d.ts,
+// @types and node_modules. Anything else gets a server of its own.
+//
+// The servers that may be shared, as data: a server key and the program's
+// name as found (before links are resolved: npm's typescript-language-server
+// is a link to .../lib/cli.mjs). `withoutFolders`: when the server does not
+// take workspace/didChangeWorkspaceFolders, another root's files may still
+// go to it (TypeScript finds each file's tsconfig itself); otherwise a
+// window joins only a server that takes them.
+struct ShareableServer {
+    const char* key;
+    const char* program;
+    bool withoutFolders;
+};
+const std::vector<ShareableServer>& shareableServers();
+// The rule for a key and program (a path, or a name), or null.
+const ShareableServer* shareableServer(const std::string& key, const std::string& program);
+
+// What decides whether two windows' servers may be one (shareKey).
+struct ShareKeyInput {
+    std::string key;            // "typescript", never a second server's
+    std::string program;        // the program as found (its name decides shareableServer)
+    std::string realProgram;    // the same with every link resolved
+    std::vector<std::string> args;   // the command line's words after the program
+    // `git rev-parse --git-common-dir` of the window's folder, resolved
+    // (gitCommonDir): one for every worktree of a repository. "" when the
+    // folder is in none, which is never shared.
+    std::string commonGitDir;
+    // TypeScript: the folder's own TypeScript as the server would load it
+    // (workspaceTypescript), resolved, or "" when none: two worktrees whose
+    // node_modules lead to one TypeScript share, one with its own other
+    // TypeScript does not.
+    std::string typescript;
+    // What the server is started with for this folder (initialization
+    // options, and the settings workspace/configuration is answered from).
+    Json initializationOptions, settings;
+    // The folder's answer about its own tools ("allow", "deny", "" for none
+    // yet) for a server that may run the folder's code
+    // (serverMayRunProjectCode): a window whose folder has not allowed it
+    // never sends its files to a server another folder's yes started.
+    std::string consent;
+    bool remote = false;        // a window over SSH: its host runs it, never shared
+};
+// The key windows share a server under, or "" when this one is not shared
+// (not a shareable server, no repository, a window over SSH).
+std::string shareKey(const ShareKeyInput& in);
+
+// `git rev-parse --git-common-dir` for a folder, without running git: the
+// nearest .git at or above `folder`; a folder is the repository's own, a
+// file ("gitdir: <dir>", a worktree's or a submodule's) leads to its git
+// dir, whose `commondir` file (relative to it, or absolute) names the
+// common one. `read` gives a file's text ("" when absent), `isDir` says
+// whether a path is a folder, `realpath` resolves links ("" when absent).
+// "" when there is no repository.
+struct GitFs {
+    std::function<bool(const std::string& path)> isDir;
+    std::function<std::string(const std::string& path)> read;
+    std::function<std::string(const std::string& path)> realpath;
+};
+std::string gitCommonDir(const std::string& folder, const GitFs& fs);
+
+// Which windows a shared server's message about a file is for: those that
+// have the file open (`holds`); else the window whose folder holds the
+// file, the deepest when folders nest; else every window (a file no window
+// has anything to do with: a library outside them all). Ids in members'
+// order.
+struct ShareMember {
+    int id = 0;
+    std::string root;   // resolved
+    bool holds = false;
+};
+std::vector<int> membersForFile(const std::string& path, const std::vector<ShareMember>& members);
+
+// The window in front comes first on a shared server. tsserver answers one
+// message at a time, and eight agents rewrite files all the time: each
+// background window's churn (its file's didChange after typing pauses or a
+// rewrite from disk, the tabs it opens again, its watched-file batches, and
+// what the editor asks by itself after a change: semantic tokens, inlay
+// hints, folding) would queue ahead of what the person in front asks.
+// So a background window's automatic work is held while the front window
+// has been used in the last kFrontQuiet seconds, and goes at most once
+// every kBackgroundGap seconds per window (edits meanwhile coalesce, so one
+// didChange carries them all), and never waits longer than kMaxHold in all.
+// A background window's automatic requests (`request`) wait only for the
+// front window's quiet: they send nothing that churns, so they start no
+// gap. The front window, and every window when none is in front, sends at
+// once, and requests the person makes are never held (a request flushes
+// its own window's edits first, as before). Times are seconds on any
+// steady clock.
+class FrontFirst {
+public:
+    static constexpr double kFrontQuiet = 2.0;
+    static constexpr double kBackgroundGap = 3.0;
+    static constexpr double kMaxHold = 20.0;
+    // The front window was used (a key, click, scroll or request in it).
+    void frontUsed(double now) { frontUsedAt_ = now; }
+    // Seconds `member`'s automatic work waits from now (0: send it now),
+    // with `front` the window in front (-1: none). A wait starts the hold.
+    double hold(int member, int front, double now, bool request = false);
+    // `member`'s held work went (the hold ends, the gap starts).
+    void sent(int member, double now);
+    // A window left the server.
+    void forget(int member);
+    bool holding(int member) const { return heldSince_.count(member) != 0; }
+
+private:
+    double frontUsedAt_ = -1e18;
+    std::map<int, double> lastSent_, heldSince_;
+};
 
 // ------------------------------------------------------------ result parsing
 // `version`, when given, is the document version the diagnostics were
@@ -1204,6 +1326,20 @@ public:
     std::shared_ptr<const std::u16string> textFor(const std::string& uri) const;
     std::vector<std::string> openUris() const;
 
+    // Workspace folders past the root, for a server windows share
+    // (shareKey). An added folder is told with
+    // workspace/didChangeWorkspaceFolders when the server takes them
+    // (takesWorkspaceFolders): at once when ready, else right after
+    // `initialized` and before anything queued, so a joining window's
+    // didOpen follows its folder. workspace/workspaceFolders answers them
+    // all, the root first.
+    void addWorkspaceFolder(const std::string& path);
+    void removeWorkspaceFolder(const std::string& path);
+    const std::vector<std::string>& workspaceFolders() const { return folders_; }
+    // The capabilities' workspace.workspaceFolders: supported, with change
+    // notifications (true, or a registration id).
+    bool takesWorkspaceFolders() const;
+
     // Requests. The handler runs when the response arrives (with a null
     // result and the error object on failure). Returns the request id.
     int request(const std::string& method, Json params, ResultHandler handler);
@@ -1402,6 +1538,7 @@ private:
     bool fileWatching_ = false;
     std::string serverName_;
     std::string rootPath_;
+    std::vector<std::string> folders_;   // the root, then those added
     std::map<std::string, std::vector<FileWatcher>> watchers_;   // by registration id
     uint64_t watchersGeneration_ = 0;
     size_t watchedSent_ = 0;
@@ -1419,6 +1556,7 @@ private:
     void handleServerRequest(const Json& msg);
     void handleProgress(const Json& params);
     void respond(const Json& id, Json result);
+    static Json folderJson(const std::string& path);
 };
 
 }  // namespace Lsp

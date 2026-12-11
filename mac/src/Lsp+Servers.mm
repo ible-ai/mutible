@@ -127,7 +127,8 @@ static NSString *StateText(MCLspState state) {
 // ---- servers
 - (NSString *)currentSettingsSignature {
     const Settings &st = [AppSettings shared].settings;
-    NSMutableString *sig = [NSMutableString stringWithFormat:@"%d", st.lspEnabled()];
+    NSMutableString *sig = [NSMutableString stringWithFormat:@"%d%d", st.lspEnabled(),
+                                                             st.lspShareServers()];
     std::vector<std::string> keys = Settings::lspServers();
     for (const std::string &k : st.lspCustomServers()) keys.push_back(k);
     for (const std::string &k : keys)
@@ -388,7 +389,27 @@ static NSString *StateText(MCLspState state) {
         e.message = [self projectCodeQuestionForKey:e.key];
         return nil;
     }
-    MCLspServer *server = [[MCLspServer alloc] initWithKey:e.key argv:argv root:_root];
+    // What this folder's server starts with: the options and settings
+    // (part of the key a shared server is found by, too).
+    Json options, settings;
+    NSString *interp = nil, *source = nil;
+    Lsp::PythonServer kind = Lsp::PythonServer::Pyright;
+    if ([e.key isEqualToString:@"python"]) {
+        interp = [self serverPythonInterpreterWithSource:&source];
+        kind = Lsp::pythonServerKind(ArgvWords(argv));
+        options = Lsp::pythonInitializationOptions(kind, Std(interp));
+        settings = Lsp::pythonSettings(kind, Std(interp));
+    }
+    if (pc.verdict == Lsp::ProjectCode::Restricted) {
+        options = pc.initializationOptions;
+        if (!pc.settings.isNull()) settings = pc.settings;
+    }
+    // Windows on folders of one repository share one where they can
+    // (Lsp+Sharing.mm): a running one with the same key is joined.
+    NSString *shareKey = [self shareKeyForEntry:e argv:argv options:options settings:settings];
+    MCLspServer *server = shareKey ? [self joinSharedServerWithKey:shareKey] : nil;
+    const BOOL joined = server != nil;
+    if (!server) server = [[MCLspServer alloc] initWithKey:e.key argv:argv root:_root];
     if (!server) {
         e.state = MCLspStateFailed;
         e.message = [NSString stringWithFormat:@"%@ could not be run", argv.firstObject];
@@ -397,21 +418,20 @@ static NSString *StateText(MCLspState state) {
     e.server = server;
     e.serverName = server.name;
     e.state = MCLspStateStarting;
-    Lsp::Client &c = server.client;
     if ([e.key isEqualToString:@"python"]) {
-        NSString *source = nil;
-        NSString *interp = [self serverPythonInterpreterWithSource:&source];
-        Lsp::PythonServer kind = Lsp::pythonServerKind(ArgvWords(argv));
         e.pythonKind = kind;
         e.interpreter = interp;
         e.interpreterSource = source;
-        c.setInitializationOptions(Lsp::pythonInitializationOptions(kind, Std(interp)));
-        c.setSettings(Lsp::pythonSettings(kind, Std(interp)));
     }
-    if (pc.verdict == Lsp::ProjectCode::Restricted) {
-        c.setInitializationOptions(pc.initializationOptions);
-        if (!pc.settings.isNull()) c.setSettings(pc.settings);
+    if (joined) {
+        // Ready for this window on the next turn, if it is ready already.
+        [self wireServer:server];
+        return server;
     }
+    Lsp::Client &c = server.client;
+    if (!options.isNull()) c.setInitializationOptions(options);
+    if (!settings.isNull()) c.setSettings(settings);
+    [self startSharingServer:server key:shareKey program:argv.firstObject];
     [self wireServer:server];
     // The folder as the server sees it is spelled as didOpen spells files
     // (resolved), or it takes /tmp/x/a.py and /private/tmp/x/a.py for two
@@ -426,16 +446,17 @@ static NSString *StateText(MCLspState state) {
 // refreshes and progress, and its end.
 - (void)wireServer:(MCLspServer *)server {
     Lsp::Client &c = server.client;
+    MCLspEvents ev;
     __weak LspSession *weakSelf = self;
     __weak MCLspServer *weakServer = server;
     // A server being stopped (a new folder, a settings change) can still
     // answer or publish before it goes, when its replacement may have the
     // same file open under the same URI; what it sends then is dropped.
-    c.onReady = [weakSelf, weakServer] {
+    ev.ready = [weakSelf, weakServer] {
         MCLspServer *s = weakServer;
         if (s && !s.stopping) [weakSelf serverReady:s];
     };
-    c.onDiagnostics = [weakSelf, weakServer](const std::string &uri,
+    ev.diagnostics = [weakSelf, weakServer](const std::string &uri,
                                              const std::vector<Lsp::Diagnostic> &list) {
         MCLspServer *s = weakServer;
         if (s && !s.stopping)
@@ -443,19 +464,19 @@ static NSString *StateText(MCLspState state) {
     };
     // A server that refuses the handshake would otherwise read "starting…"
     // for good while every request is dropped: stop it and say so.
-    c.onInitializeFailed = [weakSelf, weakServer](const std::string &message) {
+    ev.initializeFailed = [weakSelf, weakServer](const std::string &message) {
         MCLspServer *s = weakServer;
         if (s && !s.stopping) [weakSelf server:s failedToStart:message];
     };
     // Errors the server shows (pyright saying it cannot find the Python it
     // was given) are kept for the popover.
-    c.onShowMessage = [weakSelf, weakServer](int type, const std::string &message) {
+    ev.showMessage = [weakSelf, weakServer](int type, const std::string &message) {
         MCLspServer *s = weakServer;
         if (s && !s.stopping && type == 1) [weakSelf server:s said:NS(message)];
     };
     // An edit the server makes itself, usually while running a quick fix's
     // command. Applied once the reply has been read, never inside it.
-    c.onApplyEdit = [weakSelf, weakServer](const Json &params,
+    ev.applyEdit = [weakSelf, weakServer](const Json &params,
                                            Lsp::Client::ApplyEditReply reply) {
         MCLspServer *s = weakServer;
         if (!s || s.stopping) { reply(false, "the server is stopping"); return; }
@@ -483,30 +504,52 @@ static NSString *StateText(MCLspState state) {
     // buffer is compared with the copy the server was given (a debugging
     // switch; the copy is otherwise trusted between saves).
     if (getenv("MUTIBLE_LSP_SYNC_CHECK")) c.setCheckSync(true);
-    c.onWatchersChanged = [weakSelf] {
+    ev.watchersChanged = [weakSelf] {
         dispatch_async(dispatch_get_main_queue(), ^{ [weakSelf updateFileWatcher]; });
     };
     // The server's inlay hints changed (workspace/inlayHint/refresh): asked
     // again once the request it came in has been answered.
-    c.onInlayHintRefresh = [weakSelf] {
+    ev.inlayHintRefresh = [weakSelf] {
         dispatch_async(dispatch_get_main_queue(), ^{ [weakSelf scheduleInlayHints:0]; });
     };
     // workspace/semanticTokens/refresh: the file on show's tokens again.
-    c.onSemanticTokensRefresh = [weakSelf, weakServer] {
+    ev.semanticTokensRefresh = [weakSelf, weakServer] {
         dispatch_async(dispatch_get_main_queue(), ^{
             MCLspServer *s = weakServer;
             if (s && !s.stopping) [weakSelf semanticTokensRefreshedBy:s];
         });
     };
     // $/progress: the status bar and the popover say what it is doing.
-    c.onProgress = [weakSelf, weakServer] {
+    ev.progress = [weakSelf, weakServer] {
         MCLspServer *s = weakServer;
         if (s && !s.stopping) [weakSelf progressChanged:s];
     };
+    ev.exited = [weakSelf](MCLspServer *s) { [weakSelf serverExited:s]; };
+    NSString *key = server.key;
+    ev.restart = [weakSelf, key] { [weakSelf restartEntryKey:key]; };
+    // What a shared server asks of the window: its documents, its edit
+    // going in, its window.
+    ev.holds = [weakSelf, weakServer](const std::string &uri) {
+        LspSession *me = weakSelf;
+        MCLspServer *s = weakServer;
+        return me && s && me->_docs[DocKey(NS(CanonicalURI(uri)), s)] != nil;
+    };
+    ev.editInFlight = [weakSelf] {
+        LspSession *me = weakSelf;
+        return me && (me->_applyingEdit || [me actionInFlight] || [me acceptEditsPending]);
+    };
+    ev.window = [weakSelf]() -> NSWindow * {
+        LspSession *me = weakSelf;
+        return me ? me->_tv.window : nil;
+    };
+    if ([self serverIsShared:server]) {
+        [self joinShared:server events:ev];
+        return;
+    }
+    MCLspApplyEvents(server, ev);
     c.onProtocolError = [weakServer](const std::string &problem) {
         NSLog(@"Mutible: %@: %s", weakServer.name, problem.c_str());
     };
-    server.onExit = ^(MCLspServer *s) { [weakSelf serverExited:s]; };
 }
 
 - (MCLspEntry *)entryOf:(MCLspServer *)server {
@@ -631,10 +674,13 @@ static NSString *StateText(MCLspState state) {
     MCLspServer *s = e.server;
     if (!s) return;
     e.server = nil;
+    // A shared server stays for the other windows: this one's documents
+    // are closed there and its folder removed (the last window stops it).
+    const BOOL shared = [self leaveShared:s];
     [self forgetDocumentsOf:s];
     [self finishWorkspaceSymbolsOf:s];
     [self dropServer:s];
-    [s stop];
+    if (!shared) [s stop];
     [self updateFileWatcher];
 }
 
@@ -668,6 +714,18 @@ static NSString *StateText(MCLspState state) {
 }
 
 - (void)restartServer:(NSString *)key {
+    // A shared server restarts for every window using it (each starts its
+    // entry again through restartEntryKey:).
+    MCLspSharedServer *shared = [MCLspSharedServer forServer:_entries[key].server];
+    if (shared && !shared.closed) {
+        [shared restartAll];
+        return;
+    }
+    [self restartEntryKey:key];
+}
+
+// The window's own entry stops (leaving a shared server) and starts again.
+- (void)restartEntryKey:(NSString *)key {
     MCLspEntry *e = [self entryForKey:key];
     [self stopEntry:e];
     e.crashes = 0;
@@ -746,6 +804,7 @@ static NSString *StateText(MCLspState state) {
         info.program = e.server.program;
         info.command = e.command;
         info.pid = e.server.pid;
+        info.sharedWindows = [self sharedWindowsOf:e.server];
         if (const Lsp::Progress *p = e.server.client.progress())
             info.progress = NS(Lsp::progressText(*p));
     } else if ([self isRemote]) {

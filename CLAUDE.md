@@ -200,7 +200,7 @@ adding a file or looking for where something lives.
   `TabSessions`, `EditorTabs`, `Backups`), editing (`LineDiff`,
   `AutoIndent`, `MultiCaret`, `AutoClose`, `Snippet`, `LineIndex`,
   `Folding`, `TextFind`, `Regex`, `Formatter`), language servers
-  (`LspClient.h` over its nine files), the terminal (`TerminalStream`,
+  (`LspClient.h` over its ten files), the terminal (`TerminalStream`,
   `TerminalScreen`, `TermLinks`, `TerminalLayout`), search and git
   (`FolderSearch`, `GitStatus`, `GitGraph`, `GitModel`, `QuickDiff`,
   `ChangeReview`), and agents, palette and files (`CommandPalette`,
@@ -415,7 +415,7 @@ session has a display. Check first.
   replace_in_folder, backups, window_restore, palette, symbols, keymap, config_writes,
   daily_work, structure, utf16, hints_panel, swatch_escape, sidebar_icons;
   language servers and formatting: language, lsp_fixes, lsp_sync,
-  lsp_progress, lsp_watch, lsp_open_tabs, lsp_idle, inlay_hints, semantic_tokens,
+  lsp_progress, lsp_watch, lsp_open_tabs, lsp_idle, lsp_shared, inlay_hints, semantic_tokens,
   snippets, completion_keys, problems, clangd_flags, servers_by_extension, server_consent, tools_consent,
   organize_on_save, format, format_consent, format_coverage, format_on_save;
   documents and viewers: markdown_preview, markdown_side,

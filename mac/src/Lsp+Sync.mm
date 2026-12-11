@@ -23,6 +23,9 @@ static double MCThreadCpuMs() {
 - (void)detachDocument {
     [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(flushChanges)
                                                object:nil];
+    [NSObject cancelPreviousPerformRequestsWithTarget:self
+                                             selector:@selector(flushChangesUnlessHeld)
+                                               object:nil];
     [self closeCompletion];
     [self closeSignature];
     [self closeHover];
@@ -62,8 +65,13 @@ static double MCThreadCpuMs() {
             MCLspServer *also = [self ensureServer:_alsoKey];
             if (also) [servers addObject:also];
         }
+        // A file another window has open on a shared server stays that
+        // window's there (one copy of a file a client).
+        NSString *uri = NS(Lsp::uriFromPath(Std(RealPath(_path))));
+        for (MCLspServer *s in [servers copy])
+            if (![self mayOpen:uri on:s]) [servers removeObject:s];
         _servers = servers;
-        _uri = servers.count ? NS(Lsp::uriFromPath(Std(RealPath(_path)))) : nil;
+        _uri = servers.count ? uri : nil;
     }
     [self syncOpenDocuments];
     if (_servers.count && _uri) {
@@ -116,7 +124,8 @@ static double MCThreadCpuMs() {
 }
 
 - (void)tabsChanged {
-    [self syncOpenDocuments];
+    // A background window of a shared server waits for the one in front.
+    [self syncOpenDocumentsUnlessHeld];
     [self forgetJsonChecksOfClosedTabs];
 }
 
@@ -133,6 +142,7 @@ static double MCThreadCpuMs() {
     if (!_uri || !_tv.editable) return;
     MCLspServer *server = [self serverFor:Lsp::Feature::FoldingRange];
     if (!server) return;
+    if ([self holdForFront:_cmd request:YES]) return;   // a background window of a shared server
     [self flushChanges];
     MCFolds *folds = _tv.folds;
     const uint64_t gen = folds.generation;
@@ -175,6 +185,7 @@ static double MCThreadCpuMs() {
     NSMutableDictionary<NSString *, NSString *> *texts = [NSMutableDictionary dictionary];
     NSMutableDictionary<NSString *, NSString *> *languageIds = [NSMutableDictionary dictionary];
     auto want = ^(NSString *uri, NSString *path, MCLspServer *server) {
+        if (![self mayOpen:uri on:server]) return;   // another window's, on a shared server
         MCLspDoc *d = [MCLspDoc new];
         d.path = path;
         d.uri = uri;
@@ -268,6 +279,9 @@ static double MCThreadCpuMs() {
     NSString *uri = NS(Lsp::uriFromPath(Std(RealPath(path))));
     if (_uri && [uri isEqualToString:_uri]) {
         [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(flushChanges)
+                                                   object:nil];
+        [NSObject cancelPreviousPerformRequestsWithTarget:self
+                                                 selector:@selector(flushChangesUnlessHeld)
                                                    object:nil];
     }
     std::string utf8 = Std(text);
@@ -376,6 +390,18 @@ static double MCThreadCpuMs() {
 // does (through a link) gets the change under its own spelling too.
 - (void)filesChangedOnDisk:(const std::vector<Lsp::FileChange> &)changes
                    batches:(const std::vector<Lsp::WatchedBatch> &)batches {
+    // A background window of a shared server keeps them while the window
+    // in front is used (Lsp+Sharing.mm), then sends them together.
+    if ([self holdFileChanges:changes]) return;
+    if ([self fileChangesKept]) {
+        [self sendFileChanges:[self takeHeldFileChanges] batches:{}];
+        return;
+    }
+    [self sendFileChanges:changes batches:batches];
+}
+
+- (void)sendFileChanges:(const std::vector<Lsp::FileChange> &)changes
+                batches:(const std::vector<Lsp::WatchedBatch> &)batches {
     const double c0 = MCThreadCpuMs();
     _watchedBatches++;
     for (MCLspServer *s in [self watchingServers]) {
@@ -421,6 +447,7 @@ static double MCThreadCpuMs() {
 }
 
 - (void)shutdown {
+    [self dropHeldWork];
     [self releaseHostText];
     [self closeDocument];
     [self stopAllServers];
@@ -435,6 +462,9 @@ static double MCThreadCpuMs() {
 // buffer was converted and compared each time.
 - (void)flushChanges {
     [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(flushChanges)
+                                               object:nil];
+    [NSObject cancelPreviousPerformRequestsWithTarget:self
+                                             selector:@selector(flushChangesUnlessHeld)
                                                object:nil];
     if (!_servers.count || !_uri) { _changes.reset(); return; }
     const double c0 = MCThreadCpuMs();
@@ -515,9 +545,10 @@ static double MCThreadCpuMs() {
         [self checkJsonAfter:0.3];   // only while the editor checks it as JSON
     }
     if (!(ts.editedMask & NSTextStorageEditedCharacters) || !_servers.count || !_uri) return;
-    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(flushChanges)
+    [NSObject cancelPreviousPerformRequestsWithTarget:self
+                                             selector:@selector(flushChangesUnlessHeld)
                                                object:nil];
-    [self performSelector:@selector(flushChanges) withObject:nil afterDelay:0.3];
+    [self performSelector:@selector(flushChangesUnlessHeld) withObject:nil afterDelay:0.3];
     [self scheduleFoldingRanges:0.6];
     [self scheduleSemanticTokens:0.3];
     // A rename or a fix going in is not typing: no completion or signature.

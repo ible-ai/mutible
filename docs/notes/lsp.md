@@ -29,6 +29,9 @@ kind, its method and capability entry to `LspClient.cpp`:
   actions.
 - `LspSync.cpp`: `ChangeTracker`, ranged contentChanges, watched files
   (the copy of each file is `Model::Text`, `src/Text.cpp`).
+- `LspSharing.cpp`: servers windows on one repository share
+  (`shareableServers`, `shareKey`, `gitCommonDir`), `membersForFile`, and
+  `FrontFirst`.
 - `LspInternal.h`: `lower` and `trim`, for these files only.
 
 Every port's build list names all of them (`linux:build-lists` checks that a
@@ -185,6 +188,70 @@ click elsewhere in the window cancels. Checked by `lsp_popups`.
   sleep. Not done: the GTK port (it builds the core, so the setting parses
   there and does nothing), and a settings change that restarts servers
   (a command changed) restarts a paused window's too.
+- **Shared servers** (2026-12-10, `lsp.share-servers`, on by default;
+  `Lsp+Sharing.mm`, `LspSharedServer.mm`, core `LspSharing.cpp`,
+  `lsp:share-*`, `make guitest SUITES=lsp_shared`; round 13: eight
+  worktree windows held eight TypeScript setups, about 370 MB each, that
+  loaded the same lib.d.ts, @types and node_modules). Windows on folders
+  of one repository share one process when `Lsp::shareKey` is the same:
+  the folder's common git dir (`Lsp::gitCommonDir`, git's
+  `--git-common-dir` read from the .git file and `commondir` without
+  running git, resolved), the program's name as found
+  (`Lsp::shareableServers`, data: typescript-language-server,
+  basedpyright-langserver, pyright-langserver, gopls, rust-analyzer;
+  never clangd, Ruff or a server the settings name under another
+  program), the command resolved through its links with its arguments,
+  for TypeScript the folder's own TypeScript as the server loads it
+  (`workspaceTypescript`, resolved: worktrees whose node_modules lead to
+  one TypeScript share), the initialization options and settings this
+  folder's server would get (so pyright with each worktree's .venv does
+  not share), and, for a server that may run the folder's code (rust,
+  typescript), the folder's answer about its own tools. Never a window
+  over SSH. `startEntry:` computes the options first, then joins a
+  running `MCLspSharedServer` with the key (`joinableWithKey:root:`:
+  running, not closed, taking workspace folders unless the rule's
+  `withoutFolders`, TypeScript's, and used by no window on the same
+  folder, which keeps a server of its own as before, since the two may
+  hold the same files), else starts one and registers it.
+  **The process's callbacks are the shared server's**: `wireServer:`
+  fills an `MCLspEvents` (what a window hears, plus `holds`,
+  `editInFlight` and `window`), given to the client directly for a
+  window's own server (`MCLspApplyEvents`) or to the shared one, which
+  hands diagnostics to the windows `Lsp::membersForFile` names (those
+  with the file open, else the deepest folder holding it, else all),
+  `workspace/applyEdit` to the window whose edit is going in, else its
+  first file's, and ready, progress, messages, refreshes, watcher changes
+  and its end to every window (a crash: each restarts through its own
+  path; the first makes a new shared server, the rest join). A joining
+  window's folder goes as `workspace/didChangeWorkspaceFolders`
+  (`Client::addWorkspaceFolder`: at once when ready, else right after
+  `initialized`, before the queued didOpens; `workspace/workspaceFolders`
+  answers them all); a ready server is ready for it a turn later.
+  **Leaving** (`stopEntry:` → `leaveShared:`): the window's documents are
+  closed there and its folder removed; the process stops with the last
+  window. An idle window leaves (`IdleCheck::othersUsing`: the server's
+  own progress and requests, perhaps another window's, do not hold it).
+  Stop in the popover leaves; Restart restarts it for every window
+  (`restartAll`, each through `restartEntryKey:`); a folder's answer or
+  interpreter changing re-keys only that window (`restartEntryKey:`). A
+  file one window has open on a shared server is not opened there by
+  another (`mayOpen:on:`). **The window in front first**
+  (`Lsp::FrontFirst`): tsserver answers one message at a time, so a
+  background window's automatic work on a shared server waits while the
+  front window (key, else main) was used in the last 2 s, goes at most
+  every 3 s (edits coalesce), and never waits over 20 s in all: the
+  debounced didChange (`flushChangesUnlessHeld`), `tabsChanged`'s sync,
+  watched-file batches (`holdFileChanges:`, sent together), and semantic
+  tokens, inlay hints and folding (these wait only for the quiet).
+  Requests the person makes, which flush their own edits, never wait.
+  Coming to the front (`sharedNoteUse`) sends what waited at once. The
+  status bar says "gopls (shared by 2 windows)", the card ", shared by 2
+  windows" and what Stop and Restart do. Not done: the GTK port (the
+  setting parses there and does nothing); a background window's requests
+  already sent are not cancelled for the front one; watcher globs
+  relative to the root match only the first window's folder (`**/` ones,
+  the usual, match every folder); the first window's folder stays the
+  server's root after it leaves.
 - **Processes** (`MCLspServer`): pipes; stdout is framed and parsed by an
   `Lsp::Reader` on the server's own serial read queue and only the parsed
   messages hop to the main thread (`Client::deliver`), where the Client
@@ -539,6 +606,9 @@ text is in place in its section.
 - LSP (read before touching it): Trap: the session's boxes are invalidated a run-loop turn after a storage edit; asking the layout manager for rects inside NSTextStorageDidProcessEditing left it broken, and the next firstRectForCharacterRange threw.
 - LSP (read before touching it): Trap: the list's `close` must `reloadData` after emptying its labels, or layout asks for a vanished row.
 - LSP (read before touching it): Trap: `stringByResolvingSymlinksInPath` turns /private/tmp into /tmp; use realpath for URIs.
+- Shared servers: a session leaving from its dealloc has its weak references nil already, so a shared server finds its members by address (`ownerKey`), not by their weak `owner`; matching the weak one would not find it, and the process would stop for every window.
+- Shared servers: a request flushes its window's edits synchronously, so a background window's automatic requests (semantic tokens, inlay hints, folding) are held too (`holdForFront:request:YES`), or they would send the held didChange at once.
+- Shared servers: `restartServer:` on a shared server restarts it for every window; a change that concerns one folder (its answer, its interpreter) must use `restartEntryKey:`.
 - Idle windows: never count `serverFor:` as use: the editor asks the servers by itself (completion on an edit, semantic tokens, inlay hints, folding) after a clean tab takes an agent's write from disk, which would keep every agent's window awake.
 - Over SSH: a pid of this Mac's sent as initialize's processId names nothing on the other machine, and a server that watches its parent ends; a remote server gets null.
 - Over SSH: the session's host copy of the text (`hostText`) settles with a round trip on every flush; a remote window's servers follow the storage instead.

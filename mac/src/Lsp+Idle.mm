@@ -98,6 +98,7 @@ static void InstallUseMonitor(void) {
 
 - (void)noteUse {
     _lastUse = IdleNow();
+    [self sharedNoteUse];   // the window in front first, on a shared server
     if (_waking) return;
     [self wakeIdleServers];
 }
@@ -137,6 +138,9 @@ static void InstallUseMonitor(void) {
         c.progress = s.client.progress() != nullptr;
         c.pendingRequests = s.client.pendingRequests();
         c.editInFlight = editing;
+        // Shared with other windows, it only leaves (Lsp+Sharing.mm).
+        const NSUInteger sharing = [self sharedWindowsOf:s];
+        c.othersUsing = sharing > 1 ? (int)(sharing - 1) : 0;
         const Lsp::IdleVerdict v = Lsp::idleVerdict(c);
         if (v.stop) [due addObject:e];
         else if (v.checkAfter >= 0) next = next < 0 ? v.checkAfter : MIN(next, v.checkAfter);
