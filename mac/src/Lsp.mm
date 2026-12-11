@@ -6,7 +6,8 @@
 // completion and the signature hint (Lsp+Completion.mm), definition, hover
 // and symbols (Lsp+Navigation.mm), rename, references and code actions
 // (Lsp+Actions.mm), semantic tokens (Lsp+Semantic.mm), the workspace edit
-// applier (Lsp+WorkspaceEdit.mm), and inlay hints (Lsp+InlayHints.mm).
+// applier (Lsp+WorkspaceEdit.mm), inlay hints (Lsp+InlayHints.mm), and
+// the servers paused while the window goes unused (Lsp+Idle.mm).
 // The server processes are in LspServer.mm, the editor's text view in
 // CodeTextView.mm, and the completion list, hover and signature popups in
 // LspPopups.mm.
@@ -18,6 +19,7 @@
 #import "Lsp+ActionsIvars.h"
 #import "Lsp+CompletionIvars.h"
 #import "Lsp+DiagnosticsIvars.h"
+#import "Lsp+IdleIvars.h"
 #import "Lsp+InlayHintsIvars.h"
 #import "Lsp+JsonCheckIvars.h"
 #import "Lsp+NavigationIvars.h"
@@ -105,6 +107,7 @@ NSHashTable<LspSession *> *MCLspAllSessions(void) {
     textView.onScrolled = ^{ [weakSelf closeHover]; };
     textView.onCommandClick = ^BOOL(NSUInteger index) {
         LspSession *s = weakSelf;
+        [s noteUse];
         if (!s || ![s serverFor:Lsp::Feature::Definition]) return NO;
         [s->_tv setSelectedRange:NSMakeRange(index, 0)];
         [s definitionAtIndex:index];
@@ -120,6 +123,7 @@ NSHashTable<LspSession *> *MCLspAllSessions(void) {
         [weakSelf showSnippetChoices:choices range:range];
     };
     [self startInlayHints];
+    [self startIdleWatch];
     return self;
 }
 
@@ -153,9 +157,10 @@ NSHashTable<LspSession *> *MCLspAllSessions(void) {
         std::vector<Lsp::ServerStatus> servers = {[self statusOfKey:_langKey main:YES]};
         if (_alsoKey) servers.push_back([self statusOfKey:_alsoKey main:NO]);
         // The marks drawn, which leave out diagnostics about text typed
-        // over since they came, so the count says what the squiggles say.
+        // over since they came, so the count says what the squiggles say
+        // (a paused server's too, as last checked).
         int errors = 0, warnings = 0;
-        if (_uri)
+        if (_uri || [self keptUriOnShow])
             for (MCDiagnosticMark *m in _tv.diagnostics) {
                 if (m.severity == (NSInteger)Lsp::Severity::Error) errors++;
                 else if (m.severity == (NSInteger)Lsp::Severity::Warning) warnings++;
@@ -233,6 +238,7 @@ NSHashTable<LspSession *> *MCLspAllSessions(void) {
 // The server that does `f` for the file, or nil after a beep and a word on
 // why: no server for the file, or none of its servers does it.
 - (MCLspServer *)serverFor:(Lsp::Feature)f missing:(NSString *)what {
+    [self noteUse];   // a paused server starts, and the request waits for it
     if (!_servers.count || !_uri) {
         NSBeep();
         [self flash:_statusText.length ? _statusText : @"No language server for this file"];

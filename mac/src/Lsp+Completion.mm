@@ -186,6 +186,7 @@ static void FreeOffMain(std::vector<Lsp::CompletionItem> &items) {
 }
 
 - (void)triggerCompletion {
+    [self noteUse];   // a paused server starts, and the request waits for it
     if (![self serverFor:Lsp::Feature::Completion]) {
         NSBeep();
         [self flash:self.statusText.length ? self.statusText : @"No language server for this file"];
@@ -669,6 +670,8 @@ static const NSTimeInterval kResolveAfterAccept = 1.0;
     for (MCPendingAccept *p in _pendingAccepts)
         if (location < p.limit) p.limit = location;
 }
+
+- (BOOL)acceptEditsPending { return _pendingAccepts.count > 0; }
 
 - (void)finishPendingAccept:(MCPendingAccept *)p {
     [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(pendingAcceptTimedOut:)

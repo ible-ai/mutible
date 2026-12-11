@@ -122,6 +122,26 @@ bool DiagnosticStore::eraseServer(const std::string& server) {
     return any;
 }
 
+bool DiagnosticStore::renameServer(const std::string& from, const std::string& to) {
+    if (from == to) return false;
+    bool any = false;
+    for (auto& [uri, sets] : files_) {
+        auto f = std::find_if(sets.begin(), sets.end(),
+                              [&](const Set& x) { return x.server == from; });
+        if (f == sets.end()) continue;
+        f->server = to;
+        // A set already kept under `to` is older: the one renamed replaces it.
+        for (auto t = sets.begin(); t != sets.end(); ++t)
+            if (t->server == to && t != f) {
+                sets.erase(t);
+                break;
+            }
+        generations_[uri] = ++counter_;
+        any = true;
+    }
+    return any;
+}
+
 std::vector<const DiagnosticStore::Set*> DiagnosticStore::forUri(const std::string& uri) const {
     std::vector<const Set*> out;
     auto it = files_.find(uri);

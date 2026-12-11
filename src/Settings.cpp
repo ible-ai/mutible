@@ -1307,6 +1307,14 @@ const std::vector<Settings::KeyRule>& Settings::keyTable() {
         MC_KEY("search.use-ignore-files", Word, false,
                return boolValue(v, s.searchUseIgnoreFiles_, e);),
         MC_KEY("lsp.enabled", Word, false, return boolValue(v, s.lspEnabled_, e);),
+        MC_KEY("lsp.idle-minutes", Word, false,
+               double m;
+               if (!parseDecimal(v, m) || m < 0 || m > kMaxLspIdleMinutes) {
+                   e = "'" + v + "' is not a number of minutes from 0 (never) to 10080";
+                   return false;
+               }
+               s.lspIdleMinutes_ = m;
+               return true;),
         MC_KEY("python.interpreter", Path, false,
                s.pythonInterpreter_ = lower(v) == "auto" ? "" : v;
                return true;),
@@ -1433,6 +1441,29 @@ bool Settings::apply(const std::string& key, const std::string& value,
     }
     if (key.rfind("lsp.", 0) == 0) {
         std::string server = key.substr(4);
+        // lsp.<server>.idle-minutes: one server's lsp.idle-minutes.
+        static const std::string kIdle = ".idle-minutes";
+        if (server.size() > kIdle.size() &&
+            server.compare(server.size() - kIdle.size(), kIdle.size(), kIdle) == 0) {
+            const std::string name = server.substr(0, server.size() - kIdle.size());
+            bool named = true;
+            for (char c : name)
+                if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-' ||
+                      c == '+'))
+                    named = false;
+            double m;
+            if (!named) {
+                error = "'" + key + "' is not lsp.<server>.idle-minutes (a server's name is "
+                        "lowercase letters, digits, - and _)";
+                return false;
+            }
+            if (!parseDecimal(value, m) || m < 0 || m > kMaxLspIdleMinutes) {
+                error = "'" + value + "' is not a number of minutes from 0 (never) to 10080";
+                return false;
+            }
+            lspIdleMinutesOf_[name] = m;
+            return true;
+        }
         // lsp.<server>.extensions: the files a server is for.
         const bool exts = server.size() > 11 &&
                           server.compare(server.size() - 11, 11, ".extensions") == 0;
@@ -1721,6 +1752,17 @@ std::string Settings::lspCommand(const std::string& server) const {
 bool Settings::lspOff(const std::string& server) const {
     std::string v = lower(lspCommand(server));
     return v == "off" || v == "none" || v == "false";
+}
+
+double Settings::lspIdleMinutes(const std::string& server) const {
+    std::string name = server;
+    if (name.size() > 5 && name.compare(name.size() - 5, 5, ".also") == 0)
+        name = name.substr(0, name.size() - 5);
+    auto it = lspIdleMinutesOf_.find(name);
+    if (it != lspIdleMinutesOf_.end()) return it->second;
+    // Indexing a large project again takes these minutes, not seconds.
+    if (name == "rust" || name == "cpp") return 0;
+    return lspIdleMinutes_;
 }
 
 std::string Settings::runLanguage(const std::string& extension) {
@@ -2181,6 +2223,18 @@ const char* Settings::defaultFileText() {
 # .ruff.toml or a [tool.ruff] table in pyproject.toml; auto keeps that rule.
 # Organize Imports (Shift+Option+O) asks every server of the file.
 # lsp.python.also = auto
+# A window's servers stop once the window has not been used for this many
+# minutes (macOS only for now), and start again, with its files, the next
+# time it is: when it comes forward, on a key or click in it, or when you
+# ask a server something. An agent changing files does not count as use. A
+# server indexing, or with a question or an edit of yours still going, is
+# left running. The problems it found stay shown until it checks again.
+# 0 never stops them. lsp.<server>.idle-minutes sets one server's; the Rust
+# and C++ servers take minutes to index a large project again, so theirs
+# are 0 unless set.
+# lsp.idle-minutes = 15
+# lsp.rust.idle-minutes = 0
+# lsp.cpp.idle-minutes = 0
 
 # Run File (Shift+Cmd+Return) types a command for the open file into the
 # terminal, as if you had typed it (macOS only for now). A terminal busy with

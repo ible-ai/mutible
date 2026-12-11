@@ -87,6 +87,7 @@ NSArray<MCSymbolItem *> *MCOutlineSymbols(NSString *path, NSString *text, NSUInt
 
 // ---- go to definition
 - (void)goToDefinition {
+    [self noteUse];   // a paused server starts, and the request waits for it
     if (![self serverFor:Lsp::Feature::Definition]) {
         NSBeep();
         [self flash:self.statusText.length ? self.statusText : @"No language server for this file"];
@@ -96,6 +97,7 @@ NSArray<MCSymbolItem *> *MCOutlineSymbols(NSString *path, NSString *text, NSUInt
 }
 
 - (void)definitionAtIndex:(NSUInteger)index {
+    [self noteUse];
     MCLspServer *server = [self serverFor:Lsp::Feature::Definition];
     if (!server || !_uri) return;
     [self flushChanges];
@@ -174,6 +176,7 @@ NSArray<MCSymbolItem *> *MCOutlineSymbols(NSString *path, NSString *text, NSUInt
 // ---- hover
 // Cmd+I: about the caret, until the caret moves or Esc.
 - (void)showHoverInfo {
+    [self noteUse];
     if (!_servers.count || !_uri) {
         NSBeep();
         [self flash:self.statusText.length ? self.statusText : @"No language server for this file"];
@@ -215,6 +218,7 @@ static const NSTimeInterval kHoverDelay = 0.4, kHoverGrace = 0.3;
 - (void)pointerRested {
     NSUInteger index = _pointerIndex;
     if (index == NSNotFound || ![self hoverWantedAt:index] || [self pointerInHover]) return;
+    [self noteUse];   // a hover is a request: a paused server starts for it
     if (![self serverFor:Lsp::Feature::Hover]) {   // only a diagnostic to show
         [self showHover:Json() gen:_hoverGen uri:_uri index:index byMouse:YES];
         return;
@@ -388,6 +392,7 @@ static const NSTimeInterval kHoverDelay = 0.4, kHoverGrace = 0.3;
         done(nil, -1, nil);
         return;
     }
+    [self noteUse];   // a paused server starts, and the request waits for it
     MCLspServer *server = [self serverFor:Lsp::Feature::DocumentSymbols];
     NSString *path = _path;
     if (!server || !_uri) {
@@ -429,6 +434,7 @@ static const NSTimeInterval kHoverDelay = 0.4, kHoverGrace = 0.3;
 - (void)workspaceSymbols:(NSString *)query
               completion:(void (^)(NSArray<MCSymbolItem *> *, BOOL, NSString *))done {
     if (!done) return;
+    [self noteUse];
     [self cancelWorkspaceSymbols];
     NSMutableArray<MCLspServer *> *servers = [NSMutableArray array];
     // Each running server once, in a steady order (the open file's first).

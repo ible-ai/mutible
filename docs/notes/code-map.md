@@ -242,7 +242,8 @@ goes here first, with tests; the GUI only displays it.
   references, code actions), `Lsp+Semantic` (semantic tokens),
   `Lsp+WorkspaceEdit`, `Lsp+InlayHints`, `Lsp+JsonCheck` (JSON no server
   has, checked by the editor), `Lsp+Remote` (a window over SSH's servers,
-  run by its host); `Lsp+Private.h` and the
+  run by its host), `Lsp+Idle` (servers paused while the window goes
+  unused); `Lsp+Private.h` and the
   `Lsp+<Concern>Ivars.h` follow the rules below), `LspServer`
   (processes), `LspPopups` (completion, hover, signature), `SnippetSession`
   (a snippet's tab stops in the view), `LspShared.h` (only

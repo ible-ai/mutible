@@ -41,8 +41,12 @@
                       base:(std::shared_ptr<const std::u16string>)base
                     server:(MCLspServer *)server {
     std::string key = CanonicalURI(uri);
+    // What its key's server said about the file before it was paused for
+    // an idle window (Lsp+Idle.mm) gives way to what it says now.
+    const BOOL keptGone = _store.erase(key, Lsp::keptDiagnosticsId(Std(server.key)));
     // The client's copy, shared (made once per text, not per publish).
-    if (!_store.publish(key, Std(server.serverId), list, base, Std(server.name))) return;
+    if (!_store.publish(key, Std(server.serverId), list, base, Std(server.name)) && !keptGone)
+        return;
     if ([self uri:uri isSameFileAs:_uri]) [self paintDiagnostics];
     [self problemsChanged];
 }
@@ -67,7 +71,7 @@
 - (std::vector<Lsp::Problem>)collectProblems {
     std::vector<Lsp::Problem> out;
     NSMutableSet<NSString *> *seen = [NSMutableSet set];
-    NSString *shown = _uri ?: [self jsonCheckedUri];
+    NSString *shown = _uri ?: [self jsonCheckedUri] ?: [self keptUriOnShow];
     for (const std::string &key : _store.uris()) {
         NSString *uri = NS(key);
         [seen addObject:uri];
@@ -217,9 +221,13 @@
 // computed on text typed over since are left out until the server
 // publishes for the new text (Lsp::diagnosticSpans).
 - (void)paintDiagnostics {
-    // A server's file, or JSON the editor checks itself (Lsp+JsonCheck.mm).
-    NSString *uri = _uri ?: [self jsonCheckedUri];
-    if (!uri) return;
+    // A server's file, JSON the editor checks itself (Lsp+JsonCheck.mm), or
+    // a file whose servers are paused, with what they said last (Lsp+Idle.mm).
+    NSString *uri = _uri ?: [self jsonCheckedUri] ?: [self keptUriOnShow];
+    if (!uri) {
+        if (_tv.diagnostics.count) _tv.diagnostics = @[];   // the kept ones went
+        return;
+    }
     std::vector<const Lsp::DiagnosticStore::Set *> sets = _store.forUri(Std(uri));
     if (sets.empty()) {
         _tv.diagnostics = @[];

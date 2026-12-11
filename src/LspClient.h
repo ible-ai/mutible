@@ -436,7 +436,8 @@ WorkspaceEdit formattingEdit(const std::string& uri, const Json& result,
 // The status bar for a file's servers. States are LSP's view of a server
 // entry (MCLspState in Lsp.h has the same values in the same order).
 enum class ServerState {
-    Idle, Starting, Running, NotInstalled, Off, Stopped, Failed, Restarting, Crashed, Waiting
+    Idle, Starting, Running, NotInstalled, Off, Stopped, Failed, Restarting, Crashed, Waiting,
+    Paused,   // stopped while its window was idle (idleVerdict); the window's next use starts it
 };
 struct ServerStatus {
     std::string name;        // "basedpyright", or "" when none was found
@@ -469,9 +470,47 @@ struct StatusLine {
 // problems" would ("basedpyright: Indexing 40%", any counts after a
 // comma). The dot is
 // red when any has failed or crashed, else yellow while one starts, else
-// green when one runs, else gray.
+// green when one runs, else gray. Paused servers share one part too
+// ("basedpyright paused while the window is idle"), which carries the
+// counts, as last checked, when none runs.
 StatusLine statusLine(const std::string& language, const std::vector<ServerStatus>& servers,
                       int errors, int warnings);
+
+// ------------------------------------------------------------ idle windows
+// A window's servers stop once the window has gone unused for
+// lsp.idle-minutes (Settings::lspIdleMinutes) and start again on its next
+// use, so the windows of a project nobody is looking at hold no servers.
+// The app says what "used" is (the window coming forward, a key or click
+// in it, a request made from it); an agent rewriting files does not count.
+struct IdleCheck {
+    double minutes = 0;        // the server's lsp.idle-minutes; 0 or less: never
+    double idleSeconds = 0;    // since the window was last used
+    bool running = false;      // has answered `initialize` (one starting is left be)
+    bool progress = false;     // reports work ($/progress, Client::progress())
+    size_t pendingRequests = 0;   // requests from the window not answered yet
+    bool editInFlight = false;    // a rename or code action's edit, or its command
+};
+struct IdleVerdict {
+    bool stop = false;
+    // When to look again, in seconds from now, or < 0 for not at all (it
+    // stops now, or never does).
+    double checkAfter = -1;
+};
+// Stop when the window has been idle for the minutes and the server is
+// doing nothing it would lose: no work in progress, nothing asked of it
+// unanswered, no edit of its going in. Busy, it is looked at again in
+// kIdleBusyRecheck seconds (less when the minutes are fewer).
+IdleVerdict idleVerdict(const IdleCheck& c);
+constexpr double kIdleBusyRecheck = 30;
+// What a paused server's diagnostics are kept under in the window's
+// DiagnosticStore ("python#idle"): shown and listed as last checked until
+// its next run publishes for the file, or settles (dropKeptDiagnostics).
+std::string keptDiagnosticsId(const std::string& key);
+// The kept diagnostics no publish of the restarted server replaced (files
+// it no longer has anything to say about) go once it has been ready for
+// kKeptGrace seconds with no work in progress.
+bool dropKeptDiagnostics(double readySeconds, bool progress);
+constexpr double kKeptGrace = 10;
 
 // ------------------------------------------------------------ result parsing
 // `version`, when given, is the document version the diagnostics were
@@ -518,6 +557,10 @@ public:
                  const std::string& sourceName = "");
     bool erase(const std::string& uri, const std::string& server);
     bool eraseServer(const std::string& server);
+    // Every set of `from`'s is kept under `to` from now on (a server paused
+    // while its window is idle leaves what it said: keptDiagnosticsId),
+    // replacing any `to` already had for that file. Whether any moved.
+    bool renameServer(const std::string& from, const std::string& to);
     void clear() { files_.clear(); generations_.clear(); }
     bool empty() const { return files_.empty(); }
     bool has(const std::string& uri) const { return files_.count(uri) != 0; }

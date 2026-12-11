@@ -257,8 +257,8 @@ StatusLine statusLine(const std::string& language, const std::vector<ServerStatu
     static const std::string kEllipsis = "\xE2\x80\xA6", kDot = " \xC2\xB7 ";
     StatusLine line;
     std::vector<std::string> parts;
-    std::vector<std::string> running;
-    long runningAt = -1;
+    std::vector<std::string> running, paused;
+    long runningAt = -1, pausedAt = -1;
     std::string progress;
     uint64_t progressBegun = 0;
     bool red = false, yellow = false, green = false, mainOff = false;
@@ -309,19 +309,35 @@ StatusLine statusLine(const std::string& language, const std::vector<ServerStatu
         case ServerState::Waiting:   // the bar over the file asks
             part = name + " waits for your answer about this folder";
             break;
+        case ServerState::Paused:   // its window went unused (idleVerdict)
+            if (pausedAt < 0) {
+                pausedAt = (long)parts.size();
+                parts.push_back("");   // filled in below
+            }
+            paused.push_back(name);
+            continue;
         case ServerState::Idle: break;
         }
         if (!part.empty()) parts.push_back(part);
     }
+    auto plural = [](int n, const char* one) {
+        return std::to_string(n) + " " + one + (n == 1 ? "" : "s");
+    };
+    std::string counts;
+    if (errors) counts = plural(errors, "error");
+    if (warnings) counts += (counts.empty() ? "" : ", ") + plural(warnings, "warning");
+    if (pausedAt >= 0) {
+        // What they said before they stopped is still shown, so the counts
+        // say when they are from (unless a running server's part has them).
+        std::string names;
+        for (size_t i = 0; i < paused.size(); i++) names += (i ? " + " : "") + paused[i];
+        parts[(size_t)pausedAt] = names + " paused while the window is idle" +
+                                  (runningAt < 0 && !counts.empty()
+                                       ? ": " + counts + " when last checked" : "");
+    }
     if (runningAt >= 0) {
         std::string names;
         for (size_t i = 0; i < running.size(); i++) names += (i ? " + " : "") + running[i];
-        auto plural = [](int n, const char* one) {
-            return std::to_string(n) + " " + one + (n == 1 ? "" : "s");
-        };
-        std::string counts;
-        if (errors) counts = plural(errors, "error");
-        if (warnings) counts += (counts.empty() ? "" : ", ") + plural(warnings, "warning");
         std::string what = counts.empty() ? "no problems" : counts;
         if (!progress.empty()) what = progress + (counts.empty() ? "" : ", " + counts);
         parts[(size_t)runningAt] = names + ": " + what;
@@ -334,6 +350,29 @@ StatusLine statusLine(const std::string& language, const std::vector<ServerStatu
     line.dot = red ? StatusDot::Red : yellow ? StatusDot::Yellow
              : green ? StatusDot::Green : StatusDot::Gray;
     return line;
+}
+
+// ------------------------------------------------------------ idle windows
+IdleVerdict idleVerdict(const IdleCheck& c) {
+    IdleVerdict v;
+    if (!(c.minutes > 0)) return v;   // never (a NaN too)
+    const double limit = c.minutes * 60;
+    if (c.idleSeconds < limit) {
+        v.checkAfter = limit - std::max(0.0, c.idleSeconds);
+        return v;
+    }
+    if (!c.running || c.progress || c.pendingRequests > 0 || c.editInFlight) {
+        v.checkAfter = std::min(kIdleBusyRecheck, limit);
+        return v;
+    }
+    v.stop = true;
+    return v;
+}
+
+std::string keptDiagnosticsId(const std::string& key) { return key + "#idle"; }
+
+bool dropKeptDiagnostics(double readySeconds, bool progress) {
+    return !progress && readySeconds >= kKeptGrace;
 }
 
 Json configurationSection(const Json& settings, const std::string& section) {

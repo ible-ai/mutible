@@ -24,6 +24,7 @@ static NSString *StateText(MCLspState state) {
     case MCLspStateRestarting: return @"restarting";
     case MCLspStateCrashed: return @"crashed";
     case MCLspStateWaiting: return @"waits for your answer";
+    case MCLspStatePaused: return @"paused while the window is idle";
     }
     return @"";
 }
@@ -518,6 +519,7 @@ static NSString *StateText(MCLspState state) {
     if (!e) return;
     e.state = MCLspStateRunning;
     [self changed];
+    [self idleServerReady:server];
     [self serverMayComplete:server];
     [self scheduleInlayHints:0];
     [self semanticServerReady:server];
@@ -681,6 +683,12 @@ static NSString *StateText(MCLspState state) {
     e.crashes = 0;
     e.message = nil;
     e.state = MCLspStateStopped;
+    // Stopped by hand, what it said while paused goes with it, as a
+    // running server's does.
+    if (_store.eraseServer(Lsp::keptDiagnosticsId(Std(key)))) {
+        [self paintDiagnostics];
+        [self problemsChanged];
+    }
     [self changed];
 }
 
