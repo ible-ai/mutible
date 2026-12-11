@@ -28,8 +28,16 @@ Mac instead.
   next try (`kern.sleeptime` later than the run's start): that night
   main's run crept for 530 minutes in maintenance wakes, and every wait
   that crossed a sleep timed out (term:credit, hostgit:sync,
-  sessionweb:in-process, find:regex-long-lines, zoomfit), all of which
-  passed in the day.
+  sessionweb:in-process, find:regex-long-lines), all of which passed in
+  the day. zoomfit failed that night too, and every night after, for
+  another reason: a process launchd starts has no right to post events
+  (TCC's PostEvent; a terminal's child inherits the terminal app's), so
+  its CGEventPostToPid keys were dropped; since 2026-12-11 it posts them
+  with `[NSApp postEvent:]` when `CGPreflightPostEventAccess()` is false.
+  A check that passes when ci-local.sh is started by hand and fails only
+  at night may be meeting the same wall: TCC-guarded APIs (posting
+  events, Accessibility, screen capture) behave differently under
+  launchd.
 - **Its results**: `~/.cache/mutible-nightly/runs/summary.txt` (the last
   night), `runs/<date>-<ref>/` (ci-local.sh's logs), `nightly.log`, a
   notification, and the status **local CI (Mac)** on each commit it ran,

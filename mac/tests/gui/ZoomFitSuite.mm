@@ -13,7 +13,9 @@
 //
 // Only local pages (file://). Keys are CGEvent-made, through [NSApp
 // sendEvent:] (the key monitor, the window's views, then the menus), and a
-// few posted to this process with CGEventPostToPid as the hardware's are.
+// few posted to this process with CGEventPostToPid as the hardware's are
+// (through [NSApp postEvent:] in a process with no right to post events,
+// such as the nightly run under launchd).
 // It works in a window of its own.
 #import "Harness.h"
 #import "EditorController.h"
@@ -67,12 +69,27 @@ void Key(NSWindow *w, CGKeyCode code, NSEventModifierFlags flags) {
 }
 
 // The same key posted to this process, down and up, as a keyboard's would
-// come; it arrives on a later turn of the run loop.
+// come; it arrives on a later turn of the run loop. CGEventPostToPid needs
+// the right to post events (TCC's PostEvent), which a run started from a
+// terminal inherits from the terminal app and one started by launchd (the
+// nightly run) does not: there the window server drops the events without
+// a word (2026-12-11: zoomfit failed every night from 2026-12-04 and passed
+// every run started by hand). Without the right, the same CGEvent-made
+// event goes on the application's own queue with [NSApp postEvent:], with
+// no window as a keyboard's has, and reaches the same nextEvent and
+// sendEvent: on a later turn.
 void Post(CGKeyCode code, NSEventModifierFlags flags) {
+    static const bool canPost = CGPreflightPostEventAccess();
+    static bool noted = false;
+    if (!canPost && !noted) {
+        MCGuiNote(@"no right to post events (launchd?): posted keys go through [NSApp postEvent:]");
+        noted = true;
+    }
     for (bool down : {true, false}) {
         CGEventRef cg = CGEventCreateKeyboardEvent(NULL, code, down);
         CGEventSetFlags(cg, CGFlagsOf(flags));
-        CGEventPostToPid(getpid(), cg);
+        if (canPost) CGEventPostToPid(getpid(), cg);
+        else [NSApp postEvent:[NSEvent eventWithCGEvent:cg] atStart:NO];
         CFRelease(cg);
     }
 }
