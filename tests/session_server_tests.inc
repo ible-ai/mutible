@@ -117,6 +117,13 @@ struct SocketRenderer : Shared::Client::TermListener {
         client->open(d, "/notes.txt", Model::utf8FromUtf16(text), &mirror);
     }
     void termOpened(Shared::TermId, int p) override { pid = p; }
+    // Why a terminal ended, or could not start ("the shell could not be
+    // started: ..."): printed when a wait for its prompt fails.
+    std::string exited;
+    void termExited(Shared::TermId t, int status, const std::string& error) override {
+        exited = "terminal " + std::to_string(t) + " ended (" + std::to_string(status) + ")" +
+                 (error.empty() ? "" : ": " + error);
+    }
     void termOutput(Shared::TermId t, const std::string& b, long long, bool, bool replay) override {
         screen.feed(b);
         out += b;
@@ -128,7 +135,11 @@ struct SocketRenderer : Shared::Client::TermListener {
         for (;;) {
             client->dispatch();
             if (done()) return true;
-            if (nowMs() > end) return false;
+            if (nowMs() > end) {
+                std::printf("  wait timed out: pid %d, %zu bytes of output%s%s\n", pid, out.size(),
+                            exited.empty() ? "" : ", ", exited.c_str());
+                return false;
+            }
             std::this_thread::sleep_for(std::chrono::milliseconds(5));
         }
     }
@@ -151,6 +162,27 @@ Shared::TermSpec shellSpec(const std::string& cwd, std::vector<std::string> argv
     s.cwd = cwd;
     s.scrollback = 1000;
     return s;
+}
+
+// Opens terminal `t` for `a` and waits for the shell's prompt. A shell the
+// host could not start, or one that ended before its prompt, is said with
+// the host's reason and opened once more under the same id: once in the
+// Mac's nightly ThreadSanitizer run (2026-12-11) the host never had
+// sessionweb:server's terminal at all, and every check after it that
+// needed the terminal failed with it. A second failure still fails.
+bool openShell(SocketRenderer& a, Shared::TermId t, const Shared::TermSpec& spec) {
+    for (int attempt = 0; attempt < 2; attempt++) {
+        a.pid = 0;
+        a.exited.clear();
+        a.client->openTerminal(t, spec, &a);
+        const bool settled = a.wait([&] {
+            return !a.exited.empty() || (a.pid > 0 && a.out.find("$ ") != std::string::npos);
+        });
+        if (settled && a.exited.empty()) return true;
+        if (!settled) return false;   // the wait printed what it had
+        std::printf("  %s%s\n", a.exited.c_str(), attempt == 0 ? "; opening it again" : "");
+    }
+    return false;
 }
 
 // A renderer over two pipes, as a window over SSH is to `mutible host
@@ -460,8 +492,7 @@ static void testSessionServer() {
         CHECK(a.attach(rig.path(), "a"));
         const std::string home = scratchFolder();
         if (a.client) {
-            a.client->openTerminal(7, shellSpec(home, {"sh"}), &a);
-            CHECK(a.wait([&] { return a.pid > 0 && a.out.find("$ ") != std::string::npos; }));
+            CHECK(openShell(a, 7, shellSpec(home, {"sh"})));
             a.client->terminalInput(7, "echo before-$((1+1))\n");
             CHECK(a.wait([&] { return a.screen.text().find("before-2") != std::string::npos; }));
             // Output that comes while nobody is attached goes into the
