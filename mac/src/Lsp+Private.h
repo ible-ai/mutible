@@ -141,6 +141,10 @@ static inline NSAttributedString *MCDocText(NSString *text, BOOL markdown) {
 // could start it), so it starts again once the window is connected again
 // (remoteHostReconnected), not counted as a crash.
 @property(nonatomic, assign) BOOL waitsForHost;
+// What it was last started with (Lsp::startSignature), so one that failed
+// to start is tried again once that has changed (the folder's TypeScript
+// appeared), and not before.
+@property(nonatomic, copy) NSString *startSignature;
 @end
 
 // A file open in a tab of this window, open on its language's servers so
@@ -257,10 +261,12 @@ NSHashTable<LspSession *> *MCLspAllSessions(void);
 
 @interface LspSession (Sharing)
 // The key windows on one repository's folders share the entry's server
-// under (Lsp::shareKey), or nil when it is the window's own.
+// under (Lsp::shareKey), or nil when it is the window's own; and, shared
+// or not, what it starts with (Lsp::startSignature) in `signature`.
 - (NSString *)shareKeyForEntry:(MCLspEntry *)e argv:(NSArray<NSString *> *)argv
                        options:(const Json &)options
-                      settings:(const Json &)settings;
+                      settings:(const Json &)settings
+                     signature:(NSString **)signature;
 // A running shared server with that key the window may join, or nil.
 - (MCLspServer *)joinSharedServerWithKey:(NSString *)key;
 // A server just made by the window is shared under `key` (nil: its own).

@@ -29,15 +29,39 @@
 // ---- the key
 - (NSString *)shareKeyForEntry:(MCLspEntry *)e argv:(NSArray<NSString *> *)argv
                        options:(const Json &)options
-                      settings:(const Json &)settings {
+                      settings:(const Json &)settings
+                     signature:(NSString **)signature {
+    if (signature) *signature = nil;
     const Settings &st = [AppSettings shared].settings;
     const std::string key = Std(e.key);
-    if (!st.lspShareServers() || [self isRemote] || Lsp::isAlsoKey(key) || !argv.count ||
-        !_root.length)
-        return nil;
+    if ([self isRemote] || !argv.count) return nil;
     NSString *program = argv.firstObject;
-    if (!Lsp::shareableServer(key, Std(program))) return nil;
     NSFileManager *fm = [NSFileManager defaultManager];
+    NSString *root = _root.length ? RealPath(_root) : nil;
+    Lsp::ShareKeyInput in;
+    in.key = key;
+    in.program = Std(program);
+    in.realProgram = Std(RealPath(program));
+    for (NSUInteger i = 1; i < argv.count; i++) in.args.push_back(Std(argv[i]));
+    if (key == "typescript" && root.length) {
+        Lsp::ProjectFs pfs;
+        pfs.exists = [fm](const std::string &p) { return (bool)[fm fileExistsAtPath:NS(p)]; };
+        const std::string ts =
+            Lsp::workspaceTypescript(Std(root), Std(RealPath(NSHomeDirectory())), pfs);
+        in.typescript = ts.empty() ? "" : Std(RealPath(NS(ts)));
+    }
+    in.initializationOptions = options;
+    in.settings = settings;
+    in.consent = Std([self folderEnvironmentConsent] ?: @"");
+    // Shared or not, what it starts with: a server that failed to start is
+    // tried again once this changes (ensureServer:).
+    if (signature) {
+        const std::string sig = Lsp::startSignature(in);
+        *signature = sig.empty() ? nil : NS(sig);
+    }
+    if (!st.lspShareServers() || Lsp::isAlsoKey(key) || !root.length ||
+        !Lsp::shareableServer(key, Std(program)))
+        return nil;
     Lsp::GitFs gfs;
     gfs.isDir = [fm](const std::string &p) {
         BOOL dir = NO;
@@ -52,23 +76,7 @@
         char buf[PATH_MAX];
         return realpath(p.c_str(), buf) ? std::string(buf) : std::string();
     };
-    NSString *root = RealPath(_root);
-    Lsp::ShareKeyInput in;
-    in.key = key;
-    in.program = Std(program);
-    in.realProgram = Std(RealPath(program));
-    for (NSUInteger i = 1; i < argv.count; i++) in.args.push_back(Std(argv[i]));
     in.commonGitDir = Lsp::gitCommonDir(Std(root), gfs);
-    if (key == "typescript") {
-        Lsp::ProjectFs pfs;
-        pfs.exists = [fm](const std::string &p) { return (bool)[fm fileExistsAtPath:NS(p)]; };
-        const std::string ts =
-            Lsp::workspaceTypescript(Std(root), Std(RealPath(NSHomeDirectory())), pfs);
-        in.typescript = ts.empty() ? "" : Std(RealPath(NS(ts)));
-    }
-    in.initializationOptions = options;
-    in.settings = settings;
-    in.consent = Std([self folderEnvironmentConsent] ?: @"");
     const std::string k = Lsp::shareKey(in);
     return k.empty() ? nil : NS(k);
 }

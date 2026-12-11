@@ -222,7 +222,14 @@ click elsewhere in the window cancels. Checked by `lsp_popups`.
   `workspace/applyEdit` to the window whose edit is going in, else its
   first file's, and ready, progress, messages, refreshes, watcher changes
   and its end to every window (a crash: each restarts through its own
-  path; the first makes a new shared server, the rest join). A joining
+  path; the first makes a new shared server, the rest join). One that
+  refuses `initialize` is every window's failure: each is told, each
+  leaves it (`failedToStart:` → `leaveShared:`), and the last to leave
+  stops it; no window stops it under the others. A failed entry keeps
+  what it was started with (`startSignature`, `Lsp::startSignature`: the
+  key's parts but the repository) and is tried again once that changes
+  (`Lsp::retryFailedStart`, from `ensureServer:` and the window coming to
+  the front), never on every file shown. A joining
   window's folder goes as `workspace/didChangeWorkspaceFolders`
   (`Client::addWorkspaceFolder`: at once when ready, else right after
   `initialized`, before the queued didOpens; `workspace/workspaceFolders`
@@ -609,6 +616,8 @@ text is in place in its section.
 - Shared servers: a session leaving from its dealloc has its weak references nil already, so a shared server finds its members by address (`ownerKey`), not by their weak `owner`; matching the weak one would not find it, and the process would stop for every window.
 - Shared servers: a request flushes its window's edits synchronously, so a background window's automatic requests (semantic tokens, inlay hints, folding) are held too (`holdForFront:request:YES`), or they would send the held didChange at once.
 - Shared servers: `restartServer:` on a shared server restarts it for every window; a change that concerns one folder (its answer, its interpreter) must use `restartEntryKey:`.
+- Shared servers: never `stop` a shared server from one window's failure path; leave it (`leaveShared:`). `failedToStart:` used to stop it, and the next window's `initializeFailed` was skipped as "stopping", so a window that had joined while it started read "starting" for good on a process that was gone. Keep a failed shared server in `Running()` (closed) until its windows have left, or `leaveShared:` cannot find it.
+- Shared servers: a worktree's key has no TypeScript until its node_modules exists (round 13: an agent linked it seconds after the window showed its .ts file), so that window starts its own server, which may refuse `initialize`; a failed entry must be retried when what it starts with changes (`startSignature`), or the window has no server for the session.
 - Idle windows: never count `serverFor:` as use: the editor asks the servers by itself (completion on an edit, semantic tokens, inlay hints, folding) after a clean tab takes an agent's write from disk, which would keep every agent's window awake.
 - Over SSH: a pid of this Mac's sent as initialize's processId names nothing on the other machine, and a server that watches its parent ends; a remote server gets null.
 - Over SSH: the session's host copy of the text (`hostText`) settles with a round trip on every flush; a remote window's servers follow the storage instead.

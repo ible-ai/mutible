@@ -97,22 +97,36 @@ const ShareableServer* shareableServer(const std::string& key, const std::string
 }
 
 // ------------------------------------------------------------ the key
+namespace {
+// What the folder's server starts with, one JSON array, so no part can run
+// into the next.
+Json startParts(const ShareKeyInput& in) {
+    Json args = Json::array();
+    for (const std::string& a : in.args) args.push(a);
+    return Json::array()
+        .push(in.key)
+        .push(in.realProgram)
+        .push(args)
+        .push(in.typescript)
+        .push(in.initializationOptions)
+        .push(in.settings)
+        .push(serverMayRunProjectCode(in.key) ? in.consent : std::string());
+}
+}  // namespace
+
 std::string shareKey(const ShareKeyInput& in) {
     if (in.remote || in.commonGitDir.empty() || in.realProgram.empty()) return "";
     if (!shareableServer(in.key, in.program)) return "";
-    // One JSON array, so no part can run into the next.
-    Json args = Json::array();
-    for (const std::string& a : in.args) args.push(a);
-    Json key = Json::array()
-                   .push(in.key)
-                   .push(in.commonGitDir)
-                   .push(in.realProgram)
-                   .push(args)
-                   .push(in.typescript)
-                   .push(in.initializationOptions)
-                   .push(in.settings)
-                   .push(serverMayRunProjectCode(in.key) ? in.consent : std::string());
-    return key.dump();
+    return Json::array().push(in.commonGitDir).push(startParts(in)).dump();
+}
+
+std::string startSignature(const ShareKeyInput& in) {
+    if (in.remote || in.realProgram.empty()) return "";
+    return startParts(in).dump();
+}
+
+bool retryFailedStart(const std::string& failedWith, const std::string& now) {
+    return !failedWith.empty() && !now.empty() && now != failedWith;
 }
 
 // ------------------------------------------------------------ the repository

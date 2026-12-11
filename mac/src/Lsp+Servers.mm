@@ -12,6 +12,18 @@
 static const NSInteger kMaxAutomaticRestarts = 3;
 static const NSTimeInterval kCrashForgiven = 180;
 
+// What starting an entry's server would use (startPlanForEntry:).
+struct MCLspStartPlan {
+    NSArray<NSString *> *argv = nil;   // nil: not installed
+    NSString *command = nil;           // the settings' (or default) line it came from
+    Lsp::ProjectCodeCheck pc;          // Waits: nothing below is worked out
+    Json options, settings;
+    NSString *interp = nil, *source = nil;   // Python
+    Lsp::PythonServer kind = Lsp::PythonServer::Pyright;
+    NSString *shareKey = nil;          // nil: the window's own
+    NSString *signature = nil;         // Lsp::startSignature
+};
+
 static NSString *StateText(MCLspState state) {
     switch (state) {
     case MCLspStateIdle: return @"not started";
@@ -53,9 +65,13 @@ static NSString *StateText(MCLspState state) {
         return;
     }
     BOOL also = [self lookAgainForAlso];
-    if (!self.missingServer && !also) return;
+    // And one that failed to start, once what it would start with changed
+    // (the folder's TypeScript appeared: the window coming to the front).
+    const BOOL failed = (_langKey && [self failedEntryMayStartAgain:_entries[_langKey]]) ||
+                        (_alsoKey && [self failedEntryMayStartAgain:_entries[_alsoKey]]);
+    if (!self.missingServer && !also && !failed) return;
     [self attachDocument];   // ensureServer looks again for a missing one
-    if (!self.missingServer || also) [self changed];
+    if (!self.missingServer || also || failed) [self changed];
 }
 
 // The open file's second server, when it may have turned up: ruff
@@ -274,10 +290,66 @@ static NSString *StateText(MCLspState state) {
     if (e.server) return e.server;
     // Not installed is looked for again: it may have been installed since.
     // So is one waiting for the folder's answer: the project may have changed.
+    // One that failed to start, once what it would start with has changed.
     if (e.state != MCLspStateIdle && e.state != MCLspStateNotInstalled &&
-        e.state != MCLspStateWaiting)
+        e.state != MCLspStateWaiting && ![self failedEntryMayStartAgain:e])
         return nil;
     return [self startEntry:e];
+}
+
+// A server that failed to start is not tried on every file shown, only once
+// what it would start with differs from what it failed with
+// (Lsp::retryFailedStart): the folder's own TypeScript appeared (round 13:
+// the agent linked the worktree's node_modules seconds after the window
+// showed its .ts file, and the window had no server for the rest of the
+// session), an option, a setting, the command.
+- (BOOL)failedEntryMayStartAgain:(MCLspEntry *)e {
+    if (!e || e.server || e.state != MCLspStateFailed || !e.startSignature.length ||
+        [self isRemote])
+        return NO;
+    const Settings &st = [AppSettings shared].settings;
+    if (!st.lspEnabled() || st.lspOff(Std(e.key))) return NO;
+    MCLspStartPlan p = [self startPlanForEntry:e];
+    return Lsp::retryFailedStart(Std(e.startSignature), Std(p.signature ?: @""));
+}
+
+// What starting the entry's server would use now (startEntry:, and
+// failedEntryMayStartAgain:): the command found, the folder's verdict about
+// its own code, the options and settings, the key a shared server is found
+// by and what it starts with. Changes nothing.
+- (MCLspStartPlan)startPlanForEntry:(MCLspEntry *)e {
+    MCLspStartPlan p;
+    NSArray *first = [self firstDirsForKey:e.key];
+    for (const std::string &cmd : [self commandsForKey:Std(e.key)]) {
+        p.argv = MCResolveCommand(cmd, first);
+        if (!p.argv) continue;
+        p.command = NS(cmd);
+        break;
+    }
+    if (!p.argv) return p;
+    // A server that would run the folder's own code waits for the folder's
+    // answer, or starts without that part (Lsp::checkProjectCode).
+    p.pc = [self projectCodeForKey:e.key program:p.argv.firstObject];
+    if (p.pc.verdict == Lsp::ProjectCode::Waits) return p;
+    // What this folder's server starts with: the options and settings
+    // (part of the key a shared server is found by, too).
+    if ([e.key isEqualToString:@"python"]) {
+        NSString *source = nil;
+        p.interp = [self serverPythonInterpreterWithSource:&source];
+        p.source = source;
+        p.kind = Lsp::pythonServerKind(ArgvWords(p.argv));
+        p.options = Lsp::pythonInitializationOptions(p.kind, Std(p.interp));
+        p.settings = Lsp::pythonSettings(p.kind, Std(p.interp));
+    }
+    if (p.pc.verdict == Lsp::ProjectCode::Restricted) {
+        p.options = p.pc.initializationOptions;
+        if (!p.pc.settings.isNull()) p.settings = p.pc.settings;
+    }
+    NSString *signature = nil;
+    p.shareKey = [self shareKeyForEntry:e argv:p.argv options:p.options settings:p.settings
+                              signature:&signature];
+    p.signature = signature;
+    return p;
 }
 
 // ---- servers that run the folder's own code (Lsp::checkProjectCode)
@@ -366,21 +438,14 @@ static NSString *StateText(MCLspState state) {
     }
     // A window over SSH: its host runs it, found there (Lsp+Remote.mm).
     if ([self isRemote]) return [self startRemoteEntry:e];
-    NSArray *first = [self firstDirsForKey:e.key];
-    NSArray *argv = nil;
-    for (const std::string &cmd : [self commandsForKey:key]) {
-        argv = MCResolveCommand(cmd, first);
-        if (!argv) continue;
-        e.command = NS(cmd);
-        break;
-    }
+    const MCLspStartPlan p = [self startPlanForEntry:e];
+    NSArray *argv = p.argv;
     if (!argv) {
         e.state = MCLspStateNotInstalled;
         return nil;
     }
-    // A server that would run the folder's own code waits for the folder's
-    // answer, or starts without that part (Lsp::checkProjectCode).
-    Lsp::ProjectCodeCheck pc = [self projectCodeForKey:e.key program:argv.firstObject];
+    e.command = p.command;
+    const Lsp::ProjectCodeCheck &pc = p.pc;
     e.projectCode = pc.verdict;
     e.projectCodeFile = pc.file.empty() ? nil : NS(pc.file);
     if (pc.verdict == Lsp::ProjectCode::Waits) {
@@ -389,24 +454,13 @@ static NSString *StateText(MCLspState state) {
         e.message = [self projectCodeQuestionForKey:e.key];
         return nil;
     }
-    // What this folder's server starts with: the options and settings
-    // (part of the key a shared server is found by, too).
-    Json options, settings;
-    NSString *interp = nil, *source = nil;
-    Lsp::PythonServer kind = Lsp::PythonServer::Pyright;
-    if ([e.key isEqualToString:@"python"]) {
-        interp = [self serverPythonInterpreterWithSource:&source];
-        kind = Lsp::pythonServerKind(ArgvWords(argv));
-        options = Lsp::pythonInitializationOptions(kind, Std(interp));
-        settings = Lsp::pythonSettings(kind, Std(interp));
-    }
-    if (pc.verdict == Lsp::ProjectCode::Restricted) {
-        options = pc.initializationOptions;
-        if (!pc.settings.isNull()) settings = pc.settings;
-    }
+    const Json &options = p.options, &settings = p.settings;
+    NSString *interp = p.interp, *source = p.source;
+    const Lsp::PythonServer kind = p.kind;
+    e.startSignature = p.signature;
     // Windows on folders of one repository share one where they can
     // (Lsp+Sharing.mm): a running one with the same key is joined.
-    NSString *shareKey = [self shareKeyForEntry:e argv:argv options:options settings:settings];
+    NSString *shareKey = p.shareKey;
     MCLspServer *server = shareKey ? [self joinSharedServerWithKey:shareKey] : nil;
     const BOOL joined = server != nil;
     if (!server) server = [[MCLspServer alloc] initWithKey:e.key argv:argv root:_root];
@@ -624,7 +678,10 @@ static NSString *StateText(MCLspState state) {
     }
     [self forgetDocumentsOf:server];
     [self dropServer:server];
-    [server stop];   // its client has already exited, so this just ends its input
+    // A shared server is every window's: this one leaves it, and the last
+    // window to leave stops it (each is told it failed). Its own: stopped;
+    // its client has already exited, so this just ends its input.
+    if (![self leaveShared:server]) [server stop];
     [self changed];
 }
 
@@ -635,7 +692,12 @@ static NSString *StateText(MCLspState state) {
     __weak LspSession *weakSelf = self;
     dispatch_async(dispatch_get_main_queue(), ^{ [weakSelf updateFileWatcher]; });
     MCLspEntry *e = [self entryOf:server];
-    if (!e || server.stopping) {
+    // Stopped on purpose: stopEntry: and failedToStart: let go of it before
+    // stopping it, so no entry is on it here. An entry still on a server
+    // that was stopped (a shared one, by another window) would say
+    // "running" or "starting" with no process behind it, so that goes the
+    // way of a crash below.
+    if (!e) {
         [self dropServer:server];
         [self changed];
         return;

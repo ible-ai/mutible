@@ -19,6 +19,13 @@
 //   - The worktree's window idle: it leaves (its file closed there, its
 //     folder removed), the process stays for the other; its next use joins
 //     the same process again. Closed: the same.
+//   - Round 13's ws2: a worktree window shows its .ts file before its
+//     node_modules exists, its own server refuses initialize, and it stays
+//     failed when shown again; once node_modules is linked to the
+//     checkout's, the next showing joins the checkout's process.
+//   - A shared server that refuses initialize while a second window has
+//     joined it: both windows say it failed, neither stays on it, and the
+//     process goes.
 #import "Harness.h"
 #import "ControlServer.h"
 #import "EditorController.h"
@@ -286,12 +293,144 @@ MC_GUI_SUITE(lsp_shared) {
     });
     MCGuiWait(@"the last window gone", 10, ^BOOL { return ![MCGuiControllers() containsObject:a]; });
     MCGuiWait(@"and with it the process", 10, ^BOOL { return kill(pid, 0) != 0; });
+
+    // Round 13, ws2: a worktree window showed its .ts file before the agent
+    // linked the worktree's node_modules. With no TypeScript its key was not
+    // the checkout's, so it started a server of its own, which refused
+    // initialize (typescript-language-server finding no TypeScript); the
+    // folder had its TypeScript seconds later and the window stayed without
+    // a server for the session. The stand-in refuses initialize on the
+    // worktree's root, as the real one did.
+    NSString *tsDir = [dir stringByAppendingPathComponent:@"ts"];
+    NSString *tapp = [tsDir stringByAppendingPathComponent:@"tapp"];
+    NSString *twt = [tsDir stringByAppendingPathComponent:@"twt"];
+    NSString *flapp = [tsDir stringByAppendingPathComponent:@"flapp"];
+    NSString *flwt = [tsDir stringByAppendingPathComponent:@"flwt"];
+    MCGuiAsync(@"a TypeScript checkout with node_modules and a worktree without", 30,
+               ^(MCGuiDone done) {
+        NSString *repo = @"%@ init -q -b main; printf 'export const m = 1;\\n' > m.ts; "
+                          "printf 'notes\\n' > notes.md; printf 'node_modules\\n' > .gitignore; "
+                          "%@ add -A; %@ -c user.name=t -c user.email=t@t commit -qm first; ";
+        NSString *line = [NSString stringWithFormat:
+            @"set -e; mkdir -p '%@' '%@'; cd '%@'; %@ %@ worktree add -q -b twt '%@'; "
+             "mkdir -p node_modules/typescript/lib; : > node_modules/typescript/lib/tsserver.js; "
+             "cd '%@'; %@ %@ worktree add -q -b flwt '%@'",
+            tapp, flapp, tapp, [NSString stringWithFormat:repo, G, G, G], G, twt,
+            flapp, [NSString stringWithFormat:repo, G, G, G], G, flwt];
+        MCGuiRunProcess(@[@"/bin/sh", @"-c", line], nil, ^(int s, NSString *out, NSString *err) {
+            GCHECK(s == 0);
+            if (s) MCGuiNote(@"git: %@%@", out, err);
+            done();
+        });
+    });
+    MCGuiStep(@"the checkout's window shows its .ts file", ^{
+        NSDictionary *refuse = @{@"code": @(-32603),
+                                 @"message": @"Could not find a valid TypeScript installation"};
+        NSString *cmd = MCGuiFakeLsp(@"sharedfail", @{@"name": @"tsfake", @"rules": @[
+            @{@"method": @"initialize", @"when": @{@"paramsContain": @"/ts/twt\""},
+              @"error": refuse},
+            // Slow to refuse, so a second window joins while it starts.
+            @{@"method": @"initialize", @"when": @{@"paramsContain": @"/ts/flapp\""},
+              @"delayMs": @1500, @"error": refuse}]},
+            @"typescript-language-server", nil);
+        MCGuiFakeLspClearLog(@"sharedfail");
+        MCGuiSetSettings([NSString stringWithFormat:
+            @"lsp.enabled = true\nlsp.typescript = %@\nlsp.idle-minutes = 0\n", cmd]);
+        for (NSString *f in @[tapp, twt, flapp, flwt]) MCSetFolderToolsConsent(f, YES);
+        id<MCControlAppHost> host = (id<MCControlAppHost>)NSApp.delegate;
+        a = [host controlOpenWindowAtPath:tapp];
+        b = [host controlOpenWindowAtPath:twt];
+        GCHECK(a && b);
+        MCGuiSetKeyWindow(a.window);
+        GCHECK([a showFile:[tapp stringByAppendingPathComponent:@"m.ts"]]);
+    });
+    MCGuiWait(@"it runs the TypeScript stand-in", 30, ^BOOL {
+        return Info(a, @"typescript").state == MCLspStateRunning;
+    });
+    MCGuiStep(@"the worktree's window, before its node_modules", ^{
+        GCHECK([b showFile:[twt stringByAppendingPathComponent:@"m.ts"]]);
+    });
+    MCGuiWait(@"its own server refused to start", 30, ^BOOL {
+        return Info(b, @"typescript").state == MCLspStateFailed;
+    });
+    MCGuiStep(@"failed; shown again with nothing changed it stays failed (never spins)", ^{
+        MCGuiNote(@"status: %@", Session(b).statusText);
+        GCHECK(Info(b, @"typescript").pid == 0);
+        GCHECK(Info(a, @"typescript").sharedWindows == 1);
+        GCHECK(MCGuiFakeLspReceived(@"sharedfail", @"initialize").count == 2);
+        GCHECK([b showFile:[twt stringByAppendingPathComponent:@"notes.md"]]);
+        GCHECK([b showFile:[twt stringByAppendingPathComponent:@"m.ts"]]);
+        // A start would be under way now (startEntry: is synchronous).
+        GCHECK(Info(b, @"typescript").state == MCLspStateFailed);
+        GCHECK(MCGuiFakeLspReceived(@"sharedfail", @"initialize").count == 2);
+        // The agent links the checkout's node_modules; the file is shown again.
+        NSError *error = nil;
+        GCHECK([[NSFileManager defaultManager]
+            createSymbolicLinkAtPath:[twt stringByAppendingPathComponent:@"node_modules"]
+                 withDestinationPath:[tapp stringByAppendingPathComponent:@"node_modules"]
+                               error:&error]);
+        GCHECK([b showFile:[twt stringByAppendingPathComponent:@"notes.md"]]);
+        GCHECK([b showFile:[twt stringByAppendingPathComponent:@"m.ts"]]);
+    });
+    MCGuiWait(@"the worktree's window runs TypeScript now", 30, ^BOOL {
+        return Info(b, @"typescript").state == MCLspStateRunning;
+    });
+    MCGuiStep(@"on the checkout's process, which it joined", ^{
+        const pid_t pa = Info(a, @"typescript").pid, pb = Info(b, @"typescript").pid;
+        MCGuiNote(@"TypeScript: checkout %d, worktree %d", pa, pb);
+        GCHECK(pa > 0 && pb == pa);
+        GCHECK(Info(a, @"typescript").sharedWindows == 2 && Info(b, @"typescript").sharedWindows == 2);
+        GCHECK(MCGuiFakeLspReceived(@"sharedfail", @"initialize").count == 2);
+        [a.window close];
+        [b.window close];
+    });
+    MCGuiWait(@"both windows gone", 10, ^BOOL {
+        return ![MCGuiControllers() containsObject:a] && ![MCGuiControllers() containsObject:b];
+    });
+
+    // A shared server that refuses to start: every window on it is told,
+    // and no window stops it under the others. The first used to stop it,
+    // and the second, which had joined while it started, read "starting"
+    // for good on a process that was gone.
+    MCGuiStep(@"two windows on a server that is slow to refuse initialize", ^{
+        a = b = nil;
+        id<MCControlAppHost> host = (id<MCControlAppHost>)NSApp.delegate;
+        a = [host controlOpenWindowAtPath:flapp];
+        b = [host controlOpenWindowAtPath:flwt];
+        GCHECK(a && b);
+        MCGuiSetKeyWindow(a.window);
+        GCHECK([a showFile:[flapp stringByAppendingPathComponent:@"m.ts"]]);
+        GCHECK([b showFile:[flwt stringByAppendingPathComponent:@"m.ts"]]);
+        pid = Info(a, @"typescript").pid;
+        MCGuiNote(@"starting: %d and %d", pid, Info(b, @"typescript").pid);
+        GCHECK(pid > 0 && Info(b, @"typescript").pid == pid);   // joined while it starts
+        GCHECK(Info(b, @"typescript").state == MCLspStateStarting);
+    });
+    MCGuiWait(@"both windows say it failed to start", 30, ^BOOL {
+        return Info(a, @"typescript").state == MCLspStateFailed &&
+               Info(b, @"typescript").state == MCLspStateFailed;
+    });
+    MCGuiStep(@"neither is left on it", ^{
+        MCGuiNote(@"a: %@; b: %@", Session(a).statusText, Session(b).statusText);
+        GCHECK(Info(a, @"typescript").pid == 0 && Info(b, @"typescript").pid == 0);
+        for (MCLspSharedServer *s in [MCLspSharedServer all])
+            GCHECK(![s.server.key isEqualToString:@"typescript"]);
+    });
+    MCGuiWait(@"its process gone", 10, ^BOOL { return kill(pid, 0) != 0; });
+    MCGuiStep(@"close them", ^{
+        [a.window close];
+        [b.window close];
+    });
+    MCGuiWait(@"the windows gone", 10, ^BOOL {
+        return ![MCGuiControllers() containsObject:a] && ![MCGuiControllers() containsObject:b];
+    });
     MCGuiStep(@"tidy up", ^{
-        a = nil;
+        a = b = nil;
         MCGuiSetKeyWindow(nil);
         MCGuiSetSettings(@"lsp.enabled = false\n");
         MCForgetFolderToolsConsent(app);
         MCForgetFolderToolsConsent(wt);
+        for (NSString *f in @[tapp, twt, flapp, flwt]) MCForgetFolderToolsConsent(f);
         GCHECK([MCLspSharedServer all].count == 0);
         [[NSFileManager defaultManager] removeItemAtPath:dir error:nil];
     });

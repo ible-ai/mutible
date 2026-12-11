@@ -218,15 +218,26 @@ static NSMutableArray<MCLspSharedServer *> *Running(void) {
             me->_closed = YES;
         each([](MCLspShareMember *m) { if (m->events.ready) m->events.ready(); });
     };
+    // It refused to start: every window on it is told, and each leaves it
+    // (failedToStart: → leaveShared:), the last stopping the process. No
+    // window stops it for the others: the first to stop it used to leave
+    // the rest "starting" on a process that was gone (their handler skips
+    // a server that is stopping).
     c.onInitializeFailed = [each, weakSelf](const std::string &message) {
         MCLspSharedServer *me = weakSelf;
-        if (me) {
-            me->_closed = YES;
-            [Running() removeObject:me];
-        }
+        if (me) me->_closed = YES;   // no window joins it now
         each([&](MCLspShareMember *m) {
             if (m->events.initializeFailed) m->events.initializeFailed(message);
         });
+        // A window that could not hear it (its session on its way out)
+        // leaves too, so the process never outlives its windows.
+        if (!me || !me->_members.count) return;
+        for (MCLspShareMember *m in [me->_members copy])
+            if (!m.owner) [me->_members removeObject:m];
+        if (!me->_members.count) {
+            [Running() removeObject:me];
+            [me->_server stop];
+        }
     };
     c.onDiagnostics = [weakSelf](const std::string &uri, const std::vector<Lsp::Diagnostic> &list) {
         MCLspSharedServer *me = weakSelf;

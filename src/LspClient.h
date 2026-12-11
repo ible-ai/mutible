@@ -571,6 +571,23 @@ struct ShareKeyInput {
 // (not a shareable server, no repository, a window over SSH).
 std::string shareKey(const ShareKeyInput& in);
 
+// What a folder's server is started with, shared or not: the key's parts
+// but the repository (the command resolved and its arguments, the folder's
+// TypeScript, the options and settings, the folder's answer where the
+// server may run its code), or "" over SSH or with no program. A server
+// that refused to start (initialize failed, or it could not be run) is not
+// tried on every file opened, only once this has changed since it failed
+// (retryFailedStart). Round 13: a worktree window showed its .ts file
+// before the agent linked the worktree's node_modules, so its key had no
+// TypeScript and it could not join the repository's shared server; its own
+// typescript-language-server, finding no TypeScript, refused `initialize`,
+// and the window stayed without a server after the folder had its
+// TypeScript seconds later.
+std::string startSignature(const ShareKeyInput& in);
+// A server that failed to start with `failedWith` (startSignature then) is
+// tried again with `now`: only when both are known and differ.
+bool retryFailedStart(const std::string& failedWith, const std::string& now);
+
 // `git rev-parse --git-common-dir` for a folder, without running git: the
 // nearest .git at or above `folder`; a folder is the repository's own, a
 // file ("gitdir: <dir>", a worktree's or a submodule's) leads to its git

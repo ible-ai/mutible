@@ -124,6 +124,64 @@ static void testLspShare() {
         CHECK(Lsp::shareKey(p) == Lsp::shareKey(p2));
     }
 
+    GROUP("lsp:share-retry-failed");
+    {
+        // Round 13, ws2: the worktree's window showed its .ts file before
+        // the agent linked node_modules. Its key then had no TypeScript, so
+        // it could not join the checkout's server (different keys), and
+        // its own server, finding no TypeScript, refused initialize.
+        Lsp::ShareKeyInput checkout;
+        checkout.key = "typescript";
+        checkout.program = "/opt/homebrew/bin/typescript-language-server";
+        checkout.realProgram = "/opt/homebrew/lib/node_modules/typescript-language-server/lib/cli.mjs";
+        checkout.args = {"--stdio"};
+        checkout.commonGitDir = "/Users/me/shop/.git";
+        checkout.typescript = "/Users/me/shop/node_modules/typescript/lib";
+        checkout.consent = "allow";
+        Lsp::ShareKeyInput before = checkout;   // the worktree, no node_modules yet
+        before.typescript = "";
+        CHECK(Lsp::shareKey(before) != Lsp::shareKey(checkout));
+        const std::string failedWith = Lsp::startSignature(before);
+        CHECK(!failedWith.empty());
+        // Opened again with nothing changed: still failed, not started on
+        // every file shown (a server that cannot start never spins).
+        CHECK(!Lsp::retryFailedStart(failedWith, Lsp::startSignature(before)));
+        // The worktree's node_modules linked to the checkout's: what it
+        // would start with changed, so it is tried again, and its key is
+        // now the checkout's (it joins the shared server).
+        Lsp::ShareKeyInput after = before;
+        after.typescript = checkout.typescript;
+        CHECK(Lsp::retryFailedStart(failedWith, Lsp::startSignature(after)));
+        CHECK(Lsp::shareKey(after) == Lsp::shareKey(checkout));
+        // Not the repository: the signature is the same in any folder whose
+        // server would start the same way, shared or not.
+        Lsp::ShareKeyInput elsewhere = after;
+        elsewhere.commonGitDir = "";
+        CHECK(Lsp::shareKey(elsewhere).empty());
+        CHECK(Lsp::startSignature(elsewhere) == Lsp::startSignature(after));
+        // Anything else it starts with counts too: an option, a setting,
+        // the command, the folder's answer.
+        Lsp::ShareKeyInput o = before;
+        o.initializationOptions = Json::object({{"tsserver", Json::object({{"path", "/x"}})}});
+        CHECK(Lsp::retryFailedStart(failedWith, Lsp::startSignature(o)));
+        o = before;
+        o.realProgram = "/x/cli.mjs";
+        CHECK(Lsp::retryFailedStart(failedWith, Lsp::startSignature(o)));
+        o = before;
+        o.consent = "deny";
+        CHECK(Lsp::retryFailedStart(failedWith, Lsp::startSignature(o)));
+        // Nothing known: never tried again by itself (a window over SSH,
+        // no program found, or a failure from before signatures).
+        Lsp::ShareKeyInput remote = after;
+        remote.remote = true;
+        CHECK(Lsp::startSignature(remote).empty());
+        CHECK(!Lsp::retryFailedStart(failedWith, ""));
+        CHECK(!Lsp::retryFailedStart("", Lsp::startSignature(after)));
+        Lsp::ShareKeyInput none = after;
+        none.realProgram = "";
+        CHECK(Lsp::startSignature(none).empty());
+    }
+
     GROUP("lsp:share-git-common-dir");
     {
         // A small disk: the main checkout, a worktree of it, a submodule,
