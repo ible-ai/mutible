@@ -1131,9 +1131,20 @@ static const unsigned long long kFollowLiveBytes = 8ull * 1024 * 1024;
     t.savedText = [grown copy];
     t.diskReadGeneration++;   // any read still out is older than this
     t.hostChanged = NO;
-    if (![tv replaceRanges:@[ [NSValue valueWithRange:NSMakeRange(length, 0)] ]
-               withStrings:@[ g.appended ]
-                actionName:@"Reload from Disk"]) {
+    // A step of its own. This runs from a block on the main queue, in no
+    // event, so the group NSUndoManager opens by event stays open until
+    // the next event ends: two appends while the user reads the log, or an
+    // append and the next keystroke, were one step, undone together. So
+    // the group left open is closed before the edit (only an edit outside
+    // an event can have left it) and the one this edit opens after it.
+    NSUndoManager *um = tv.undoManager;
+    const BOOL byEvent = um.groupsByEvent && um.groupingLevel <= 1;
+    if (byEvent && um.groupingLevel == 1) [um endUndoGrouping];
+    const BOOL replaced = [tv replaceRanges:@[ [NSValue valueWithRange:NSMakeRange(length, 0)] ]
+                                withStrings:@[ g.appended ]
+                                 actionName:@"Reload from Disk"];
+    if (byEvent && um.groupingLevel == 1) [um endUndoGrouping];
+    if (!replaced) {
         t.savedText = saved;
         return NO;
     }

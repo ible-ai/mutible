@@ -843,6 +843,8 @@ MC_GUI_SUITE(large_file) {
         GCHECK(NSEqualRanges(tv.selectedRange, NSMakeRange(1000, 0)));
         GCHECK(!Active(c).dirty);
         // One step: the line goes, and the text no longer matches the disk.
+        // No event came between the two appends, so this needs the group
+        // NSUndoManager left open closed by each (it undid both before).
         [tv.undoManager undo];
         GCHECK([tv.string hasSuffix:@"APPENDED-3 last\n"]);
         GCHECK(Active(c).dirty);
