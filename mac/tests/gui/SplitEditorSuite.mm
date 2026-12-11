@@ -22,6 +22,7 @@
 #import "TabStrip.h"
 #import "TerminalPanel.h"
 #import <Carbon/Carbon.h>
+#import <objc/runtime.h>
 
 // The bar between the groups dragged to `x` (EditorController+Groups.mm).
 @interface EditorController (SplitEditorSuite)
@@ -182,6 +183,37 @@ NSDictionary *SavedSession(EditorController *c) { return [c storedSession]; }
 // it), and rows were cut inside a name ("self.account", then "s") or held
 // a line's indentation alone, TextKit breaking only where Unicode allows,
 // never at the '.' or '(' of "self.accounts.insert(id,".
+
+// The times `v` is asked to draw again while `body` runs. needsDisplay
+// cannot say: in a window that is not on screen (the harness orders none
+// in) and has been drawn once, AppKit keeps no such request and the flag
+// reads NO whatever was asked (a TextKit program on macOS 27: a ruler
+// asked by its frame observer read NO, 4 requests counted here, and 0
+// without the observer).
+static NSView *gAskWatched;
+static NSUInteger gAsks;
+static IMP gAskWhole, gAskRect;
+static void AskWhole(id self, SEL cmd, BOOL flag) {
+    if (self == gAskWatched && flag) gAsks++;
+    ((void (*)(id, SEL, BOOL))gAskWhole)(self, cmd, flag);
+}
+static void AskRect(id self, SEL cmd, NSRect r) {
+    if (self == gAskWatched && !NSIsEmptyRect(r)) gAsks++;
+    ((void (*)(id, SEL, NSRect))gAskRect)(self, cmd, r);
+}
+static NSUInteger RedrawAsksDuring(NSView *v, void (^body)(void)) {
+    Method whole = class_getInstanceMethod(object_getClass(v), @selector(setNeedsDisplay:));
+    Method rect = class_getInstanceMethod(object_getClass(v), @selector(setNeedsDisplayInRect:));
+    gAskWatched = v;
+    gAsks = 0;
+    gAskWhole = method_setImplementation(whole, (IMP)AskWhole);
+    gAskRect = method_setImplementation(rect, (IMP)AskRect);
+    body();
+    method_setImplementation(whole, gAskWhole);
+    method_setImplementation(rect, gAskRect);
+    gAskWatched = nil;
+    return gAsks;
+}
 
 // The rows of a text view's text (character ranges), all of it laid out.
 NSArray<NSValue *> *Rows(NSTextView *tv) {
@@ -669,13 +701,13 @@ MC_GUI_SUITE(split_editor) {
         // The group made narrower: its numbers are drawn again, for rows
         // that have moved.
         NSRulerView *gutter = m.scrollView.verticalRulerView;
-        gutter.needsDisplay = NO;
         const CGFloat wider = MirrorRoom(m);
-        SetMirrorRoom(c, room);
-        MCGuiNote(@"a cell %.2f: the other group's rows %.1f, then %.1f (wanted %.1f)", cell,
-                  wider, MirrorRoom(m), room);
+        const NSUInteger asks = RedrawAsksDuring(gutter, ^{ SetMirrorRoom(c, room); });
+        MCGuiNote(@"a cell %.2f: the other group's rows %.1f, then %.1f (wanted %.1f); "
+                  @"its gutter asked to draw again %lu times",
+                  cell, wider, MirrorRoom(m), room, (unsigned long)asks);
         GCHECK(fabs(MirrorRoom(m) - room) < 2 && wider - MirrorRoom(m) > 20);
-        GCHECK(gutter.needsDisplay);
+        GCHECK(asks > 0);
         NSUInteger more = 0;
         GCHECK(BadRows(m.textView, @"the other group", &more) == 0);
         MCGuiNote(@"the other group: %lu rows past lines' first", (unsigned long)more);
@@ -702,7 +734,9 @@ MC_GUI_SUITE(split_editor) {
         MCTerminalPanel *panel = [c valueForKey:@"terminalPanel"];
         [panel closeAll];
         for (MCTab *t in [TabsOf(c) copy]) t.dirty = NO;
-        for (MCTab *t in [TabsOf(c) copy]) [c closeTab:t prompt:NO];
+        // Everywhere: bank.rs is in both groups, and closeTab: takes only
+        // one group's copy of it.
+        for (MCTab *t in [TabsOf(c) copy]) [c closeTabEverywhere:t prompt:NO];
         GCHECK(![c editorSplit] && TabsOf(c).count == 0);
         [c.window performClose:nil];
         MCGuiSetKeyWindow(nil);
