@@ -410,7 +410,7 @@ session has a display. Check first.
   core's `docs:gui-suites` holds this list to them, both ways):
   editing: keystroke, multiedit, editor_keys, auto_close, bracket_pairs,
   folding, foldperf, multicaretclick, multicaret_rows, find_bar,
-  large_file, save, paste, zoomfit, spell_check;
+  large_file, save, paste, zoomfit, spell_check, indent_settings;
   files and windows: tree, tree_hidden, tree_focus, folder_picker, preview_tabs, split_editor, search,
   replace_in_folder, backups, window_restore, palette, symbols, keymap, config_writes,
   daily_work, structure, utf16, hints_panel, swatch_escape, sidebar_icons;

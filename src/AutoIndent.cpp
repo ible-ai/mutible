@@ -47,6 +47,11 @@ bool in(const std::string& s, std::initializer_list<const char*> list) {
     return false;
 }
 
+// Go and Makefiles indent with tabs unless the settings for them say not.
+bool tabsByDefault(const Name& n) {
+    return n.ext == "go" || n.ext == "mk" || in(n.base, {"makefile", "gnumakefile"});
+}
+
 const std::unordered_set<std::string>& clikeExts() {
     static const std::unordered_set<std::string> s = {
         "c", "h", "cc", "cpp", "cxx", "c++", "hh", "hpp", "hxx", "h++", "ipp",
@@ -635,8 +640,7 @@ static Unit detectReading(const std::u16string& t, const std::string& filename, 
     const Name n = nameOf(filename);
     Unit u;
     u.width = lang == Lang::Yaml ? 2 : 4;
-    const bool tabDefault = n.ext == "go" || n.ext == "mk" ||
-                            in(n.base, {"makefile", "gnumakefile"});
+    const bool tabDefault = tabsByDefault(n);
     // Only steps after a line that opens a block count where the language
     // has blocks, so arguments lined up under "foo(" do not set the width.
     const bool anyStep = lang == Lang::Plain || lang == Lang::Generic;
@@ -677,7 +681,6 @@ static Unit detectReading(const std::u16string& t, const std::string& filename, 
     *read = i;
     if (tabLines > spaceLines) {
         u.tabs = true;
-        u.width = 4;
         u.fromFile = true;
         return u;
     }
@@ -690,10 +693,101 @@ static Unit detectReading(const std::u16string& t, const std::string& filename, 
                 count = steps[d];
             }
         if (best) u.width = best;
+        u.widthFromFile = best != 0;
         return u;
     }
     if (tabDefault) u.tabs = true;
     return u;
+}
+
+Unit resolve(const Unit& d, const std::string& filename, const Preference& p) {
+    const Name n = nameOf(filename);
+    const bool yaml = languageFor(filename) == Lang::Yaml;
+    // A language's own default sits between the keys for its files and the
+    // keys for every file, as VS Code's language defaults ([yaml], [go],
+    // [makefile]) beat a user's editor.tabSize.
+    const int size = p.language.tabSize > 0 ? p.language.tabSize
+                     : yaml                 ? 2
+                     : p.all.tabSize > 0    ? p.all.tabSize
+                                            : 4;
+    const bool tabs = p.language.insertSpaces >= 0 ? p.language.insertSpaces == 0
+                      : tabsByDefault(n)           ? true
+                      : yaml                       ? false
+                                                   : p.all.insertSpaces == 0;
+    const bool detectOn = p.language.detect >= 0 ? p.language.detect != 0
+                          : p.all.detect >= 0    ? p.all.detect != 0
+                                                 : true;
+    Unit u;
+    u.fromFile = d.fromFile || p.language.insertSpaces >= 0;
+    if (detectOn && d.fromFile) {
+        u.tabs = d.tabs;
+        u.widthFromFile = d.widthFromFile && !d.tabs;
+        u.width = u.widthFromFile ? d.width : size;
+    } else {
+        u.tabs = tabs;
+        u.width = size;
+    }
+    return u;
+}
+
+std::vector<std::string> settingNames(const std::string& filename) {
+    const Name n = nameOf(filename);
+    struct Row {
+        std::vector<const char*> exts;
+        std::vector<const char*> names;
+    };
+    static const Row rows[] = {
+        {{"py", "pyw", "pyi"}, {"python"}},
+        {{"ts", "mts", "cts"}, {"typescript"}},
+        {{"tsx"}, {"typescriptreact", "typescript"}},
+        {{"js", "mjs", "cjs"}, {"javascript"}},
+        {{"jsx"}, {"javascriptreact", "javascript"}},
+        {{"c", "h"}, {"c"}},
+        {{"cc", "cpp", "cxx", "c++", "hh", "hpp", "hxx", "h++", "ipp", "inl", "tpp", "cu", "cuh"},
+         {"cpp"}},
+        {{"m"}, {"objective-c"}},
+        {{"mm"}, {"objective-cpp"}},
+        {{"go"}, {"go"}},
+        {{"rs"}, {"rust"}},
+        {{"java"}, {"java"}},
+        {{"kt", "kts"}, {"kotlin"}},
+        {{"swift"}, {"swift"}},
+        {{"cs"}, {"csharp"}},
+        {{"rb"}, {"ruby"}},
+        {{"php"}, {"php"}},
+        {{"lua"}, {"lua"}},
+        {{"sh", "bash", "zsh"}, {"shellscript", "shell"}},
+        {{"yml", "yaml"}, {"yaml"}},
+        {{"json", "jsonl", "geojson"}, {"json"}},
+        {{"jsonc", "json5"}, {"jsonc", "json"}},
+        {{"toml"}, {"toml"}},
+        {{"md", "markdown", "mdown", "mkd", "mkdn"}, {"markdown"}},
+        {{"html", "htm", "xhtml"}, {"html"}},
+        {{"css"}, {"css"}},
+        {{"scss"}, {"scss"}},
+        {{"less"}, {"less"}},
+        {{"xml", "plist", "svg"}, {"xml"}},
+        {{"sql"}, {"sql"}},
+        {{"tex", "sty", "cls", "ltx"}, {"latex"}},
+        {{"dart"}, {"dart"}},
+        {{"scala", "sc"}, {"scala"}},
+        {{"zig"}, {"zig"}},
+        {{"mk"}, {"makefile"}},
+        {{"cmake"}, {"cmake"}},
+    };
+    std::vector<std::string> out;
+    if (!n.ext.empty() && n.ext != n.base) out.push_back(n.ext);
+    for (const Row& r : rows)
+        for (const char* e : r.exts)
+            if (n.ext == e) {
+                for (const char* name : r.names)
+                    if (std::find(out.begin(), out.end(), name) == out.end()) out.push_back(name);
+                return out;
+            }
+    if (in(n.base, {"makefile", "gnumakefile"})) out.push_back("makefile");
+    else if (n.base == "dockerfile") out.push_back("dockerfile");
+    else if (n.base == "cmakelists.txt") out.push_back("cmake");
+    return out;
 }
 
 Unit detect(const std::u16string& t, const std::string& filename, ScanCache* cache) {

@@ -4123,8 +4123,10 @@ void testSettings() {
     // files.hot-exit, and workbench.sidebar-icons, and workbench.font-size
     // with the nine panels' font-size keys, and lsp.idle-minutes with
     // lsp.rust.idle-minutes and lsp.cpp.idle-minutes, and
-    // lsp.share-servers.
-    CHECK(std::count(keys.begin(), keys.end(), '\n') == 161);
+    // lsp.share-servers, and editor.tab-size, editor.insert-spaces and
+    // editor.detect-indentation with editor.tab-size.yaml and
+    // editor.insert-spaces.go.
+    CHECK(std::count(keys.begin(), keys.end(), '\n') == 166);
     {
         GROUP("settings:key-table");
         // Every key of the table is documented in the default file (a new
