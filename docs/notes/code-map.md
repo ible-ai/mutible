@@ -157,7 +157,7 @@ goes here first, with tests; the GUI only displays it.
   first, sixteen bytes at a time: the find bar's large files and Find in
   Folder's needle), `Regex` (its linear-time engine), `Formatter` (Format Document's
   plan), `InstallHints`, `LargeFile.h` (VS Code's large-file thresholds,
-  header only), `WrapIndent.h` (where a wrapped line goes on,
+  and whether a large file on disk only grew, header only), `WrapIndent.h` (where a wrapped line goes on,
   editor.wrapping-indent, header only), `SpellCheck` (which words of a file are prose for the
   spell checker).
 - Language servers: `LspClient.h` over nine files (see "LSP": protocol,
