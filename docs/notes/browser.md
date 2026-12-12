@@ -146,7 +146,11 @@ found through that list.
   file viewer's mechanism: that one follows the open tab's file through
   the editor's disk check, which knows nothing of the pane's pages. The
   localhost rule can reload on an unrelated file of the same name (two
-  index.html files in the folder): a reload in place, so harmless.
+  index.html files in the folder): a reload in place, so harmless. A
+  page still loading is never reloaded: during a provisional navigation
+  `URL` is already the new page's while the old document answers the
+  resource read, and a reload then cancelled the navigation the user had
+  asked for (a file written just as they opened another page).
 - **The address bar** (2026-11-15, `PageCheck::typedAddress`,
   `page:typed-address`, the `browser_tabs` suite): one line
   (`usesSingleLineMode`, not wrapping, truncated in the middle while not
@@ -176,5 +180,6 @@ Each trap's first sentence, in the order it appears above; the whole
 text is in place in its section.
 
 - The browser pane: sessions, tabs, bookmarks, the address bar, find: Harness traps: a Command key in a focused web view goes to the page and comes back to the menus a moment later (wait for it);
+- Pages follow their files: never reload a page that is loading; its `URL` is already the next page's, and the reload cancels that navigation.
 - Bookmarks per workspace: `revealPath:andOpen:NO` widens the tree's focus and, for a hidden `.mutible` path, selects the folder where the way ends; a saved bookmark is revealed only when the tree shows it, with `widen:NO`.
 - Bookmarks per workspace (Linux): GtkPopoverMenu names a submenu's page by its label and opens the first of two alike, so Shared > Reading > Move to This Workspace showed Shared's own list: a label met again in one menu gets zero-width spaces after it.

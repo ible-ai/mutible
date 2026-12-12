@@ -191,7 +191,10 @@ static void MCReloadCallback(ConstFSEventStreamRef stream, void *info, size_t n,
     const std::vector<std::string> changed = files;   // a copy for the blocks, not the reference
     __weak MCBrowserReload *weakSelf = self;
     for (WKWebView *web in _pages()) {
-        if ([self entryFor:web]->page.kind == PageReload::Kind::None) continue;
+        // A page loading is left alone: its address is already the new
+        // page's while the old one still answers, and a reload then
+        // cancelled a navigation the user had asked for (browser_reload).
+        if (web.isLoading || [self entryFor:web]->page.kind == PageReload::Kind::None) continue;
         __weak WKWebView *weakWeb = web;
         [self readPage:web done:^(MCReloadPage *e) {
             MCBrowserReload *me = weakSelf;
