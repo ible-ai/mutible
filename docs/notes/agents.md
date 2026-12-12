@@ -193,6 +193,26 @@ over JSON-RPC with a tool table, the lock file, the tools' JSON shapes. Mac
   executeCode. `selection_changed` is remembered per client (`IdeConn
   lastSelection`), so one who joins while a selection waits on the 0.3 s
   timer is not sent it twice. A client that goes leaves its diff saying so.
+- **Insert @-Mention in Claude Code** (2026-12-10, `AtMention.{h,mm}`,
+  core `IdeLink::mentionLines/atMentionedJson/mentionText`, `ide:mention`;
+  Option+K and Option+Cmd+K, id `claude-code.insertAtMentioned`). The VS
+  Code extension 2.1.319 has two commands: `claude-vscode.insertAtMention`
+  (Option+K, its panel: `@path#5-10`) and `claude-code.insertAtMentioned`
+  (Cmd+Option+K, Claude Code in a terminal): the latter sends the CLI
+  `at_mentioned {filePath, lineStart?, lineEnd?}` (fsPath, 0-based lines,
+  none for an empty selection) and Claude Code (its `tengu_ext_at_mentioned`)
+  writes `@relative#Ln-m ` at its prompt's cursor. Its mention refuses a
+  path with # or ". mutible: the Claude Code terminal typed into last
+  (TerminalView `runsClaudeCode`, `lastTypedAt`); joined to the link (the
+  client's ide_connected pid descends from that terminal's shell) it gets
+  at_mentioned, else the mention is pasted into its prompt (bracketed when
+  Claude Code asked for it, spaced on both sides); no Claude terminal, a
+  linked client from elsewhere (the last to join); none, the clipboard.
+  An empty selection names the caret's line (the extension names none),
+  and whole lines selected end at the line before the caret's. Paths are
+  realpath'd, as Claude Code's getcwd is. Claude Code's own handler is
+  compiled in 2.1.341 and was not read; its behaviour above is from the
+  extension and the telemetry name.
 - Checked by `make guitest SUITES=idelink` (a WebSocket client on a thread;
   `MC_GUI_NODE=/opt/homebrew/bin/node` adds node's own client) and the
   `ide:*` groups. Not run against a real Claude Code session.
