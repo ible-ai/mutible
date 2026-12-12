@@ -623,6 +623,11 @@ static void testTabSessions() {
         CHECK(roots(toRestore(stored, me, isRunning, &running)) == "/last /old /self ");
         running.live = {};
         CHECK(roots(toRestore(stored, me, isRunning, &running)) == "/other /last /old /self ");
+        // Never a window on "/": a Dock launch's working folder, which the
+        // first launch opened before 2026-12-12 and every later one
+        // brought back.
+        CHECK(roots(toRestore({win("/", 0, 0, 0), win("/work", 0, 0, 0)}, me, isRunning, &running)) ==
+              "/work ");
 
         // A folder opened by name comes back as the window the last run
         // left on it, never one another running mutible holds open nor one
