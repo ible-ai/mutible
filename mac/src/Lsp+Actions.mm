@@ -283,7 +283,8 @@ static NSFont *PickerMono(void) {
     }
     _refRows = where;
     _pickerKind = @"references";
-    [self showPickerRows:rows headers:headers select:select width:620 maxRows:14];
+    // Every reference that fits on the screen shows at once (0: no cap).
+    [self showPickerRows:rows headers:headers select:select width:620 maxRows:0];
     [self flash:[NSString stringWithFormat:@"%zu reference%@ in %zu file%@", total,
                                            total == 1 ? @"" : @"s", files.size(),
                                            files.size() == 1 ? @"" : @"s"]];
@@ -334,12 +335,22 @@ static NSFont *PickerMono(void) {
     if (!_picker.visible) return NO;
     if (sel == @selector(moveUp:)) { [_picker moveSelection:-1]; return YES; }
     if (sel == @selector(moveDown:)) { [_picker moveSelection:1]; return YES; }
+    // A page is what shows of the list; Home, End, Cmd+Up and Cmd+Down go
+    // to its ends (they moved the caret before, which closed the list).
     if (sel == @selector(scrollPageUp:) || sel == @selector(pageUp:)) {
-        [_picker moveSelection:-10];
+        [_picker moveSelection:-MAX(_picker.pageRows, 2)];
         return YES;
     }
     if (sel == @selector(scrollPageDown:) || sel == @selector(pageDown:)) {
-        [_picker moveSelection:10];
+        [_picker moveSelection:MAX(_picker.pageRows, 2)];
+        return YES;
+    }
+    if (sel == @selector(scrollToBeginningOfDocument:) || sel == @selector(moveToBeginningOfDocument:)) {
+        [_picker selectEdge:NO];
+        return YES;
+    }
+    if (sel == @selector(scrollToEndOfDocument:) || sel == @selector(moveToEndOfDocument:)) {
+        [_picker selectEdge:YES];
         return YES;
     }
     if (sel == @selector(insertNewline:)) {

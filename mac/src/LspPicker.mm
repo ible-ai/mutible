@@ -31,7 +31,7 @@
     NSColor *_selection;   // the theme's list selection, as of the last showing
     NSTableView *_table;
     NSIndexSet *_headers;
-    NSInteger _maxRows;
+    NSInteger _shownRows;   // how many rows the panel is tall
     __weak NSWindow *_parent;
 }
 static const CGFloat kPickerRowHeight = 20;
@@ -152,17 +152,28 @@ static const CGFloat kPickerRowHeight = 20;
     _selection = style.selection;
     _rows = [rows copy];
     _headers = [headers copy] ?: [NSIndexSet indexSet];
-    _maxRows = MAX(maxRows, 1);
     [_table reloadData];
     NSInteger row = [self selectableFrom:MAX(select, 0) step:1];
     if (row < 0) row = [self selectableFrom:(NSInteger)rows.count - 1 step:-1];
 
-    CGFloat h = MIN((NSInteger)rows.count, _maxRows) * kPickerRowHeight + 2;
-    NSRect frame = NSMakeRect(caret.origin.x - 6, caret.origin.y - h - 2, width, h);
+    // As tall as its rows (at most maxRows of them, when given) and as the
+    // screen has room for: under the caret, or above it when that side
+    // holds more of them. Whole rows only, so the last one scrolls fully
+    // into view. It was 14 rows at most, wherever the caret was, and a
+    // tester saw 6 of 10 references (round 13).
     NSScreen *screen = parent.screen ?: [NSScreen mainScreen];
-    NSRect vis = screen.visibleFrame;
-    if (NSMinY(frame) < NSMinY(vis)) frame.origin.y = NSMaxY(caret) + 2;   // above
-    if (NSMaxX(frame) > NSMaxX(vis)) frame.origin.x = MAX(NSMinX(vis), NSMaxX(vis) - width);
+    const NSRect vis = screen.visibleFrame;
+    const NSInteger wanted = maxRows > 0 ? MIN((NSInteger)rows.count, maxRows) : (NSInteger)rows.count;
+    const CGFloat below = NSMinY(caret) - 2 - NSMinY(vis), above = NSMaxY(vis) - NSMaxY(caret) - 2;
+    auto fits = [](CGFloat room) { return (NSInteger)floor((room - 2) / kPickerRowHeight); };
+    const BOOL up = fits(below) < wanted && fits(above) > fits(below);
+    const NSInteger shown = MAX(1, MIN(wanted, fits(up ? above : below)));
+    _shownRows = shown;
+    const CGFloat h = shown * kPickerRowHeight + 2;
+    NSRect frame = NSMakeRect(caret.origin.x - 6, up ? NSMaxY(caret) + 2 : NSMinY(caret) - h - 2,
+                              width, h);
+    if (NSMaxX(frame) > NSMaxX(vis)) frame.origin.x = NSMaxX(vis) - width;
+    if (NSMinX(frame) < NSMinX(vis)) frame.origin.x = NSMinX(vis);
     [_panel setFrame:frame display:YES];
     _table.tableColumns.firstObject.width = width - 4;
     if (!_visible || _parent != parent) {
@@ -173,7 +184,25 @@ static const CGFloat kPickerRowHeight = 20;
     [_panel orderFront:nil];
     _visible = YES;
     [self selectRow:row];
+    // More rows than show: the scroll bar shows for a moment, so the list
+    // reads as one that goes on.
+    if ((NSInteger)rows.count > shown) [_scroll flashScrollers];
 }
+
+- (NSInteger)pageRows { return _visible ? MAX(_shownRows - 1, 1) : 0; }
+
+- (void)selectEdge:(BOOL)last {
+    NSInteger n = (NSInteger)_rows.count;
+    if (!_visible || n == 0) return;
+    NSInteger row = last ? [self selectableFrom:n - 1 step:-1] : [self selectableFrom:0 step:1];
+    [self selectRow:row];
+    // The first row's heading, or the end of the list, in view too.
+    [_table scrollRowToVisible:last ? n - 1 : 0];
+}
+
+- (NSRect)visibleRowsRect { return _visible ? _scroll.documentVisibleRect : NSZeroRect; }
+- (NSRect)rectOfRow:(NSInteger)row { return _visible ? [_table rectOfRow:row] : NSZeroRect; }
+- (NSScrollView *)scrollView { return _scroll; }
 
 - (void)moveSelection:(NSInteger)delta {
     NSInteger n = (NSInteger)_rows.count;

@@ -511,6 +511,114 @@ MC_GUI_SUITE(lsp_fixes) {
         });
     }
 
+    // ------------------------------- a long references list (round 13)
+    // 120 references: the list is as tall as the screen has room for, in
+    // whole rows (it was 14 rows wherever the caret was, and a tester saw 6
+    // of 10), and its last row comes fully into view by End and by the
+    // wheel. The window fills the screen's visible frame, the caret on its
+    // first line, so there is room for far more than 14 rows below.
+    NSString *many = MCGuiProjectFile(@"lsp/many.py");
+    __block NSRect windowWas = NSZeroRect;
+    MCGuiStep(@"a server with 120 references to one name", ^{
+        NSMutableString *text = [NSMutableString stringWithString:@"def helper(x):\n    return x\n"];
+        NSMutableArray *refs = [NSMutableArray arrayWithObject:@{@"uri": @"${uri}", @"range": Rng(0, 4, 0, 10)}];
+        for (int k = 0; k < 119; k++) {
+            [text appendFormat:@"helper(%d)\n", k];
+            [refs addObject:@{@"uri": @"${uri}", @"range": Rng(2 + k, 0, 2 + k, 6)}];
+        }
+        MCGuiWriteFile(many, text);
+        NSString *cmd = MCGuiFakeLsp(@"many", @{
+            @"name": @"fakelsp",
+            @"capabilities": @{@"textDocumentSync": @1, @"referencesProvider": @YES},
+            @"rules": @[@{@"method": @"textDocument/references", @"result": refs}]}, nil, nil);
+        MCGuiSetSettings([NSString stringWithFormat:
+            @"lsp.enabled = true\nlsp.python = %@\nlsp.python.also = off\n", cmd]);
+        windowWas = c.window.frame;
+        NSScreen *screen = c.window.screen ?: NSScreen.mainScreen;
+        [c.window setFrame:screen.visibleFrame display:YES];
+        GCHECK([c showFile:many]);
+        [c.window makeFirstResponder:Text(c)];
+    });
+    MCGuiWait(@"its server runs", 20, ^BOOL { return Running(c, 1, @"many"); });
+    MCGuiStep(@"Shift+F12 on the name", ^{
+        Text(c).selectedRange = NSMakeRange(5, 0);   // in helper, on the first line
+        [Text(c) scrollRangeToVisible:Text(c).selectedRange];
+        [Lsp(c) findReferences];
+    });
+    MCGuiWait(@"the references", 10, ^BOOL {
+        return [Lsp(c).pickerKind isEqualToString:@"references"];
+    });
+    MCGuiStep(@"as tall as the screen's room, in whole rows, on the screen", ^{
+        MCPickerPopup *p = [Lsp(c) valueForKey:@"picker"];
+        GCHECK(Lsp(c).pickerRows.count == 121);   // the heading and 120
+        const NSRect f = p.frame;
+        const NSRect vis = (c.window.screen ?: NSScreen.mainScreen).visibleFrame;
+        const NSRect caret = [Text(c) firstRectForCharacterRange:NSMakeRange(5, 0) actualRange:NULL];
+        MCGuiNote(@"references list %@, screen %@, caret %@", NSStringFromRect(f),
+                  NSStringFromRect(vis), NSStringFromRect(caret));
+        GCHECK(NSContainsRect(NSInsetRect(vis, -0.5, -0.5), f));
+        GCHECK(NSMaxY(f) <= NSMinY(caret));   // under the caret: the room is there
+        const CGFloat rows = (NSHeight(f) - 2) / 20;
+        GCHECK(rows == floor(rows));
+        // Every row the room under the caret holds, far more than 14.
+        GCHECK(rows == MIN(121, floor((NSMinY(caret) - 2 - NSMinY(vis) - 2) / 20)));
+        GCHECK(rows > 14);
+        const NSRect shown = p.visibleRowsRect;
+        GCHECK(NSHeight(shown) >= rows * 20);
+        // The first reference (under the caret) selected, the heading above it in view.
+        GCHECK(Lsp(c).pickerSelectedRow == 1);
+        GCHECK(NSContainsRect(shown, [p rectOfRow:0]));
+    });
+    MCGuiStep(@"End selects the last reference, fully in view; Home the first", ^{
+        MCPickerPopup *p = [Lsp(c) valueForKey:@"picker"];
+        // The keys as the keyboard sends them (kVK_End, kVK_Home), through
+        // the text view, which took them for the line's ends before.
+        void (^press)(CGKeyCode) = ^(CGKeyCode code) {
+            CGEventRef ce = CGEventCreateKeyboardEvent(NULL, code, true);
+            NSEvent *e = [NSEvent eventWithCGEvent:ce];
+            CFRelease(ce);
+            [Text(c).inputContext activate];
+            [Text(c) keyDown:e];
+        };
+        const NSRange caretWas = Text(c).selectedRange;
+        press(119);   // End
+        GCHECK(Lsp(c).pickerSelectedRow == 120);
+        GCHECK(NSContainsRect(p.visibleRowsRect, [p rectOfRow:120]));
+        press(115);   // Home
+        GCHECK(Lsp(c).pickerSelectedRow == 1);
+        GCHECK(NSContainsRect(p.visibleRowsRect, [p rectOfRow:0]));
+        GCHECK(NSEqualRanges(Text(c).selectedRange, caretWas));
+        // Cmd+Down and Cmd+Up the same.
+        GCHECK([Lsp(c) handleCommand:@selector(moveToEndOfDocument:)]);
+        GCHECK(Lsp(c).pickerSelectedRow == 120);
+        GCHECK([Lsp(c) handleCommand:@selector(moveToBeginningOfDocument:)]);
+        GCHECK(Lsp(c).pickerSelectedRow == 1);
+        // Page Down moves by what shows, less a row, and stays open.
+        const NSInteger page = p.pageRows;
+        GCHECK([Lsp(c) handleCommand:@selector(pageDown:)]);
+        GCHECK(Lsp(c).pickerSelectedRow == 1 + page);
+        GCHECK([Lsp(c).pickerKind isEqualToString:@"references"]);
+        [p selectEdge:NO];
+    });
+    // The wheel: line events (a mouse's) on the list until its end shows.
+    MCGuiWait(@"the wheel brings the last row fully into view", 10, ^BOOL {
+        MCPickerPopup *p = [Lsp(c) valueForKey:@"picker"];
+        if (NSContainsRect(p.visibleRowsRect, [p rectOfRow:120])) return YES;
+        CGEventRef cg = CGEventCreateScrollWheelEvent(NULL, kCGScrollEventUnitLine, 1, -5);
+        NSEvent *e = [NSEvent eventWithCGEvent:cg];
+        CFRelease(cg);
+        [p.scrollView scrollWheel:e];
+        return NO;
+    });
+    MCGuiStep(@"scrolled to the very end; the list still open; Esc closes it", ^{
+        MCPickerPopup *p = [Lsp(c) valueForKey:@"picker"];
+        GCHECK(NSMaxY(p.visibleRowsRect) >= NSMaxY([p rectOfRow:120]));
+        GCHECK([Lsp(c).pickerKind isEqualToString:@"references"]);
+        [Lsp(c) handleCommand:@selector(cancelOperation:)];
+        GCHECK(!Lsp(c).pickerKind);
+        [c.window setFrame:windowWas display:YES];
+    });
+
     MCGuiStep(@"language servers off again; unsaved tabs closed unasked", ^{
         MCGuiSetSettings(@"lsp.enabled = false\n");
         MCGuiAnswerAlerts(@[@(NSAlertSecondButtonReturn)]);   // Don't Save

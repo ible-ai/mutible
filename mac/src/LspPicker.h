@@ -32,7 +32,9 @@
 @property(nonatomic, readonly) NSArray<NSAttributedString *> *rows;
 // Rows in `headers` are headings: drawn, never selected, skipped by the keys.
 // `select` is the first row to select (moved past a heading). The list
-// opens under `caret` (screen coordinates), above it when there is no room.
+// opens under `caret` (screen coordinates), or above it when more rows fit
+// there, as tall as its rows (at most `maxRows`, when over 0) and the
+// screen's room on that side, in whole rows; the rest scroll.
 - (void)showRows:(NSArray<NSAttributedString *> *)rows
          headers:(NSIndexSet *)headers
           select:(NSInteger)select
@@ -44,7 +46,15 @@
 // Move by `delta` selectable rows, wrapping at the ends for single steps and
 // stopping there for pages.
 - (void)moveSelection:(NSInteger)delta;
+// The first selectable row, or the last, with the end of the list in view.
+- (void)selectEdge:(BOOL)last;
+// A page for Page Up and Page Down: the rows that show, less one.
+- (NSInteger)pageRows;
 - (NSInteger)selectedRow;
+// For tests: what of the list shows, a row's rect in it, and its scroll view.
+- (NSRect)visibleRowsRect;
+- (NSRect)rectOfRow:(NSInteger)row;
+- (NSScrollView *)scrollView;
 - (NSRect)frame;
 // The panel's content, for pictures in tests.
 - (NSView *)contentView;
