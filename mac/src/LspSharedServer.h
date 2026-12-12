@@ -31,6 +31,9 @@ struct MCLspEvents {
     std::function<void()> watchersChanged, inlayHintRefresh, semanticTokensRefresh, progress;
     std::function<void(MCLspServer *server)> exited;
     std::function<void()> restart;   // restartAll: the window's entry starts again
+    // Another window joined or left: how many share it, which the status
+    // bar and the popover say, has changed.
+    std::function<void()> membersChanged;
     // Asked by a shared server: whether the window has the document open
     // on it, whether one of its edits (a rename, a quick fix's command) is
     // going in, and its window.

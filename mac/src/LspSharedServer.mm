@@ -126,6 +126,7 @@ static NSMutableArray<MCLspSharedServer *> *Running(void) {
     m->events = events;
     m.root = root ?: @"";
     if (!joining) return;
+    [self tellMembersBut:m];
     // The first member's folder is the root it is initialized on; a later
     // one's is added (Client::addWorkspaceFolder: sent when the server
     // takes folders, before the window's documents).
@@ -149,6 +150,7 @@ static NSMutableArray<MCLspSharedServer *> *Running(void) {
         [_members removeObject:m];
         if (m.root.length && !_server.stopping)
             _server.client.removeWorkspaceFolder(m.root.fileSystemRepresentation);
+        if (_members.count) [self tellMembersBut:m];
     }
     if (_members.count) return NO;
     // The last window left: the process goes.
@@ -156,6 +158,13 @@ static NSMutableArray<MCLspSharedServer *> *Running(void) {
     [Running() removeObject:self];
     [_server stop];
     return YES;
+}
+
+// The windows still on it, but `changed`, hear that the count changed:
+// the status line read "shared by 2 windows" after the other had left.
+- (void)tellMembersBut:(MCLspShareMember *)changed {
+    for (MCLspShareMember *m in [self live])
+        if (m != changed && m->events.membersChanged) m->events.membersChanged();
 }
 
 - (BOOL)closed { return _closed; }

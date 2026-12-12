@@ -8,7 +8,8 @@
 //     file: one process; the worktree's folder is added to it
 //     (workspace/didChangeWorkspaceFolders); each window gets its own
 //     file's diagnostics, and the status bar and the popover say it is
-//     shared by 2 windows.
+//     shared by 2 windows, in both windows, and no longer once one has
+//     left (idle or closed).
 //   - A window on an unrelated repository gets a process of its own.
 //   - A folder that denied its own tools never reaches a server another
 //     folder's yes started: TypeScript in the checkout (allowed) and the
@@ -164,6 +165,8 @@ MC_GUI_SUITE(lsp_shared) {
         GCHECK([added hasSuffix:@"/shared/wt"]);
         MCGuiNote(@"status: %@", Session(b).statusText);
         GCHECK([Session(b).statusText containsString:@"(shared by 2 windows)"]);
+        // The window already on it hears that the other joined.
+        GCHECK([Session(a).statusText containsString:@"(shared by 2 windows)"]);
     });
 
     MCGuiStep(@"a window on an unrelated repository", ^{
@@ -268,6 +271,9 @@ MC_GUI_SUITE(lsp_shared) {
         GCHECK([removed hasSuffix:@"/shared/wt"]);
         // Its problems are kept, as last checked.
         GCHECK(Text(b).diagnostics.count == 1);
+        // The window left on it hears that the other went.
+        MCGuiNote(@"the checkout's status: %@", Session(a).statusText);
+        GCHECK(![Session(a).statusText containsString:@"shared"]);
         MCGuiSetSettings([NSString stringWithFormat:
             @"lsp.enabled = true\nlsp.go = %@\nlsp.typescript = %@\nlsp.idle-minutes = 0\n",
             goCmd, tsCmd]);
@@ -288,6 +294,7 @@ MC_GUI_SUITE(lsp_shared) {
         GCHECK(kill(pid, 0) == 0);
         GCHECK(Info(a, @"go").state == MCLspStateRunning && Info(a, @"go").pid == pid);
         GCHECK(Info(a, @"go").sharedWindows == 1);
+        MCGuiNote(@"the checkout's status: %@", Session(a).statusText);
         GCHECK(![Session(a).statusText containsString:@"shared"]);
         [a.window close];
     });

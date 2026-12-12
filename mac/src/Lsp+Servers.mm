@@ -581,6 +581,7 @@ static NSString *StateText(MCLspState state) {
     ev.exited = [weakSelf](MCLspServer *s) { [weakSelf serverExited:s]; };
     NSString *key = server.key;
     ev.restart = [weakSelf, key] { [weakSelf restartEntryKey:key]; };
+    ev.membersChanged = [weakSelf] { [weakSelf changed]; };
     // What a shared server asks of the window: its documents, its edit
     // going in, its window.
     ev.holds = [weakSelf, weakServer](const std::string &uri) {
