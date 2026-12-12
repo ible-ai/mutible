@@ -15,6 +15,7 @@
 #import "EditorController.h"
 #import "EditorController+Private.h"   // closeTab:prompt:
 #import "MarkdownMath.h"
+#include "MathTex.h"
 #include <sys/stat.h>
 
 namespace {
@@ -148,6 +149,75 @@ MC_GUI_SUITE(markdown_math) {
     MCGuiStep(@"nothing was typeset: the stand-in tectonic never ran", ^{
         GCHECK(![fm fileExistsAtPath:ran]);
         MCGuiSetSettings(@"lsp.enabled = false\n");
+    });
+
+    // Export as HTML: the cached formula is its picture in the page, the
+    // one the stand-in tectonic cannot typeset is its TeX, and the status
+    // line says so once.
+    NSString *exportMd = Fixture(@"export.md");
+    NSString *exported = Fixture(@"export.html");
+    NSString *exportSource = @"A $x^2$ and $\\beta_9$ here.\n";
+    MCGuiStep(@"Export as HTML… with one formula cached and one tectonic cannot typeset", ^{
+        MCGuiWriteFile(exportMd, exportSource);
+        GCHECK([c showFile:exportMd]);
+        [fm removeItemAtPath:exported error:nil];
+        MCHtmlExportPathChooser = ^NSString *(NSString *s) {
+            (void)s;
+            return exported;
+        };
+        [c exportMarkdownHtml:nil];
+        MCHtmlExportPathChooser = nil;
+    });
+    MCGuiWait(@"the page is written", 20, ^BOOL {
+        NSTextField *note = [c valueForKey:@"settingsLabel"];
+        return [fm fileExistsAtPath:exported] && [note.stringValue hasPrefix:@"Exported"];
+    });
+    MCGuiStep(@"x^2 is the cache's picture, \\beta_9 its TeX, and the status line says why", ^{
+        NSString *html = [NSString stringWithContentsOfFile:exported encoding:NSUTF8StringEncoding
+                                                      error:nil];
+        NSTextField *note = [c valueForKey:@"settingsLabel"];
+        MCGuiNote(@"status: %@", note.stringValue);
+        GCHECK([note.stringValue hasPrefix:@"Exported export.html, 1 formula as TeX: "]);
+        GCHECK(html.length > 0);
+        // The page is the core's, with the cache's pictures.
+        NSMutableArray<NSString *> *reasons = [NSMutableArray array];
+        const std::string want = MarkdownHtml::page(exportSource.UTF8String, "export.md",
+                                                    MCMathExportPictures(MCMathScaleFor(1), reasons));
+        GCHECK([html isEqualToString:@(want.c_str())]);
+        GCHECK(reasons.count == 1);
+        // One picture, sized as the preview sizes it, its TeX kept.
+        NSString *head = @"<span class=\"math inline\"><img class=\"math-picture\" "
+                         @"src=\"data:image/png;base64,";
+        GCHECK([html componentsSeparatedByString:head].count == 2);
+        NSString *style = [NSString stringWithFormat:@"alt=\"x^2\" style=\"width: %s"
+                                                     @"em; vertical-align: -%sem; margin: 0 -%sem\">"
+                                                     @"<span class=\"math-tex\" aria-hidden=\"true\">"
+                                                     @"\\(x^2\\)</span></span>",
+                           MarkdownHtml::decimal(size.width * MCMathScaleFor(1)).c_str(),
+                           MarkdownHtml::decimal(6 * MCMathScaleFor(1)).c_str(),
+                           MarkdownHtml::decimal(MathTex::kPadPt * 72.0 / 72.27 * MCMathScaleFor(1)).c_str()];
+        MCGuiNote(@"want %@", style);
+        GCHECK([html containsString:style]);
+        GCHECK([html containsString:@"<span class=\"math inline\">\\(\\beta_9\\)</span>"]);
+        GCHECK(![html containsString:@"<script"] && ![html containsString:@"<link "]);
+        // The picture is the page's ink, black on clear, at 6 pixels a point.
+        const NSRange at = [html rangeOfString:head];
+        if (at.location == NSNotFound) return;
+        NSString *rest = [html substringFromIndex:NSMaxRange(at)];
+        NSString *b64 = [rest substringToIndex:[rest rangeOfString:@"\""].location];
+        NSData *png = [[NSData alloc] initWithBase64EncodedString:b64 options:0];
+        NSBitmapImageRep *rep = png ? [NSBitmapImageRep imageRepWithData:png] : nil;
+        GCHECK(rep != nil);
+        if (!rep) return;
+        MCGuiNote(@"picture %ld x %ld pixels", (long)rep.pixelsWide, (long)rep.pixelsHigh);
+        GCHECK(rep.pixelsWide == (NSInteger)ceil(size.width * 6) &&
+               rep.pixelsHigh == (NSInteger)ceil(size.height * 6));
+        NSColor *middle = [rep colorAtX:rep.pixelsWide / 2 y:rep.pixelsHigh / 2];
+        NSColor *corner = [rep colorAtX:2 y:2];
+        MCGuiNote(@"middle %@, corner %@", middle, corner);
+        GCHECK(middle.alphaComponent > 0.9 && Near(middle, NSColor.blackColor, 0.1));
+        GCHECK(corner.alphaComponent < 0.1);
+        GCHECK([c closeTab:[c valueForKey:@"activeTab"] prompt:NO]);
     });
 
     if (NSString *tectonic = NSProcessInfo.processInfo.environment[@"MC_GUI_REAL_TECTONIC"]) {
