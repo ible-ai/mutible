@@ -400,6 +400,59 @@ std::vector<std::string> createBranchArgs(const std::string& name);   // switch 
 // "Switched to feature.", "Created feature and switched to it."
 std::string switchedText(const std::string& branch, bool created);
 
+// --------------------------------------------------- merging a branch in
+// VS Code's git.merge (Merge Branch…) and git.mergeAbort (Abort Merge),
+// the palette's way, so a merge needs no terminal. The picker lists every
+// branch but the current one, the local ones first (newest first), then
+// the remote ones, a remote branch whose name a local branch has too
+// included (origin/main may be ahead of main); never a remote's HEAD or a
+// name git would read as an option.
+std::vector<BranchItem> mergeItems(const std::string& refsOut, const Snapshot& s);
+// The picker's prompt: "Select a branch to merge into main".
+std::string mergePlaceholder(const Snapshot& s);
+// `merge --no-edit <branch>`: git's own message for a merge commit, and no
+// editor. Refused outside a repository, before the first commit, and while
+// files still have conflicts (a merge or a pop already under way). Never
+// asks: git refuses by itself, in its own words, when a change in the
+// work tree would be overwritten.
+ActionPlan mergePlan(const Snapshot& s, const std::string& branch);
+// What a merge that finished did, from git's output: "Merged feature into
+// main.", "… by fast-forward.", or "main already has everything in
+// feature." for git's "Already up to date".
+std::string mergedText(const std::string& branch, const Snapshot& s, const std::string& out);
+// The files a status lists as conflicts (unmerged), in its order.
+std::vector<std::string> conflictPaths(const Snapshot& s);
+// A merge that stopped at conflicts (`conflicts` from the status read
+// after it), and what to do next.
+std::string mergeConflictText(const std::string& branch, const std::vector<std::string>& conflicts);
+// The merge commit's message, for the message box: .git/MERGE_MSG's text
+// (`mergeMessagePathArgs` names the file) without git's comment lines,
+// trimmed.
+std::vector<std::string> mergeMessagePathArgs();   // rev-parse --git-path MERGE_MSG
+std::string mergeMessage(const std::string& mergeMsgText);
+// Whether a merge is under way: `rev-parse -q --verify MERGE_HEAD` exits 0.
+std::vector<std::string> mergeHeadArgs();
+// Abort Merge: `merge --abort`, which puts the files back as they were
+// before the merge began, so it asks first. Refused when no merge is
+// under way (`merging` false).
+ActionPlan mergeAbortPlan(const Snapshot& s, bool merging);
+
+// ------------------------------------------------- a worktree of a branch
+// VS Code's git.createWorktree (Create Worktree…): the picker lists the
+// local branches no worktree has checked out (git refuses those), and a
+// name typed that is no branch makes one from HEAD. `checkedOut` is
+// checkedOutBranches of `worktree list --porcelain` (ChangeReview's
+// worktreeListArgs).
+std::vector<std::string> checkedOutBranches(const std::string& worktreePorcelain);
+std::vector<BranchItem> worktreeItems(const std::string& refsOut, const Snapshot& s,
+                                      const std::vector<std::string>& checkedOut);
+// The picker's last row for a typed name: "Create worktree on new branch
+// “x” from main"; "" when nothing is typed or a local branch has that name
+// (`localNames`, every local branch, checked out or not).
+std::string createWorktreeLabel(const std::string& typed, const std::vector<std::string>& localNames,
+                                const Snapshot& s);
+std::vector<std::string> localBranchNames(const std::string& refsOut);
+
 // ------------------------------------------------ pushing and pulling
 // The panel's Fetch, Pull, Push and Sync (pull, then push), as VS Code's
 // git.fetch, git.pull, git.push and git.sync do them, without asking first

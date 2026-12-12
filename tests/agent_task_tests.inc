@@ -79,6 +79,30 @@ static void testAgentTask() {
     CHECK(worktreeAddArgs("fix", "/p/.claude/worktrees/fix") ==
           std::vector<std::string>({"worktree", "add", "-b", "fix", "/p/.claude/worktrees/fix", "HEAD"}));
 
+    GROUP("agenttask:worktree");
+    CHECK(worktreeAddExistingArgs("topic", "/p/.claude/worktrees/topic") ==
+          std::vector<std::string>({"worktree", "add", "/p/.claude/worktrees/topic", "topic"}));
+    // The exclude line: the folder's place in the top level.
+    CHECK(excludePattern("/p/repo", "/p/repo") == "/.claude/worktrees/");
+    CHECK(excludePattern("/p/repo/", "/p/repo") == "/.claude/worktrees/");
+    CHECK(excludePattern("/p/repo/web/app", "/p/repo") == "/web/app/.claude/worktrees/");
+    CHECK(excludePattern("/p/repository", "/p/repo").empty());   // not inside it
+    CHECK(excludePattern("/p", "/p/repo").empty());
+    CHECK(excludePattern("", "/p").empty());
+    CHECK(withExcludeLine("", "/.claude/worktrees/") ==
+          "# mutible's agent tasks and worktrees\n/.claude/worktrees/\n");
+    CHECK(withExcludeLine("*.log", "/.claude/worktrees/") ==
+          "*.log\n# mutible's agent tasks and worktrees\n/.claude/worktrees/\n");
+    CHECK(withExcludeLine("a\n/.claude/worktrees/\n", "/.claude/worktrees/").empty());
+    CHECK(withExcludeLine("a\r\n/.claude/worktrees/\r\n", "/.claude/worktrees/").empty());
+    CHECK(!withExcludeLine("/.claude/worktrees/x\n", "/.claude/worktrees/").empty());
+    CHECK(withExcludeLine("x", "").empty());
+    CHECK(worktreeMadeText("topic", "topic", true) ==
+          "Made a worktree for the new branch topic in .claude/worktrees/topic; a terminal is open "
+          "there, and the file tree lists it under Worktrees.");
+    CHECK(worktreeMadeText("fix/login", "fix-login", false).compare(0, 57,
+          "Made a worktree for fix/login in .claude/worktrees/fix-lo") == 0);
+
     GROUP("agenttask:command");
     CHECK(promptFitsOnLine("Fix the login bug"));
     CHECK(!promptFitsOnLine(""));

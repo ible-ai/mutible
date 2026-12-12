@@ -87,11 +87,23 @@ NSAttributedString *MCGitDiffText(NSData *diff, NSFont *font);
 NSAttributedString *MCGitCommitText(NSData *show, NSFont *font);
 
 // ------------------------------------------------------------------- panel
-// The branch picker's rows (GitUi::branchItems), read by listBranches:.
+// What a branch picker is for: Switch Branch… (GitUi::branchItems), Merge
+// Branch… (GitUi::mergeItems: every branch but the current) or Create
+// Worktree… (GitUi::worktreeItems: the local branches no worktree has).
+typedef NS_ENUM(NSInteger, MCGitBranchPurpose) {
+    MCGitBranchesToSwitch,
+    MCGitBranchesToMerge,
+    MCGitBranchesForWorktree,
+};
+
+// A branch picker's rows, read by listBranchesFor:done:.
 @interface MCGitBranches : NSObject
+@property(nonatomic, readonly) MCGitBranchPurpose purpose;
 @property(nonatomic, readonly, copy) NSArray<NSString *> *labels;    // "main", "origin/x"
 @property(nonatomic, readonly, copy) NSArray<NSString *> *details;   // "current · a1b2c3d"
-// The picker's last row for a typed name, or nil (GitUi::createBranchLabel).
+@property(nonatomic, readonly, copy) NSString *placeholder;          // the palette's prompt
+// The picker's last row for a typed name, or nil (GitUi::createBranchLabel,
+// or createWorktreeLabel; a merge offers none).
 - (NSString *)createLabelFor:(NSString *)typed;
 @end
 
@@ -207,9 +219,22 @@ extern NSNotificationName const MCGitPanelDidRefreshNotification;
 
 // The branch picker: the branches (nil, with the reason shown, when there
 // are none to list), then switching to one or making one from a typed name.
-- (void)listBranches:(void (^)(MCGitBranches *branches))done;
+- (void)listBranches:(void (^)(MCGitBranches *branches))done;   // to switch
+- (void)listBranchesFor:(MCGitBranchPurpose)purpose done:(void (^)(MCGitBranches *branches))done;
 - (void)switchToBranchAtIndex:(NSInteger)index of:(MCGitBranches *)branches;
 - (void)createBranchNamed:(NSString *)typed of:(MCGitBranches *)branches;
+
+// Merge Branch… (git.merge): `merge --no-edit` of the branch chosen
+// (GitUi::mergePlan, from a status read now). A merge that stops at
+// conflicts says which files, puts the merge's message (MERGE_MSG) in the
+// box when it is empty, and calls onMergeConflicts with the first file's
+// path from the top level, so the controller can open the review page at
+// it, where each conflict has Keep Current, Keep Incoming and Keep Both.
+// Abort Merge (git.mergeAbort) asks, then `merge --abort`; refused when no
+// merge is under way (MERGE_HEAD).
+- (void)mergeBranchAtIndex:(NSInteger)index of:(MCGitBranches *)branches;
+- (void)abortMerge;
+@property(nonatomic, copy) void (^onMergeConflicts)(NSString *firstPath);
 @property(nonatomic, copy) void (^onActionDone)(void);   // after each of these, for tests
 
 // Hunks and lines of the diff on show (GitUi::hunkPlan). The diff this

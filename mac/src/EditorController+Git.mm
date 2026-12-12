@@ -4,9 +4,10 @@
 // and pulling (git.fetch, git.pull, git.push, git.sync), Stage All and
 // Unstage All, Discard Changes and Undo Discard, and the branch picker
 // (git.checkout), which is the palette with a list of branches; Commit and
-// Amend, Undo Last Commit, Stash and Pop Stash; and the editor's change
-// bars (GitGutter.h): their object, made with the panel's, and Next Change,
-// Previous Change, Revert Change and Stage Change.
+// Amend, Undo Last Commit, Stash and Pop Stash; Merge Branch…, Abort Merge
+// and Create Worktree… (git.merge, git.mergeAbort, git.createWorktree);
+// and the editor's change bars (GitGutter.h): their object, made with the
+// panel's, and Next Change, Previous Change, Revert Change and Stage Change.
 #import "EditorController+Private.h"
 #import "EditorController+GitIvars.h"
 #import "ChangeReviewPage.h"
@@ -14,7 +15,12 @@
 #import "EditorConflicts.h"
 #import "GitGutter.h"
 #import "GitPanel.h"
+#import "AgentModel.h"
+#import "AgentWindow.h"
 #import "PalettePanel.h"
+#import "WorktreeMaker.h"
+#include "AgentTask.h"
+#include "GitModel.h"
 #include "MergeConflicts.h"
 
 @implementation EditorController (Git)
@@ -66,6 +72,15 @@
     };
     self.gitPanel.onRevealFile = ^(NSString *path) { [weakSelf revealGitPath:path]; };
     self.gitPanel.onChooseBranch = ^{ [weakSelf gitCheckout:nil]; };
+    // A merge stopped at conflicts: the panel (its conflict rows, and the
+    // box with the merge's message to commit with) and the review page at
+    // the first conflict, with its Keep buttons.
+    self.gitPanel.onMergeConflicts = ^(NSString *path) {
+        EditorController *s = weakSelf;
+        if (!s) return;
+        if (!s.gitPanelVisible) [s toggleSourceControl:nil];
+        [s showChangeReviewAt:path staged:NO preview:NO];
+    };
     [self useHostGit];   // a window over SSH: git on the other machine
     return self.gitPanel;
 }
@@ -306,6 +321,119 @@
         ctx.pick = pick;
         MCShowPalette(s.window, @"", ctx);
     }];
+}
+
+// Merge Branch… (VS Code's git.merge): the palette over this window with
+// every branch but the current one; Return merges it in. A merge that
+// stops at conflicts opens the review page at the first, where each has
+// Keep Current, Keep Incoming and Keep Both (ChangeReviewPage.h).
+- (void)gitMerge:(id)sender {
+    (void)sender;
+    __weak EditorController *weakSelf = self;
+    MCGitPanel *panel = [self ensureGitPanel];
+    [panel listBranchesFor:MCGitBranchesToMerge done:^(MCGitBranches *branches) {
+        EditorController *s = weakSelf;
+        if (!s || !branches || !s.window) return;
+        __weak MCGitPanel *weakPanel = panel;
+        MCPalettePick *pick = [MCPalettePick new];
+        pick.placeholder = branches.placeholder;
+        pick.labels = branches.labels;
+        pick.details = branches.details;
+        pick.emptyText = branches.labels.count ? @"No branch matches" : @"There is no other branch to merge";
+        pick.choose = ^(NSInteger i) { [weakPanel mergeBranchAtIndex:i of:branches]; };
+        MCPaletteContext *ctx = [MCPaletteContext new];
+        ctx.pick = pick;
+        MCShowPalette(s.window, @"", ctx);
+    }];
+}
+
+- (void)gitMergeAbort:(id)sender { (void)sender; [[self ensureGitPanel] abortMerge]; }
+
+// Create Worktree… (VS Code's git.createWorktree): the palette lists the
+// local branches no worktree has, and a typed name makes a new branch from
+// HEAD; the worktree goes in .claude/worktrees under the folder, where New
+// Agent Task puts its own and Claude Code its, so the file tree's
+// Worktrees node, Compare with Main and Apply to Main take it up; a
+// terminal tab opens in it.
+- (void)gitCreateWorktree:(id)sender {
+    (void)sender;
+    if (self.sessionIsRemote) {
+        NSBeep();
+        [self showStatusNote:@"Create Worktree does not work in a window over SSH yet: run git "
+                             @"worktree add in its terminal, which runs on that machine."];
+        return;
+    }
+    NSString *root = _root.path;
+    if (!root.length) {
+        NSBeep();
+        [self showStatusNote:@"Open a folder first: a worktree is made from the folder's repository."];
+        return;
+    }
+    if (AgentTask::insideClaudeHome(AgentTask::worktreePath(root.UTF8String ?: "", "x"),
+                                    NSHomeDirectory().UTF8String ?: "")) {
+        NSBeep();
+        [self showStatusNote:@"A worktree would go in ~/.claude, Claude Code's own folder, which "
+                             @"mutible never writes. Open the project's folder instead."];
+        return;
+    }
+    __weak EditorController *weakSelf = self;
+    MCGitPanel *panel = [self ensureGitPanel];
+    [panel listBranchesFor:MCGitBranchesForWorktree done:^(MCGitBranches *branches) {
+        EditorController *s = weakSelf;
+        if (!s || !branches || !s.window) return;
+        MCPalettePick *pick = [MCPalettePick new];
+        pick.placeholder = branches.placeholder;
+        pick.labels = branches.labels;
+        pick.details = branches.details;
+        pick.emptyText = @"Type a name for the new worktree's branch";
+        pick.choose = ^(NSInteger i) {
+            [weakSelf makeWorktreeOnBranch:branches.labels[(NSUInteger)i] newBranch:NO];
+        };
+        pick.typedRow = ^NSString *(NSString *text) { return [branches createLabelFor:text]; };
+        pick.chooseTyped = ^(NSString *text) {
+            EditorController *me = weakSelf;
+            const std::string name = GitUi::newBranchName(text.UTF8String ?: "");
+            const std::string problem = GitUi::branchNameProblem(name);
+            if (!problem.empty()) {
+                NSBeep();
+                [me showStatusNote:@(problem.c_str())];
+                return;
+            }
+            [me makeWorktreeOnBranch:@(name.c_str()) newBranch:YES];
+        };
+        MCPaletteContext *ctx = [MCPaletteContext new];
+        ctx.pick = pick;
+        MCShowPalette(s.window, @"", ctx);
+    }];
+}
+
+- (void)makeWorktreeOnBranch:(NSString *)branch newBranch:(BOOL)newBranch {
+    NSString *root = [_root.path copy];
+    if (!root.length || !branch.length) return;
+    [self showStatusNote:@"Making the worktree…"];
+    static dispatch_queue_t queue;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ queue = dispatch_queue_create("mutible.create-worktree", DISPATCH_QUEUE_SERIAL); });
+    __weak EditorController *weakSelf = self;
+    dispatch_async(queue, ^{
+        MCWorktreeMade *made = MCMakeWorktreeForBranch(root, branch, newBranch);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            EditorController *s = weakSelf;
+            if (!s || s->_closing || ![s->_root.path isEqualToString:root]) return;
+            if (made.problem) {
+                NSBeep();
+                [s showStatusNote:made.problem];
+            } else {
+                TerminalView *t = [s newTerminalForAgentIn:made.path beside:NO];
+                if (t) [s focusChangeTerminal:t];
+                if (s->_agents.started) [s->_agents.model refreshWorktrees];
+                [s.gitPanel refresh];
+                [s showStatusNote:@(AgentTask::worktreeMadeText(branch.UTF8String ?: "",
+                                                                made.folderName.UTF8String ?: "",
+                                                                newBranch).c_str())];
+            }
+        });
+    });
 }
 
 // The menu bar's items: Undo Discard names the file and needs one to undo;

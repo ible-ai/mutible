@@ -317,7 +317,8 @@ goes here first, with tests; the GUI only displays it.
   Agents panel, and its status line log's install and undo),
   `AgentNotes`, `AgentModel`, `EditorLineHistory` (Show Line History),
   `AgentsPanel`, `AgentPages`, `AgentWindow`, `AgentTaskBar` (New Agent
-  Task), `ProcessMonitor` (libproc,
+  Task), `WorktreeMaker` (the worktree New Agent Task and Create
+  Worktree… make), `ProcessMonitor` (libproc,
   `mutible procs`), `ProcessesPanel`.
 - `Demo` (`make demos`, inert unless `MUTIBLE_DEMO`), `Bench`
   (`MUTIBLE_BENCH`; the Linux port's is `linux/src/Bench.cpp`).

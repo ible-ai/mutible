@@ -84,6 +84,33 @@ setprop log.tag.MutibleGit DEBUG` on Android.
   one is switched to with `switch -c <name> --track <remote>/<name>`. Tests
   swap `trashItemAtURL:` for a scratch folder, since the real Trash may be
   the user's own whatever HOME says.
+- **Merge Branch…, Abort Merge, Create Worktree…** (Mac, 2026-12-12, round
+  13's item 9: both walkers merged and made worktrees in the terminal;
+  `git.merge`, `git.mergeAbort`, `git.createWorktree`, VS Code's ids, in
+  View > Source Control, the panel's right click and the palette; core
+  `GitUi::mergeItems`, `mergePlan`, `mergedText`, `mergeConflictText`,
+  `mergeMessage`, `mergeAbortPlan`, `worktreeItems`,
+  `checkedOutBranches`, `createWorktreeLabel`, `git-ui:merge`,
+  `git-ui:worktree`; GUI `git_verbs` and `worktree_review`). The
+  pickers are Switch Branch's palette (`listBranchesFor:done:` with an
+  `MCGitBranchPurpose`). Merge lists every branch but the current one,
+  remote ones too even when a local branch has the name; `merge --no-edit
+  <branch>` (600 s, as commit: hooks, signing), never asked, refused while
+  a status lists conflicts. A stop at conflicts (`conflictPaths` of the
+  status read after) says which, puts MERGE_MSG without its comment lines
+  in an empty message box (not over SSH: the file is the host's), and
+  `onMergeConflicts` shows the panel and the review page at the first
+  conflict, whose Keep buttons and Mark Resolved are the existing ones.
+  Abort Merge checks MERGE_HEAD, asks, runs `merge --abort` and empties
+  the box if it still holds the message the merge put there. The host
+  allows `merge --no-edit <branch>` and `merge --abort` only
+  (`gitArgsRefusal`: a strategy would run another program). Create
+  Worktree lists the local branches `worktree list --porcelain` has not
+  checked out, the typed row a new branch from HEAD (`newBranchName`,
+  `branchNameProblem`); `MCMakeWorktreeForBranch` (WorktreeMaker.mm) puts
+  it in `<folder>/.claude/worktrees/<sanitizeName(branch)>` (-2 when
+  taken) with New Agent Task's `MCAddWorktree`, then a terminal tab opens
+  there and the agents' model looks again; refused over SSH.
 - **Hunks and lines** (Mac, 2026-11-07; `GitUi::buildPatch`, `hunkPlan`,
   `diffTextWithActions`, tested in `git-ui:hunk-patch`, `line-patch`; GUI
   `git_hunks`). The panel's diff shows Stage Hunk and Discard Hunk (Unstage
