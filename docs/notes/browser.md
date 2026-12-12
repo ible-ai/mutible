@@ -136,6 +136,14 @@ found through that list.
   said over the bar's right end (`addressNotice`, 5 s or until edited)
   and nothing loads; host:port goes to http; else a name with a dot to
   https and the rest to a search, as before.
+- **A fresh pane opens empty** (2026-12-12, round 13): Toggle Browser
+  (and Cmd+3, which calls it) makes the pane with an empty tab, the
+  keyboard in its address bar, as New Browser Tab, a session's restore,
+  a bookmark and an agent's page already did; it loaded DuckDuckGo
+  before, and a walker waited for a search page to type over. There is
+  no home page setting. Linux still loads DuckDuckGo
+  (`MUTIBLE_BROWSER_HOME` in `linux/src/main.cpp`). Checked in
+  `browser_tabs`' first steps.
 - **Find in the page** (2026-11-09, `make guitest SUITES=browser_find`):
   the terminal's `MCTerminalFindBar` at the page's top right, Edit > Find's
   `performTextFinderAction:` answered by the pane in the responder chain

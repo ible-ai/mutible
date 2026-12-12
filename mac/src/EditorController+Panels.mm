@@ -330,8 +330,11 @@
     [self.rightArea addSubview:self.browserDivider];
 }
 
+// A pane made here opens on an empty tab, the keyboard in its address bar,
+// so an address typed at once goes there (round 13: it loaded DuckDuckGo
+// first, and a walker waited for a search page it did not want).
 - (void)toggleBrowser:(id)sender {
-    [self makeBrowserWithHome:@"https://duckduckgo.com"];
+    [self makeBrowserWithHome:@""];
     if ([self leaveMaximizedPaneFor:MCPaneBrowser] && self.browserVisible) {
         [self.browser focusURLBar];
         return;
