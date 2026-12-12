@@ -205,7 +205,7 @@ NSURL * (^MCDockFolderChooser)(void) = nil;
     if (!store) return;
     NSMutableArray<NSString *> *open = [NSMutableArray array];
     for (EditorController *c in self.controllers)
-        if (c.rootPath) [open addObject:c.rootPath.stringByResolvingSymlinksInPath];
+        if (c.rootPath && !c.hasNoFolder) [open addObject:c.rootPath.stringByResolvingSymlinksInPath];
     NSWindow *front = self.controllers.lastObject.window;
     BOOL opened = NO;
     for (NSString *root in [store foldersToReopenExcept:open]) {
@@ -303,7 +303,7 @@ NSURL * (^MCDockFolderChooser)(void) = nil;
         [order insertObject:controller atIndex:0];
     }
     for (EditorController *c in order) {
-        if (!c.rootPath) continue;
+        if (!c.rootPath || c.hasNoFolder) continue;
         [windows addObject:@{@"root": c.rootPath, @"resume": @(c == controller)}];
     }
     self.restartRecord = @{@"windows": windows, @"source": source ?: @"",
@@ -624,6 +624,7 @@ static NSString *MCPathBelow(NSString *root, NSString *path) {
 - (EditorController *)controllerRootedAt:(NSString *)dir {
     EditorController *found = nil;
     for (EditorController *c in self.controllers) {
+        if (c.hasNoFolder) continue;   // New Window's is on no folder, though it stands on home
         if (![MCComparablePath(c.rootPath) isEqualToString:dir]) continue;
         if (!found || c == [self current]) found = c;
     }
@@ -639,6 +640,7 @@ static NSString *MCPathBelow(NSString *root, NSString *path) {
     NSUInteger bestDepth = 0;
     NSString *bestBelow = nil;
     for (EditorController *c in self.controllers) {
+        if (c.hasNoFolder) continue;   // holds nothing: a file goes to the window in front
         NSString *root = MCComparablePath(c.rootPath);
         NSString *below = MCPathBelow(root, file);
         if (!below) continue;
@@ -779,11 +781,23 @@ static BOOL MCWindowTabAction(SEL a) {
     self.controllers = keep;
 }
 
+// New Window (Shift+Cmd+N, Option+Cmd+N, the Dock's): an empty window, as
+// VS Code's, with no folder until Open Folder or Open Recent gives it one
+// (EditorController+EmptyWindow.mm). Until round 13 it opened a second
+// window on the front window's folder, its tabs and all, which no one
+// asked for: a walker opening a window per worktree had to move each copy
+// away from the first.
 - (void)newWindow:(id)sender {
-    EditorController *cur = [self current];
-    NSString *root = cur ? cur.rootPath : NSHomeDirectory();
-    [self openWindowAtPath:root];
+    (void)sender;
+    [self openEmptyWindow];
     [NSApp activateIgnoringOtherApps:YES];
+}
+
+- (EditorController *)openEmptyWindow {
+    EditorController *c = [[EditorController alloc] initWithoutFolder];
+    [self.controllers addObject:c];
+    [c showWindow];
+    return c;
 }
 
 // -------------------------------- menu actions -> frontmost window's controller
@@ -815,7 +829,7 @@ static BOOL MCWindowTabAction(SEL a) {
     }
     NSString *real = path.stringByResolvingSymlinksInPath;
     for (EditorController *c in self.controllers)
-        if ([c.rootPath.stringByResolvingSymlinksInPath isEqualToString:real]) {
+        if (!c.hasNoFolder && [c.rootPath.stringByResolvingSymlinksInPath isEqualToString:real]) {
             [c.window makeKeyAndOrderFront:nil];
             return;
         }
@@ -1056,7 +1070,7 @@ static BOOL MCWindowTabAction(SEL a) {
     EditorController *c = [self currentForPane];
     if (!c) return;
     MCPaletteContext *ctx = [MCPaletteContext new];
-    ctx.root = c.rootPath;
+    ctx.root = c.hasNoFolder ? nil : c.rootPath;   // a window with no folder lists no files
     ctx.recentFiles = [c recentTabPaths];
     __weak EditorController *weak = c;
     ctx.openFile = ^(NSString *path) {

@@ -412,7 +412,7 @@ session has a display. Check first.
   folding, foldperf, multicaretclick, multicaret_rows, find_bar,
   large_file, save, paste, zoomfit, spell_check;
   files and windows: tree, tree_hidden, tree_focus, folder_picker, preview_tabs, split_editor, search,
-  replace_in_folder, backups, window_restore, palette, symbols, keymap, config_writes,
+  replace_in_folder, backups, window_restore, new_window, palette, symbols, keymap, config_writes,
   daily_work, structure, utf16, hints_panel, swatch_escape, sidebar_icons;
   language servers and formatting: language, lsp_fixes, lsp_sync,
   lsp_progress, lsp_watch, lsp_open_tabs, lsp_idle, lsp_shared, inlay_hints, semantic_tokens,

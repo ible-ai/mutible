@@ -224,7 +224,8 @@ static NSString *const kKeepUnsavedDetail = @"Keep Unsaved leaves your changes u
     [self.rightArea addSubview:strip];
     self.tabStrip = strip;
     // With no file open the slot is empty but for one muted line.
-    NSTextField *label = [NSTextField labelWithString:@"No file open. Choose one in the file tree."];
+    // A window with no folder says how to open one (EditorController+EmptyWindow.mm).
+    NSTextField *label = [NSTextField labelWithString:[self emptyEditorText]];
     label.font = [NSFont systemFontOfSize:13];
     label.alignment = NSTextAlignmentCenter;
     label.hidden = YES;
