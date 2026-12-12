@@ -122,6 +122,43 @@ std::vector<std::string> worktreeAddArgs(const std::string &branch, const std::s
     return {"worktree", "add", "-b", branch, path, "HEAD"};
 }
 
+std::vector<std::string> worktreeAddExistingArgs(const std::string &branch, const std::string &path) {
+    return {"worktree", "add", path, branch};
+}
+
+std::string excludePattern(const std::string &folder, const std::string &top) {
+    std::string f = folder, t = top;
+    while (f.size() > 1 && f.back() == '/') f.pop_back();
+    while (t.size() > 1 && t.back() == '/') t.pop_back();
+    if (f.empty() || t.empty()) return "";
+    if (f == t) return "/.claude/worktrees/";
+    const std::string prefix = t == "/" ? t : t + "/";
+    if (f.compare(0, prefix.size(), prefix) != 0) return "";
+    return "/" + f.substr(prefix.size()) + "/.claude/worktrees/";
+}
+
+std::string withExcludeLine(const std::string &exclude, const std::string &pattern) {
+    if (pattern.empty()) return "";
+    size_t start = 0;
+    while (start <= exclude.size()) {
+        size_t nl = exclude.find('\n', start);
+        if (nl == std::string::npos) nl = exclude.size();
+        std::string line = exclude.substr(start, nl - start);
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (line == pattern) return "";
+        start = nl + 1;
+    }
+    std::string out = exclude;
+    if (!out.empty() && out.back() != '\n') out += "\n";
+    return out + "# mutible's agent tasks and worktrees\n" + pattern + "\n";
+}
+
+std::string worktreeMadeText(const std::string &branch, const std::string &folderName, bool newBranch) {
+    return std::string("Made a worktree for ") + (newBranch ? "the new branch " : "") + branch +
+           " in .claude/worktrees/" + folderName +
+           "; a terminal is open there, and the file tree lists it under Worktrees.";
+}
+
 bool promptFitsOnLine(const std::string &prompt) {
     if (prompt.empty() || prompt.size() > 160) return false;
     for (unsigned char c : prompt)

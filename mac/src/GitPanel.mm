@@ -917,14 +917,21 @@ static NSColor *LetterColor(unichar c, BOOL unmerged) {
 @interface MCGitBranches () {
 @public
     std::vector<GitUi::BranchItem> items;
+    std::vector<std::string> localNames;   // every local branch (Create Worktree's typed row)
     GitUi::Snapshot snap;   // the status they were read with (branch, remotes)
 }
+@property(nonatomic, readwrite) MCGitBranchPurpose purpose;
 @property(nonatomic, copy) NSString *top;
 @property(nonatomic, readwrite, copy) NSArray<NSString *> *labels, *details;
+@property(nonatomic, readwrite, copy) NSString *placeholder;
 @end
 @implementation MCGitBranches
 - (NSString *)createLabelFor:(NSString *)typed {
-    const std::string label = GitUi::createBranchLabel(typed.UTF8String ?: "", items, snap);
+    std::string label;
+    if (_purpose == MCGitBranchesToSwitch)
+        label = GitUi::createBranchLabel(typed.UTF8String ?: "", items, snap);
+    else if (_purpose == MCGitBranchesForWorktree)
+        label = GitUi::createWorktreeLabel(typed.UTF8String ?: "", localNames, snap);
     return label.empty() ? nil : NSFromBytes(label);
 }
 @end
@@ -980,6 +987,7 @@ static NSColor *LetterColor(unichar c, BOOL unmerged) {
     NSButton *_allToggle;
     NSTextField *_summaryLabel;       // pushed or not, against the upstream
     NSString *_doneWords, *_doneHash; // the last commit's words, while they show
+    NSString *_mergeMessageShown;     // MERGE_MSG, put in the box by a stopped merge
     NSScrollView *_graphScroll;
     MCGitTable *_graphTable;
     MCGitGraph *_graph;
@@ -1255,7 +1263,18 @@ static NSColor *LetterColor(unichar c, BOOL unmerged) {
                       @[@"Stash", NSStringFromSelector(@selector(stashFromMenu:))],
                       @[@"Pop Stash", NSStringFromSelector(@selector(popStashFromMenu:))],
                       @"-",
-                      @[@"Switch Branch…", NSStringFromSelector(@selector(branchClicked:))]];
+                      @[@"Switch Branch…", NSStringFromSelector(@selector(branchClicked:))],
+                      // VS Code's Branch submenu's Merge… and Abort Merge, and
+                      // its Worktrees submenu's Create Worktree…, with New
+                      // Agent Task beside it (a worktree with Claude Code in
+                      // it): the window's commands, which open the palette or
+                      // the task's bar (a nil target, the window's
+                      // controller), round 13's walkers having found none.
+                      @[@"Merge Branch…", @"gitMerge:", @NO],
+                      @[@"Abort Merge", NSStringFromSelector(@selector(abortMergeFromMenu:))],
+                      @"-",
+                      @[@"Create Worktree…", @"gitCreateWorktree:", @NO],
+                      @[@"New Agent Task…", @"newAgentTask:", @NO]];
     for (id entry in more) {
         if ([entry isKindOfClass:[NSString class]]) {
             [menu insertItem:[NSMenuItem separatorItem] atIndex:at++];
@@ -1265,7 +1284,7 @@ static NSColor *LetterColor(unichar c, BOOL unmerged) {
         NSMenuItem *it = [[NSMenuItem alloc] initWithTitle:pair[0]
                                                     action:NSSelectorFromString(pair[1])
                                              keyEquivalent:@""];
-        it.target = self;
+        if (pair.count < 3) it.target = self;
         [menu insertItem:it atIndex:at++];
     }
     [menu insertItem:[NSMenuItem separatorItem] atIndex:at];
@@ -1289,9 +1308,12 @@ static NSColor *LetterColor(unichar c, BOOL unmerged) {
     if (item.action == @selector(amendFromMenu:) || item.action == @selector(undoCommitFromMenu:))
         return _inRepository && !_initial;
     if (item.action == @selector(stashFromMenu:)) return _inRepository && !_initial;
-    if (item.action == @selector(popStashFromMenu:)) return _inRepository;
+    if (item.action == @selector(popStashFromMenu:) || item.action == @selector(abortMergeFromMenu:))
+        return _inRepository;
     return YES;
 }
+
+- (void)abortMergeFromMenu:(id)sender { (void)sender; [self abortMerge]; }
 
 - (void)amendFromMenu:(id)sender { (void)sender; [self commitAmend]; }
 - (void)undoCommitFromMenu:(id)sender { (void)sender; [self undoLastCommit]; }
@@ -2357,6 +2379,10 @@ typedef GitUi::ActionPlan (^MCGitVerbPlan)(MCGitSnapshot *snap);
 
 // ------------------------------------------------------ the branch picker
 - (void)listBranches:(void (^)(MCGitBranches *))done {
+    [self listBranchesFor:MCGitBranchesToSwitch done:done];
+}
+
+- (void)listBranchesFor:(MCGitBranchPurpose)purpose done:(void (^)(MCGitBranches *))done {
     NSString *root = self.root;
     if (!root) { if (done) done(nil); return; }
     dispatch_async(_queue, ^{
@@ -2371,9 +2397,23 @@ typedef GitUi::ActionPlan (^MCGitVerbPlan)(MCGitSnapshot *snap);
                 failure = MCGitFailureText(refs);
             } else {
                 list = [MCGitBranches new];
+                list.purpose = purpose;
                 list.top = snap.topLevel;
                 list->snap = snap->model;
-                list->items = GitUi::branchItems(Bytes(refs.output), snap->model);
+                const std::string out = Bytes(refs.output);
+                if (purpose == MCGitBranchesToMerge) {
+                    list->items = GitUi::mergeItems(out, snap->model);
+                    list.placeholder = NSFromBytes(GitUi::mergePlaceholder(snap->model));
+                } else if (purpose == MCGitBranchesForWorktree) {
+                    MCGitResult *wt = MCGitRunSync(snap.topLevel, @[@"worktree", @"list", @"--porcelain"]);
+                    list->items = GitUi::worktreeItems(
+                        out, snap->model, GitUi::checkedOutBranches(wt.ok ? Bytes(wt.output) : ""));
+                    list->localNames = GitUi::localBranchNames(out);
+                    list.placeholder = @"Pick a branch for the new worktree, or type a name for a new branch";
+                } else {
+                    list->items = GitUi::branchItems(out, snap->model);
+                    list.placeholder = @"Select a branch to switch to, or type a name for a new one";
+                }
                 NSMutableArray *labels = [NSMutableArray array], *details = [NSMutableArray array];
                 for (const GitUi::BranchItem &b : list->items) {
                     [labels addObject:NSFromBytes(b.name) ?: @""];
@@ -2429,6 +2469,94 @@ typedef GitUi::ActionPlan (^MCGitVerbPlan)(MCGitSnapshot *snap);
         if (r.ok) [self say:text info:YES];
         [self actionDone];
     }];
+}
+
+// ------------------------------------------------ merging a branch in
+// The plan from a status read now; on a stop at conflicts, the status
+// again for their names and, on this Mac, MERGE_MSG for the box (over SSH
+// the file is the other machine's, and git's own message is left there).
+- (void)mergeBranchAtIndex:(NSInteger)index of:(MCGitBranches *)list {
+    if (!list || index < 0 || index >= (NSInteger)list->items.size()) return;
+    const std::string branch = list->items[(size_t)index].name;
+    NSString *root = self.root;
+    if (!root) return;
+    const BOOL remote = _overSshHost != nil;
+    dispatch_async(_queue, ^{
+        MCGitSnapshot *snap = [MCGitPanel snapshotAt:root];
+        const GitUi::ActionPlan p = GitUi::mergePlan(snap->model, branch);
+        NSString *top = snap.topLevel;
+        MCGitResult *r = nil;
+        std::vector<std::string> conflicts;
+        NSString *message = nil;
+        if (!p.args.empty()) {
+            r = MCGitRunSync(top, NSArgs(p.args));
+            if (!r.ok) {
+                MCGitSnapshot *after = [MCGitPanel snapshotAt:root];
+                conflicts = GitUi::conflictPaths(after->model);
+                if (!conflicts.empty() && !remote) {
+                    MCGitResult *where = MCGitRunSync(top, NSArgs(GitUi::mergeMessagePathArgs()));
+                    NSString *file = where.ok
+                        ? [NSFromBytes(Bytes(where.output)) stringByTrimmingCharactersInSet:
+                              NSCharacterSet.whitespaceAndNewlineCharacterSet]
+                        : nil;
+                    if (file.length && !file.absolutePath) file = [top stringByAppendingPathComponent:file];
+                    NSString *text = file.length ? [NSString stringWithContentsOfFile:file
+                                                                             encoding:NSUTF8StringEncoding
+                                                                                error:nil]
+                                                 : nil;
+                    if (text) message = NSFromBytes(GitUi::mergeMessage(text.UTF8String ?: ""));
+                }
+            }
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (![root isEqualToString:self.root]) return;
+            if (p.args.empty()) {
+                [self say:snap.inRepository ? NSFromBytes(p.refusal) : snap.notice ?: snap.errorText
+                     info:NO];
+                NSBeep();
+                [self actionDone];
+                return;
+            }
+            if (r.ok) {
+                [self say:NSFromBytes(GitUi::mergedText(branch, snap->model, Bytes(r.output))) info:YES];
+            } else if (!conflicts.empty()) {
+                [self say:NSFromBytes(GitUi::mergeConflictText(branch, conflicts)) info:NO];
+                if (message.length && !self->_message.string.length) {
+                    [self->_message setString:message];
+                    [self->_message setNeedsDisplay:YES];
+                    self->_mergeMessageShown = [message copy];
+                }
+                if (self.onMergeConflicts) self.onMergeConflicts(NSFromBytes(conflicts.front()));
+            } else {
+                [self say:MCGitFailureText(r) info:NO];
+            }
+            [self actionDone];
+            [self runRefresh];
+        });
+    });
+}
+
+- (void)abortMerge {
+    NSString *root = self.root;
+    if (!root) return;
+    dispatch_async(_queue, ^{
+        const BOOL merging = MCGitRunSync(root, NSArgs(GitUi::mergeHeadArgs())).ok;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [self runVerb:^GitUi::ActionPlan(MCGitSnapshot *snap) {
+                return GitUi::mergeAbortPlan(snap->model, merging);
+            } after:^(MCGitResult *r, NSString *extra) {
+                (void)extra;
+                // The merge's message, put in the box by Merge Branch…,
+                // goes with it.
+                if (!r.ok || !self->_mergeMessageShown ||
+                    ![self->_message.string isEqualToString:self->_mergeMessageShown])
+                    return;
+                [self->_message setString:@""];
+                [self->_message setNeedsDisplay:YES];
+                self->_mergeMessageShown = nil;
+            } extra:nil];
+        });
+    });
 }
 
 // ------------------------------------------------- pushing and pulling

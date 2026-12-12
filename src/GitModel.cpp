@@ -1251,6 +1251,173 @@ std::string switchedText(const std::string& branch, bool created) {
     return created ? "Created " + branch + " and switched to it." : "Switched to " + branch + ".";
 }
 
+// --------------------------------------------------- merging a branch in
+namespace {
+// "main", or "the detached HEAD", as the words name where a merge lands.
+std::string intoName(const Snapshot& s) {
+    return s.detached || s.branch.empty() ? std::string("the detached HEAD") : s.branch;
+}
+bool remoteHead(const std::string& name) {
+    return name == "HEAD" || (name.size() > 5 && name.compare(name.size() - 5, 5, "/HEAD") == 0);
+}
+}  // namespace
+
+std::vector<BranchItem> mergeItems(const std::string& refsOut, const Snapshot& s) {
+    std::vector<BranchItem> locals, remotes;
+    for (const Git::Ref& r : Git::parseRefs(refsOut)) {
+        if (r.name.empty() || r.name[0] == '-') continue;
+        BranchItem b;
+        b.name = r.name;
+        const std::string hash = Git::shortHash(r.target);
+        if (r.kind == Git::RefKind::Branch) {
+            if (!s.detached && r.name == s.branch) continue;
+            b.detail = hash;
+            locals.push_back(b);
+        } else if (r.kind == Git::RefKind::Remote) {
+            if (remoteHead(r.name)) continue;
+            b.remote = true;
+            b.detail = "remote · " + hash;
+            remotes.push_back(b);
+        }
+    }
+    locals.insert(locals.end(), remotes.begin(), remotes.end());
+    return locals;
+}
+
+std::string mergePlaceholder(const Snapshot& s) {
+    return "Select a branch to merge into " + intoName(s);
+}
+
+ActionPlan mergePlan(const Snapshot& s, const std::string& branch) {
+    ActionPlan p;
+    if (!s.inRepository) { p.refusal = kNoRepo; return p; }
+    if (s.initial || s.headOid.empty()) {
+        p.refusal = "There is no commit to merge into yet: commit first.";
+        return p;
+    }
+    if (branch.empty() || branch[0] == '-') {
+        p.refusal = "Pick a branch to merge.";
+        return p;
+    }
+    const std::vector<std::string> conflicts = conflictPaths(s);
+    if (!conflicts.empty()) {
+        p.refusal = nameList(conflicts) + (conflicts.size() == 1 ? " still has" : " still have") +
+                    " conflicts: resolve and stage " + (conflicts.size() == 1 ? "it" : "them") +
+                    ", then commit, or Abort Merge, before merging again.";
+        return p;
+    }
+    p.args = {"merge", "--no-edit", branch};
+    return p;
+}
+
+std::string mergedText(const std::string& branch, const Snapshot& s, const std::string& out) {
+    const std::string into = intoName(s);
+    if (out.find("Already up to date") != std::string::npos ||
+        out.find("Already up-to-date") != std::string::npos)
+        return into + " already has everything in " + branch + ".";
+    if (out.find("Fast-forward") != std::string::npos)
+        return "Merged " + branch + " into " + into + " by fast-forward.";
+    return "Merged " + branch + " into " + into + ".";
+}
+
+std::vector<std::string> conflictPaths(const Snapshot& s) {
+    std::vector<std::string> out;
+    for (const Row& r : s.rows)
+        if (!r.header && r.unmerged &&
+            std::find(out.begin(), out.end(), r.path) == out.end())
+            out.push_back(r.path);
+    return out;
+}
+
+std::string mergeConflictText(const std::string& branch, const std::vector<std::string>& conflicts) {
+    if (conflicts.empty()) return "Merging " + branch + " stopped before it was done.";
+    return "Merging " + branch + " stopped at conflicts in " + nameList(conflicts) +
+           ". Resolve each (Keep Current, Keep Incoming or Keep Both), stage it, then commit "
+           "with the message in the box; or Abort Merge to put everything back.";
+}
+
+std::vector<std::string> mergeMessagePathArgs() {
+    return {"rev-parse", "--git-path", "MERGE_MSG"};
+}
+
+std::string mergeMessage(const std::string& text) {
+    std::string kept;
+    size_t start = 0;
+    while (start < text.size()) {
+        size_t nl = text.find('\n', start);
+        if (nl == std::string::npos) nl = text.size();
+        std::string line = text.substr(start, nl - start);
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (line.empty() || line[0] != '#') kept += line + "\n";
+        start = nl + 1;
+    }
+    return trim(kept);
+}
+
+std::vector<std::string> mergeHeadArgs() {
+    return {"rev-parse", "-q", "--verify", "MERGE_HEAD"};
+}
+
+ActionPlan mergeAbortPlan(const Snapshot& s, bool merging) {
+    ActionPlan p;
+    if (!s.inRepository) { p.refusal = kNoRepo; return p; }
+    if (!merging) { p.refusal = "No merge is under way."; return p; }
+    p.args = {"merge", "--abort"};
+    p.question = "Abort the merge?";
+    p.detail = "The files go back to how they were before the merge began, and any conflicts "
+               "you resolved since are lost.";
+    p.button = "Abort Merge";
+    p.doneText = "Aborted the merge; the files are as they were before it.";
+    return p;
+}
+
+// ------------------------------------------------- a worktree of a branch
+std::vector<std::string> checkedOutBranches(const std::string& porcelain) {
+    std::vector<std::string> out;
+    const std::string mark = "branch refs/heads/";
+    size_t start = 0;
+    while (start < porcelain.size()) {
+        size_t nl = porcelain.find_first_of(std::string("\n\0", 2), start);
+        if (nl == std::string::npos) nl = porcelain.size();
+        const std::string line = porcelain.substr(start, nl - start);
+        if (line.compare(0, mark.size(), mark) == 0) out.push_back(line.substr(mark.size()));
+        start = nl + 1;
+    }
+    return out;
+}
+
+std::vector<std::string> localBranchNames(const std::string& refsOut) {
+    std::vector<std::string> out;
+    for (const Git::Ref& r : Git::parseRefs(refsOut))
+        if (r.kind == Git::RefKind::Branch) out.push_back(r.name);
+    return out;
+}
+
+std::vector<BranchItem> worktreeItems(const std::string& refsOut, const Snapshot& s,
+                                      const std::vector<std::string>& checkedOut) {
+    std::vector<BranchItem> out;
+    for (const Git::Ref& r : Git::parseRefs(refsOut)) {
+        if (r.kind != Git::RefKind::Branch || r.name.empty() || r.name[0] == '-') continue;
+        if (!s.detached && r.name == s.branch) continue;
+        if (std::find(checkedOut.begin(), checkedOut.end(), r.name) != checkedOut.end()) continue;
+        BranchItem b;
+        b.name = r.name;
+        b.detail = Git::shortHash(r.target);
+        out.push_back(b);
+    }
+    return out;
+}
+
+std::string createWorktreeLabel(const std::string& typed, const std::vector<std::string>& localNames,
+                                const Snapshot& s) {
+    const std::string name = newBranchName(typed);
+    if (name.empty()) return "";
+    if (std::find(localNames.begin(), localNames.end(), name) != localNames.end()) return "";
+    std::string from = s.detached ? std::string("the detached HEAD")
+                                  : s.branch.empty() ? std::string("HEAD") : s.branch;
+    return "Create worktree on new branch “" + name + "” from " + from;
+}
+
 // ------------------------------------------------ pushing and pulling
 std::vector<std::string> remoteArgs() { return {"remote"}; }
 

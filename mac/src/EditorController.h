@@ -85,6 +85,9 @@
 - (void)gitClean:(id)sender;      // Discard Changes: the panel's row, else the file on show
 - (void)gitUndoDiscard:(id)sender;
 - (void)gitCheckout:(id)sender;   // the branch picker, in the palette
+- (void)gitMerge:(id)sender;      // Merge Branch…: a branch picker, then merge --no-edit
+- (void)gitMergeAbort:(id)sender; // Abort Merge, after asking
+- (void)gitCreateWorktree:(id)sender;   // Create Worktree…, in .claude/worktrees
 - (BOOL)validateGitItem:(NSMenuItem *)item enabled:(BOOL *)enabled;
 @end
 

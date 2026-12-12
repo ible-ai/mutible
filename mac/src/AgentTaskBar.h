@@ -1,4 +1,5 @@
-// AgentTaskBar.h — Objective-C++. New Agent Task (Edit > New Agent Task…,
+// AgentTaskBar.h — Objective-C++. New Agent Task (Edit or View > Source
+// Control > New Agent Task…,
 // Option+Shift+Cmd+A): a Claude Code session on a fresh git worktree in one
 // step. A bar across the top of the right pane, as Request a Change's is,
 // takes a prompt (a box that wraps and grows; Return starts, Shift or
