@@ -29,9 +29,11 @@
 #import <Quartz/Quartz.h>
 #import <WebKit/WebKit.h>
 #include <libproc.h>
+#include <mach/mach_time.h>
 #include <objc/message.h>
 #include <signal.h>
 #include <sys/resource.h>
+#include <vector>
 
 namespace {
 
@@ -83,6 +85,85 @@ pid_t WebProcess(WKWebView *web) {
 }
 
 BOOL Gone(pid_t pid) { return pid > 0 && kill(pid, 0) != 0 && errno == ESRCH; }
+
+// A process's threads at a look: whether one is runnable (ps's R), and its
+// CPU time so far in milliseconds.
+bool Runnable(pid_t pid, double *cpuMs) {
+    struct proc_taskallinfo ti = {};
+    if (proc_pidinfo(pid, PROC_PIDTASKALLINFO, 0, &ti, sizeof ti) != (int)sizeof ti) return false;
+    static mach_timebase_info_data_t tb;
+    if (!tb.denom) mach_timebase_info(&tb);
+    *cpuMs = (double)(ti.ptinfo.pti_total_user + ti.ptinfo.pti_total_system) * tb.numer / tb.denom / 1e6;
+    return ti.ptinfo.pti_numrunning > 0;
+}
+
+}  // namespace
+
+// The WebKit processes of pages the browser let go, watched until they
+// end. Once the web view is freed WebKit closes the page and the process
+// exits by itself, but it runs at background priority (4) by then, so on
+// a Mac whose CPUs are all taken it can wait half a minute and more for
+// the CPU to do it (2026-12-12: with 32 busy loops added, at load 95 to
+// 175, every run timed out with all six runnable at priority 4 and none
+// of them given a millisecond in 20 s; stopping those loops, all six were
+// gone within 2.5 s). So a process also counts as on its way out when it
+// has been runnable at every look for kStarvedFor while getting under
+// kStarvedCpuMs of CPU: it has work to do and is not given the CPU. On a
+// quiet Mac the processes are gone within a second, and one WebKit kept
+// sits idle (nothing runnable) and fails the wait; on a loaded one a kept
+// page's process has work queued too and counts (checked with the views
+// leaked on purpose), so there the views-freed wait is the one that holds.
+@interface MCExitWatch : NSObject
+- (instancetype)initWithPids:(NSArray<NSNumber *> *)pids;
+- (BOOL)done;
+@property(nonatomic, readonly) NSUInteger waitingForCpu;
+@end
+
+@implementation MCExitWatch {
+    std::vector<pid_t> _pids;
+    std::vector<double> _since, _cpuThen;   // the run of runnable looks; -1: none
+}
+static const double kStarvedFor = 3.0, kStarvedCpuMs = 50;
+
+- (instancetype)initWithPids:(NSArray<NSNumber *> *)pids {
+    if ((self = [super init])) {
+        for (NSNumber *p in pids) _pids.push_back(p.intValue);
+        _since.assign(_pids.size(), -1);
+        _cpuThen.assign(_pids.size(), 0);
+    }
+    return self;
+}
+
+- (BOOL)done {
+    const double now = NSProcessInfo.processInfo.systemUptime;
+    BOOL all = YES;
+    _waitingForCpu = 0;
+    for (size_t i = 0; i < _pids.size(); i++) {
+        if (Gone(_pids[i])) continue;
+        double cpu = 0;
+        if (!Runnable(_pids[i], &cpu)) {
+            _since[i] = -1;
+            all = NO;
+            continue;
+        }
+        if (_since[i] < 0) {
+            _since[i] = now;
+            _cpuThen[i] = cpu;
+        }
+        if (cpu - _cpuThen[i] >= kStarvedCpuMs) {   // given the CPU: a new run of looks
+            _since[i] = now;
+            _cpuThen[i] = cpu;
+        }
+        if (now - _since[i] >= kStarvedFor)
+            _waitingForCpu++;
+        else
+            all = NO;
+    }
+    return all;
+}
+@end
+
+namespace {
 
 WKWebView *ShownWeb(BrowserView *b) { return [b valueForKey:@"web"]; }
 NSTextField *UrlBar(BrowserView *b) { return [b valueForKey:@"urlBar"]; }
@@ -302,7 +383,11 @@ MC_GUI_SUITE(browser_tabs) {
         GCHECK([c.browser webViewOfTab:0] == nil);
         GCHECK_EQ_STR(c.currentPath.lastPathComponent, @"two.txt");
     });
-    MCGuiWait(@"A's WebKit process ends with its page", 15, ^BOOL { return Gone(pidA); });
+    __block MCExitWatch *exitA = nil;
+    MCGuiWait(@"A's WebKit process ends with its page (or waits for the CPU to)", 15, ^BOOL {
+        if (!exitA) exitA = [[MCExitWatch alloc] initWithPids:@[@(pidA)]];
+        return [exitA done];
+    });
 
     // ------------------------------------------------------- closing
     MCGuiWait(@"B is back", 20, ^BOOL { return Loaded(c.browser, @"B"); });
@@ -505,6 +590,8 @@ MC_GUI_SUITE(browser_tabs) {
 
     // ------------------------------------------------- memory
     __block NSMutableArray<NSNumber *> *pids = [NSMutableArray array];
+    NSPointerArray *suspended = [NSPointerArray weakObjectsPointerArray];
+    __block MCExitWatch *exits = nil;
     __block uint64_t appAllLive = 0;
     __block double allLive = 0;
     MCGuiStep(@"eight heavy tabs, all of them live for the measurement", ^{
@@ -543,14 +630,26 @@ MC_GUI_SUITE(browser_tabs) {
         MCGuiNote(@"eight live pages: %lu WebKit processes, %.1f MB; mutible %.1f MB",
                   (unsigned long)seen.count, allLive, appAllLive / 1048576.0);
         GCHECK(seen.count >= 2);
+        for (NSUInteger i = 0; i < 6; i++) [suspended addPointer:(__bridge void *)[b webViewOfTab:i]];
         b.liveLimit = 2;   // the default
         GCHECK(b.livePageCount == 2);
         GCHECK([b webViewOfTab:7] != nil && [b webViewOfTab:6] != nil);
+        exits = [[MCExitWatch alloc] initWithPids:[pids subarrayWithRange:NSMakeRange(0, 6)]];
     });
-    MCGuiWait(@"the six suspended pages' processes end", 20, ^BOOL {
-        for (NSUInteger i = 0; i < 6; i++)
-            if (!Gone(pids[i].intValue)) return NO;
-        return YES;
+    // The browser's part: nothing keeps the six web views (they go with
+    // the run loop's autorelease pool, whatever the load).
+    MCGuiWait(@"the six suspended pages' web views are freed", 5, ^BOOL {
+        return suspended.allObjects.count == 0;   // allObjects skips the freed
+    });
+    // WebKit's and the system's: their processes end, or are runnable and
+    // waiting for the CPU to (MCExitWatch).
+    MCGuiWait(@"the six suspended pages' processes end (or wait for the CPU to)", 20, ^BOOL {
+        return [exits done];
+    });
+    MCGuiStep(@"how many were still waiting for the CPU", ^{
+        if (exits.waitingForCpu)
+            MCGuiNote(@"%lu of the six suspended pages' processes still waiting for the CPU to exit",
+                      (unsigned long)exits.waitingForCpu);
     });
     MCGuiPause(1.0);   // as above: memory settling before a measurement
     MCGuiStep(@"memory with two live pages", ^{
