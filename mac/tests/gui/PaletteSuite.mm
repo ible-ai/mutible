@@ -1,7 +1,8 @@
 // PaletteSuite.mm — `make guitest SUITES=palette`: the palette over the
 // window. Shift+Cmd+P lists the menu's commands with their keys, a fuzzy
 // query ranks word starts first, Return runs the command and puts the
-// keyboard back, and the command comes first next time; Cmd+P lists the
+// keyboard back, and the command comes first next time; a command's
+// other names find it ("keymap" Keyboard Shortcuts…); Cmd+P lists the
 // folder's files and opens one, the keyboard in its text even when the
 // tree had it (and Go to Symbol from the tree too); Ctrl+G goes to a line
 // and column; Esc
@@ -91,6 +92,28 @@ MC_GUI_SUITE(palette) {
         GCHECK(Palette(c) == nil);
         GCHECK([[c valueForKey:@"terminalVisible"] boolValue] == now);
         GCHECK(c.window.firstResponder == Text(c));
+    });
+    // Round 13's walkers typed these, found nothing, and concluded there
+    // was no keymap: each finds Keyboard Shortcuts… first by its other
+    // names (Commands::paletteWords), and "preferences" finds Settings….
+    MCGuiStep(@"\"keymap\", \"keybindings\" and \"preferences\" find their commands", ^{
+        GCHECK(MCGuiPerformMenuKey(c.window, 35, NSEventModifierFlagCommand | NSEventModifierFlagShift,
+                                   nil, nil));
+        GCHECK(Palette(c) != nil);
+        for (NSString *q in @[ @"keymap", @"keybindings", @"keyboard shortcuts",
+                               @"open keyboard shortcuts" ]) {
+            Command(c, @selector(selectAll:));
+            Type(c, [@">" stringByAppendingString:q]);
+            NSString *got = Selected(c);
+            if (![got isEqualToString:@"mutible > Keyboard Shortcuts…"])
+                NSLog(@"\"%@\" selects %@", q, got);
+            GCHECK_EQ_STR(got, @"mutible > Keyboard Shortcuts…");
+        }
+        Command(c, @selector(selectAll:));
+        Type(c, @">preferences");
+        GCHECK_EQ_STR(Selected(c), @"mutible > Settings…");
+        Command(c, @selector(cancelOperation:));
+        GCHECK(Palette(c) == nil);
     });
     // ------------------------------------------------------- Quick Open
     MCGuiStep(@"Cmd+P: the folder's files", ^{

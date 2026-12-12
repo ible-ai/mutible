@@ -205,6 +205,18 @@ found through that list.
   it, `allowsKeyEquivalentWhenHidden`). Errors join the settings errors in the
   status bar; the hints, the palette and mutible > Keyboard Shortcuts… (which
   writes the file, every command commented out, the first time) follow it.
+- **Finding keys.conf** (2026-12-12, round 13: both blind walkers decided
+  mutible had "no keymap" after searching settings.conf and the palette):
+  settings.conf's default text says near its top that shortcuts are in
+  keys.conf and how Keyboard Shortcuts… is reached, and the palette finds a
+  command by other names, never shown (`Commands::paletteWords`, matched
+  through `CommandPalette::Entry::words`: a word counts as a prefix, at word
+  starts or in one run, never scattered, and only when it beats the label).
+  Keyboard Shortcuts… has VS Code's "Preferences: Open Keyboard Shortcuts",
+  keybindings, keymap, hotkeys and keys.conf; Settings… preferences;
+  Choose Theme… color theme. Both ports fill the words from the registry id
+  (the Mac by `MCKeymapCommandForMenuItem`); `commands:palette-words` and
+  the palette suite hold what people type to the command it should find.
 - The key monitor asks `MCKeymapHandleKeyDown` first, which runs a command
   (validated as its menu item would be) when it is Global (Ctrl+` and
   Ctrl+Shift+`, the Menu key, Cmd+keypad 0, Option+] and [ during a tour); when

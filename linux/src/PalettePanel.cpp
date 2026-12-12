@@ -555,6 +555,8 @@ void PalettePanel::collectCommands() {
         e.label = Lsp::toUtf16(cmd.label);
         e.title = Lsp::toUtf16(cmd.title);
         e.id = id;
+        // Other names it is found by ("keymap" for Keyboard Shortcuts…).
+        for (const std::string& w : Commands::paletteWords(id)) e.words.push_back(Lsp::toUtf16(w));
         entries_.push_back(std::move(e));
         commands_.push_back(std::move(cmd));
     }

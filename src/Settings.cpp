@@ -1820,6 +1820,12 @@ const char* Settings::defaultFileText() {
 # Colors are #RRGGBB, or #RRGGBBAA with an alpha channel. Opacity is a number
 # from 0 to 1, or a percentage such as 80%. Opacity applies to a panel's
 # background only, so text stays solid while the desktop shows through.
+#
+# Keyboard shortcuts are not set here but in keys.conf, beside this file.
+# Keyboard Shortcuts… opens it: in the mutible menu on a Mac, the Edit menu
+# on Linux, or the command palette (type "keyboard shortcuts" or "keymap").
+# The first time, it is written with every command, its ID and its keys,
+# commented out; the IDs are VS Code's where VS Code has the command.
 
 # The color theme, one of VS Code's built-in themes: dark-modern (VS Code's
 # own default, and mutible's), dark-plus, monokai, solarized-dark,

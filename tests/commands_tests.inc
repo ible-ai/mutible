@@ -762,3 +762,46 @@ static void testCommandsReadme() {
             CHECK(found);
         }
 }
+
+// The palette's other names (Commands::paletteWords) over the whole
+// registry: round 13's walkers typed words like "keymap", found nothing,
+// and concluded mutible had no keymap.
+static void testCommandsPaletteWords() {
+    using namespace Commands;
+    GROUP("commands:palette-words");
+    const char *keysId = "workbench.action.openGlobalKeybindings";
+    CHECK(find(keysId) != nullptr);
+    CHECK(find("workbench.action.openSettings") != nullptr);
+    CHECK(find("workbench.action.selectTheme") != nullptr);
+    CHECK(paletteWords("workbench.action.files.save").empty());
+    size_t withWords = 0;
+    std::vector<CommandPalette::Entry> entries;
+    std::vector<std::string> ids;
+    for (const Command &c : all()) {
+        CommandPalette::Entry e;
+        e.title = Lsp::toUtf16(c.title);
+        e.label = Lsp::toUtf16(c.menu) + u" > " + e.title;
+        e.id = c.id;
+        for (const std::string &w : paletteWords(c.id)) {
+            e.words.push_back(Lsp::toUtf16(w));
+            CHECK(!w.empty());
+        }
+        if (!e.words.empty()) withWords++;
+        entries.push_back(e);
+        ids.push_back(c.id);
+    }
+    CHECK(withWords == 3);   // every row of the table names a command
+    // What people type for the keymap finds Keyboard Shortcuts… first.
+    for (const char16_t *q : {u"keyboard shortcuts", u"keybindings", u"key bindings", u"keymap",
+                              u"shortcuts", u"open keyboard shortcuts", u"hotkeys", u"keys.conf"}) {
+        std::vector<CommandPalette::Match> v = CommandPalette::rank(entries, q, {});
+        const bool ok = !v.empty() && ids[v[0].index] == keysId;
+        if (!ok)
+            std::printf("  \"%s\" finds %s first\n", Lsp::toUtf8(q).c_str(),
+                        v.empty() ? "nothing" : ids[v[0].index].c_str());
+        CHECK(ok);
+    }
+    // Settings… under VS Code's and the old Mac name for it.
+    std::vector<CommandPalette::Match> v = CommandPalette::rank(entries, u"preferences", {});
+    CHECK(!v.empty() && ids[v[0].index] == "workbench.action.openSettings");
+}

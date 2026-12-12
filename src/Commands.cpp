@@ -6,6 +6,7 @@
 #include <cctype>
 #include <cstring>
 #include <set>
+#include <utility>
 
 namespace Commands {
 
@@ -945,6 +946,21 @@ const Command* findBySelector(const std::string& selector, int tag) {
     for (const Command& c : all())
         if (c.selector && selector == c.selector && c.tag == tag) return &c;
     return nullptr;
+}
+
+std::vector<std::string> paletteWords(const std::string& id) {
+    // Each id once, a command of all() (commands:palette-words checks both).
+    static const std::vector<std::pair<const char*, std::vector<std::string>>> table = {
+        {"workbench.action.openGlobalKeybindings",
+         {"Preferences: Open Keyboard Shortcuts", "keybindings", "key bindings", "keymap",
+          "hotkeys", "keys.conf"}},
+        {"workbench.action.openSettings",
+         {"Preferences: Open Settings", "preferences", "settings.conf"}},
+        {"workbench.action.selectTheme", {"Preferences: Color Theme", "color theme"}},
+    };
+    for (const auto& row : table)
+        if (id == row.first) return row.second;
+    return {};
 }
 
 namespace {

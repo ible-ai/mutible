@@ -27,6 +27,14 @@ struct Entry {
     std::u16string label;   // "View > Toggle Terminal": matched and shown
     std::u16string title;   // "Toggle Terminal": the item's own title
     std::string id;         // the key in the recent list (the label, UTF-8)
+    // Other names the entry is found by, never shown: VS Code's title where
+    // it differs, and what people call the thing ("keybindings" and
+    // "keymap" for Keyboard Shortcuts…, Commands::paletteWords). A word
+    // counts only when the query starts it or is found in it at word starts
+    // or in one run, never scattered, and only when it does better than
+    // the label; its match has no positions, since the label shows nothing
+    // of it.
+    std::vector<std::u16string> words;
 };
 
 // How good a match is, best first. Within a tier the most recently run
