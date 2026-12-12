@@ -11985,6 +11985,7 @@ static void testMultiCaretOccurrences() {
 #include "runnables_tests.inc"
 #include "spell_check_tests.inc"
 #include "process_env_tests.inc"
+#include "login_shell_tests.inc"
 #include "rename_tests.inc"
 #include "window_title_tests.inc"
 #include "sidebar_panels_tests.inc"
@@ -12190,6 +12191,7 @@ int main() {
     testLspInlayHints();
     testLspSemanticTokens();
     testProcessEnv();
+    testLoginShell();
     testRename();
     testWindowTitle();
     testRemoteCache();
