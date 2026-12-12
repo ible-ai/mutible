@@ -858,6 +858,14 @@ const std::vector<Command>& all() {
         {"mutible.tour.previous", "Previous Tour Stop", "Navigate", "alt+[", A,
          "previousTourStop:", 0, Global, nullptr},
 
+        // ---- Window (the Mac's standard menu, NSApp.windowsMenu, which
+        // lists every window by its title; round 13's walker found none)
+        {"workbench.action.minimizeWindow", "Minimize", "Window", "cmd+m", A,
+         "performMiniaturize:", 0, 0, nullptr},
+        {"mutible.window.zoom", "Zoom", "Window", "", A, "performZoom:", 0, 0, nullptr},
+        {"mutible.window.bringAllToFront", "Bring All to Front", "Window", "", A,
+         "arrangeInFront:", 0, 0, nullptr},
+
         // ---- keys the views handle themselves (not remappable yet)
         // VS Code's Mac keys: Option+Up/Down move lines, Shift+Option+Up/Down
         // copy them, Cmd+Up/Down go to the file's start and end (Cmd+Home

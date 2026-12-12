@@ -92,6 +92,54 @@ static void testWindowTitle() {
         CHECK(title(in) == "● ~/work/src/main.cpp — mutible  3 of 4 done");
     }
 
+    GROUP("window-title:folder");
+    {
+        // The Mac's (nameFolder): the folder's name after what the window
+        // shows, so a window per worktree can be told apart in the Window
+        // menu while each shows the same page.
+        using namespace WindowTitle;
+        Input in;
+        in.nameFolder = true;
+        in.folder = "/Users/me/ws3";
+        in.home = "/Users/me";
+        CHECK(title(in) == "ws3 — mutible");   // no tab: the name once
+        in.path = "/Users/me/ws3/src/money.ts";
+        CHECK(title(in) == "src/money.ts — ws3 — mutible");
+        in.dirty = true;
+        in.detail = "  [Preview]";
+        CHECK(title(in) == "● src/money.ts — ws3 — mutible  [Preview]");
+        in.dirty = false;
+        in.detail.clear();
+        in.path = "/Users/me/notes/todo.md";
+        CHECK(title(in) == "~/notes/todo.md — ws3 — mutible");
+        // A file named as its folder is still a file.
+        in.path = "/Users/me/ws3/ws3";
+        CHECK(title(in) == "ws3 — ws3 — mutible");
+        in.path.clear();
+        in.untitled = true;
+        CHECK(title(in) == "Untitled-1 — ws3 — mutible");
+        in.untitled = false;
+        in.focus = Focus::Browser;
+        in.pane = "shop dashboard";
+        CHECK(title(in) == "shop dashboard — ws3 — mutible");
+        in.pane.clear();
+        CHECK(title(in) == "ws3 — mutible");
+        in.focus = Focus::Terminal;
+        in.pane = "zsh";
+        CHECK(title(in) == "zsh — ws3 — mutible");
+        // No folder (a window that has none): what it shows alone.
+        in.folder.clear();
+        CHECK(title(in) == "zsh — mutible");
+        in.pane.clear();
+        CHECK(title(in) == "mutible");
+        // Over SSH the host and path stand where the folder's name would.
+        in.focus = Focus::Document;
+        in.folder = "/home/eric/proj";
+        in.remote = "pi:~/proj";
+        in.path = "/home/eric/proj/src/main.c";
+        CHECK(title(in) == "src/main.c — pi:~/proj — mutible");
+    }
+
     GROUP("window-title:remote");
     {
         // A window over SSH (stage 8): its host and path after what it
