@@ -28,6 +28,7 @@
     // first use; the tabs say whether they want it.
     MCMarkdownSidePreview *_sidePreview;
     __weak MCTab *_sidePreviewTab;         // whose page it holds, nil for none
+    BOOL _sideBesidePage;                  // laid out beside a diff (sidePreviewHeld)
     NSUInteger _sidePageGeneration;        // the pause in typing being rendered
 }
 @end

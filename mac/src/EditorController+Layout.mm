@@ -602,6 +602,10 @@ static const CGFloat kSideSnapDistance = 16;   // bar this close to a side hides
     BOOL showCompare = showEditor && self.compareView != nil && self.isDiff &&
                        _activeTab.comparison != nil;
     BOOL showPage = showEditor && self.isDiff && _activeTab.page != nil;
+    // A Markdown tab's page beside its source stays beside a diff or page
+    // opened over it (sidePreviewHeld), which takes the rest.
+    editorRect = [self layoutSidePreviewBesidePageIn:editorRect editorShown:showEditor];
+    editorRect = [self layoutPageSideBesidePageIn:editorRect editorShown:showEditor];
     for (MCTab *t in [self tabs]) {
         if (!t.page) continue;
         NSView *v = t.page.pageView;
