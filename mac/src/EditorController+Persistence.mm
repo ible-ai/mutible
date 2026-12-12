@@ -1102,6 +1102,28 @@ static NSString *MCTabEncodingName(MCTab *t) {
 // window comes forward, and the status bar says so once.
 static const unsigned long long kFollowLiveBytes = 8ull * 1024 * 1024;
 
+// `edit`, made from a block on the main queue (a clean tab following its
+// file), as one undo step of its own. Outside an event, the group
+// NSUndoManager opens by event stays open until the next event ends: two
+// reloads while the user reads the file, or a reload and the next
+// keystroke, were one step, undone together (PR #411 found it in a large
+// file's appends; every clean tab's reload had it too, 2026-12-12). So
+// the edit gets a group of its own with grouping by event off, and no
+// event group is opened at all. Closing the event group by hand instead
+// (#411's way) left the manager sure it was still open: the next
+// registration before an event ended, the user's keystroke after an
+// agent's write, raised "must begin a group before registering undo".
+// Inside a group already (an event's), the edit joins it.
+static BOOL MCUndoStepOfItsOwn(NSUndoManager *um, BOOL (^edit)(void)) {
+    if (!um.groupsByEvent || um.groupingLevel > 0) return edit();
+    um.groupsByEvent = NO;
+    [um beginUndoGrouping];
+    const BOOL done = edit();
+    [um endUndoGrouping];
+    um.groupsByEvent = YES;
+    return done;
+}
+
 // A clean tab on show whose file only grew (lines appended to a log: the
 // old bytes untouched, MCReadDiskGrowth): the new text goes at the end as
 // one undo step, "Reload from Disk", without reading the file or copying
@@ -1131,19 +1153,12 @@ static const unsigned long long kFollowLiveBytes = 8ull * 1024 * 1024;
     t.savedText = [grown copy];
     t.diskReadGeneration++;   // any read still out is older than this
     t.hostChanged = NO;
-    // A step of its own. This runs from a block on the main queue, in no
-    // event, so the group NSUndoManager opens by event stays open until
-    // the next event ends: two appends while the user reads the log, or an
-    // append and the next keystroke, were one step, undone together. So
-    // the group left open is closed before the edit (only an edit outside
-    // an event can have left it) and the one this edit opens after it.
-    NSUndoManager *um = tv.undoManager;
-    const BOOL byEvent = um.groupsByEvent && um.groupingLevel <= 1;
-    if (byEvent && um.groupingLevel == 1) [um endUndoGrouping];
-    const BOOL replaced = [tv replaceRanges:@[ [NSValue valueWithRange:NSMakeRange(length, 0)] ]
-                                withStrings:@[ g.appended ]
-                                 actionName:@"Reload from Disk"];
-    if (byEvent && um.groupingLevel == 1) [um endUndoGrouping];
+    // A step of its own: this runs from a block on the main queue.
+    const BOOL replaced = MCUndoStepOfItsOwn(tv.undoManager, ^BOOL {
+        return [tv replaceRanges:@[ [NSValue valueWithRange:NSMakeRange(length, 0)] ]
+                     withStrings:@[ g.appended ]
+                      actionName:@"Reload from Disk"];
+    });
     if (!replaced) {
         t.savedText = saved;
         return NO;
@@ -1247,16 +1262,26 @@ static const unsigned long long kFollowLiveBytes = 8ull * 1024 * 1024;
     t.gone = NO;
     t.folds = nil;
     [t.latex forgetEdits];
+    // Each reload is one undo step, never joined with the reload before it
+    // or the typing after it: from FSEvents this runs from a block on the
+    // main queue (MCUndoStepOfItsOwn).
     if (t == _activeTab && self.textView.editable && !t.showingMessage) {
-        if (!diff || ![self replaceSourceWithDiff:diff actionName:@"Reload from Disk"])
-            [self replaceSourceWithText:fresh actionName:@"Reload from Disk"];
+        MCUndoStepOfItsOwn(self.textView.undoManager, ^BOOL {
+            return (diff && [self replaceSourceWithDiff:diff actionName:@"Reload from Disk"]) ||
+                   [self replaceSourceWithText:fresh actionName:@"Reload from Disk"];
+        });
         self.sourceText = self.textView.string;
     } else {
         // A tab in the background (or a preview): its text now, the old
         // text a Cmd+Z away once it is shown.
         NSString *old = t.sourceText ?: @"";
         t.sourceText = fresh;
-        if (![old isEqualToString:fresh]) [self registerReloadUndoForTab:t text:old];
+        NSUndoManager *um = t.undoManager;
+        if (![old isEqualToString:fresh])
+            MCUndoStepOfItsOwn(um, ^BOOL {
+                [self registerReloadUndoForTab:t text:old];
+                return YES;
+            });
         if (t == _activeTab) [self refreshDisplayKeepingPage];
         else [self.lsp tabsChanged];   // the server gets the disk's text for it too
     }

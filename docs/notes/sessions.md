@@ -219,8 +219,19 @@ found through that list.
   main-queue block, in no event, leaves NSUndoManager's event group open
   until the next event ends, so two appends while idle, or an append and
   the next keystroke, were one undo step (2026-12-11, PR #411's nightly
-  run); `appendDiskGrowth:` closes the open group before and after its
-  edit. On show or focus
+  run). Every clean tab's reload had it too, a small file's on show (its
+  diff through `replaceSourceWithDiff:`) and one in the background (its
+  own undo action on the tab's manager): an agent's three writes and the
+  user's next keystroke were one Cmd+Z (2026-12-12, after #411's note).
+  `MCUndoStepOfItsOwn` (+Persistence) gives the edit a group of its own
+  with `groupsByEvent` off, so no event group opens at all. #411's way,
+  closing the event group by hand before and after the edit, left the
+  manager sure its event group was still open: the next registration
+  before an event ended (the keystroke after an agent's write) raised
+  "must begin a group before registering undo". `appendDiskGrowth:` and
+  `takeDiskRead:intoCleanTab:diff:` both go through it; save checks three
+  writes and the typing after them, then four Cmd+Z, and two writes to a
+  tab in the background. On show or focus
   (`reloadCleanTab:`) the file is read on the main thread. The
   new text goes in as one undo step, "Reload from Disk", keeping caret, top
   line and the steps before it (`replaceSourceWithText:`, or for a tab not on
@@ -530,7 +541,7 @@ Each trap's first sentence, in the order it appears above; the whole
 text is in place in its section.
 
 - Tabs, sessions and the disk (Mac): **Traps**: never move the mirror's layout manager with `replaceTextStorage:`, which carries every layout manager of the storage, the editor's too (`removeLayoutManager:` then `addLayoutManager:`); the mirror must let go of the editor's storage before its whole text is replaced (`MCSourceStorage willReplaceAll`, and `editorWillShowTab:` ...
-- Tabs, sessions and the disk (Mac): Trap: an edit made from a main-queue block, in no event, leaves NSUndoManager's event group open until the next event ends, so two appends while idle, or an append and the next keystroke, were one undo step.
+- Tabs, sessions and the disk (Mac): Trap: an edit made from a main-queue block, in no event, leaves NSUndoManager's event group open until the next event ends, so two appends while idle, or an append and the next keystroke, were one undo step (every clean tab's reload too); closing that group by hand made the next keystroke raise, so `MCUndoStepOfItsOwn` turns grouping by event off around the edit.
 - Backups, hot exit and auto-save (Mac): Trap: the focus-change save and the delay's debounce shared a selector and `updateTitle` cancelled the save after a tab switch; nothing may cancel `autoSaveNow`.
 - Backups by window (round 10's item 1): `plan` kept the newest backup of a file and listed the rest to delete, and the first window back on a folder planned for the whole folder, so after hot exit one of two windows' unsaved text in one file was deleted unseen, and the first window took the other's other files. A backup is deleted only once its text is back or saved; a planner never lists any to delete, and a window takes only its own and those of no window still to come back. GTK had the same until linux/HANDOFF.md item 124, and there a document held by the session's host also removed a backup of its file unread; it now goes only when its text is the held document's.
 - Encodings (round 10's item 2): "not valid UTF-8" is not "not UTF-8". One stray byte made `readsAsWindows1252` read a whole UTF-8 file as Windows-1252, and the first character Windows-1252 lacks saved it as UTF-8, every character encoded twice. A new decoding rule must keep both directions byte for byte (`encoding:*` round-trips random bytes through `decodeFileText` and `encodeFileText`).
