@@ -4121,8 +4121,9 @@ void testSettings() {
     // editor.session-web-idle-minutes, and editor.wrapping-indent, and
     // terminal.mac-style-keys, and terminal.close-on-exit, and
     // files.hot-exit, and workbench.sidebar-icons, and workbench.font-size
-    // with the nine panels' font-size keys.
-    CHECK(std::count(keys.begin(), keys.end(), '\n') == 157);
+    // with the nine panels' font-size keys, and lsp.idle-minutes with
+    // lsp.rust.idle-minutes and lsp.cpp.idle-minutes.
+    CHECK(std::count(keys.begin(), keys.end(), '\n') == 160);
     {
         GROUP("settings:key-table");
         // Every key of the table is documented in the default file (a new
@@ -11954,6 +11955,7 @@ static void testMultiCaretOccurrences() {
 #include "session_typeset_tests.inc"
 #include "lsp_trust_tests.inc"
 #include "lsp_clangd_tests.inc"
+#include "lsp_idle_tests.inc"
 #include "multiedit_tests.inc"
 #include "edit_batch_tests.inc"
 #include "folder_search_tests.inc"
@@ -12184,6 +12186,7 @@ int main() {
     testSessionTypeset();
     testLspProjectCode();
     testLspClangdFlags();
+    testLspIdle();
     testMultiEdit();
     testEditBatch();
     testFolderSearchParallel();

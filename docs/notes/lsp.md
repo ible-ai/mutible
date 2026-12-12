@@ -17,7 +17,8 @@ kind, its method and capability entry to `LspClient.cpp`:
 - `LspProtocol.cpp`: framing, `Reader`, `progressText`.
 - `LspText.cpp`: positions, `PositionIndex`, UTF-8/UTF-16, URIs, `lineOf`.
 - `LspServers.cpp`: languages, commands, the second server, `offers`,
-  routing, the status line, Python servers, `configurationSection`.
+  routing, the status line, idle windows (`idleVerdict`), Python servers,
+  `configurationSection`.
 - `LspDiagnostics.cpp`: publishes, `diagnosticSpans`, `DiagnosticStore`,
   Problems rows, `diagnosticsInRange`.
 - `LspCompletion.cpp`: completion (parse, resolve, filter, accept, late
@@ -169,6 +170,43 @@ click elsewhere in the window cancels. Checked by `lsp_popups`.
   work begun on a running server stands in for "no problems" in
   `Lsp::statusLine` and is a line on the server's card; redraws coalesce to
   one a run-loop turn.
+- **Idle windows** (2026-12-10, `Lsp+Idle.mm`, core `Lsp::idleVerdict`,
+  `lsp:idle-*`, `make guitest SUITES=lsp_idle`; round 13's measurement:
+  eight agent windows with one `.ts` file each held about 3 GB of
+  TypeScript servers re-checking for no one). A window's servers stop
+  once it goes unused for `lsp.idle-minutes` (15; fractions allowed, 0
+  never; `lsp.<server>.idle-minutes` for one server, a second server
+  following its language's; rust and cpp 0 unless their own line says,
+  `Settings::lspIdleMinutes`), and never while one reports progress
+  (`Client::progress()`, so 60 s stale work does not hold it), has
+  requests out (`pendingRequests`), or an edit is in flight
+  (`_applyingEdit`, the rename box, a quick fix's command, a completion's
+  late edits); busy, it is looked at again in 30 s. **Use** is the window
+  becoming key or main, a key, click or scroll in it (one app-wide local
+  event monitor, `noteUseInWindow:`), and a request the user makes
+  (`noteUse` at the top of `serverFor:missing:`, definition, hover's
+  pointerRested and Cmd+I, explicit completion, symbols), called before
+  routing so a paused server starts and the request waits in its
+  handshake queue. Never `serverFor:` itself: completion, semantic tokens,
+  inlay hints and folding are asked after a clean tab follows the disk, so
+  an agent's write would count. **Paused** is `stopEntry:` plus
+  `MCLspStatePaused` (`Lsp::ServerState::Paused`, the same place in both
+  enums): `ensureServer:` leaves it alone, so neither a tab switch nor an
+  agent opening a file starts it; the next use runs `startEntry:` and
+  `attachDocument` (every tab opened again; stored consent, so nothing
+  asks). Its diagnostics are renamed to `Lsp::keptDiagnosticsId` ("go#idle",
+  `DiagnosticStore::renameServer`) before the stop, so the marks
+  (`keptUriOnShow` in `paintDiagnostics`), the status bar's counts
+  ("fakelsp paused while the window is idle: 2 errors when last checked")
+  and Problems keep them; the next run's publish for a file erases the
+  file's kept set first (`diagnosticsArrived:`), and the rest go once it
+  has been ready and quiet for 10 s (`Lsp::dropKeptDiagnostics`). Stop in
+  the popover drops them too. The check is a `dispatch_after` held weakly
+  with a token (a `performSelector` would keep a closed window's session
+  for the minutes); the clock is CLOCK_MONOTONIC, which runs through
+  sleep. Not done: the GTK port (it builds the core, so the setting parses
+  there and does nothing), and a settings change that restarts servers
+  (a command changed) restarts a paused window's too.
 - **Processes** (`MCLspServer`): pipes; stdout is framed and parsed by an
   `Lsp::Reader` on the server's own serial read queue and only the parsed
   messages hop to the main thread (`Client::deliver`), where the Client
@@ -523,6 +561,7 @@ text is in place in its section.
 - LSP (read before touching it): Trap: the session's boxes are invalidated a run-loop turn after a storage edit; asking the layout manager for rects inside NSTextStorageDidProcessEditing left it broken, and the next firstRectForCharacterRange threw.
 - LSP (read before touching it): Trap: the list's `close` must `reloadData` after emptying its labels, or layout asks for a vanished row.
 - LSP (read before touching it): Trap: `stringByResolvingSymlinksInPath` turns /private/tmp into /tmp; use realpath for URIs.
+- Idle windows: never count `serverFor:` as use: the editor asks the servers by itself (completion on an edit, semantic tokens, inlay hints, folding) after a clean tab takes an agent's write from disk, which would keep every agent's window awake.
 - Lookup: never ask the login shell on the main thread or without a timeout (a profile that starts tmux, or `exec fish`, never ends), nor read its whole output to EOF (a background job the profile starts holds the pipe); a shell that answers nothing keeps the last answer rather than emptying the list.
 - Over SSH: a pid of this Mac's sent as initialize's processId names nothing on the other machine, and a server that watches its parent ends; a remote server gets null.
 - Over SSH: the session's host copy of the text (`hostText`) settles with a round trip on every flush; a remote window's servers follow the storage instead.

@@ -232,6 +232,24 @@ NSHashTable<LspSession *> *MCLspAllSessions(void);
 - (void)forgetDocumentsOf:(MCLspServer *)server;
 - (void)dropServer:(MCLspServer *)server;
 - (MCLspServer *)startEntry:(MCLspEntry *)e;
+- (void)stopEntry:(MCLspEntry *)e;
+@end
+
+@interface LspSession (Idle)
+// Watches for the window's use (init): becoming key or main, a key, click
+// or scroll in it.
+- (void)startIdleWatch;
+// The window was used (a request asked of a server, too): its paused
+// servers start again, with its files, before the request is routed.
+- (void)noteUse;
+// The same when `window` (a key, click or scroll was in it) is this one's.
+- (void)noteUseInWindow:(NSWindow *)window;
+// A server answered `initialize`: the idle check runs for it, and what it
+// said before it was paused goes once it has settled.
+- (void)idleServerReady:(MCLspServer *)server;
+// The file on show's URI while only its kept diagnostics (a paused
+// server's) are there to draw, else nil.
+- (NSString *)keptUriOnShow;
 @end
 
 @interface LspSession (Remote)
@@ -306,6 +324,8 @@ NSHashTable<LspSession *> *MCLspAllSessions(void);
 // they show, and a choice stop's options in the completion list.
 - (BOOL)snippetKeyTakenFirst:(SEL)sel;
 - (void)showSnippetChoices:(NSArray<NSString *> *)choices range:(NSRange)range;
+// An accepted item's edits still wait for completionItem/resolve.
+- (BOOL)acceptEditsPending;
 @end
 
 @interface LspSession (Navigation)
@@ -325,6 +345,8 @@ NSHashTable<LspSession *> *MCLspAllSessions(void);
 @interface LspSession (Actions)
 - (void)forgetActionRequests;
 - (NSString *)runningCommandTitle;
+// The rename box is open, or a quick fix's command runs.
+- (BOOL)actionInFlight;
 - (BOOL)pickerTakesCommand:(SEL)sel;
 - (void)closePicker;
 @end

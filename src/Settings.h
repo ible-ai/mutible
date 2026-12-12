@@ -561,6 +561,14 @@ public:
     }
     // Every server key the settings name besides the built-in ones, sorted.
     std::vector<std::string> lspCustomServers() const;
+    // lsp.idle-minutes: a window's language servers stop once it has gone
+    // unused this long, and start again when it is used (Lsp::idleVerdict);
+    // fractions allowed, 0 never. 15 by default. lsp.<server>.idle-minutes
+    // sets one server's (a second server, "python.also", follows its
+    // language's). rust and cpp are 0 unless their own line says otherwise:
+    // rust-analyzer and clangd take minutes to index a large project again.
+    double lspIdleMinutes(const std::string& server) const;
+    static constexpr double kMaxLspIdleMinutes = 10080;   // a week
     // python.interpreter: the Python the Python language server analyses
     // with, for folders that have not chosen their own (Select Python
     // Interpreter). A path, which may hold spaces; "" (or auto) lets
@@ -722,6 +730,8 @@ private:
     bool searchUseIgnoreFiles_ = true;
     std::map<std::string, std::string> lspCommands_;
     std::map<std::string, std::vector<std::string>> lspExtensions_;
+    double lspIdleMinutes_ = 15;
+    std::map<std::string, double> lspIdleMinutesOf_;   // lsp.<server>.idle-minutes
     bool runInNewTerminal_ = false;
     std::map<std::string, std::string> runCommands_;
     std::map<std::string, std::string> testCommands_;

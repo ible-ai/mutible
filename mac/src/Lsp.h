@@ -210,6 +210,8 @@ typedef NS_ENUM(NSInteger, MCLspState) {
     MCLspStateRestarting,    // exited on its own; a restart is scheduled
     MCLspStateCrashed,       // exited on its own too often; restarted by hand only
     MCLspStateWaiting,       // would run the folder's own code: waits for its answer
+    MCLspStatePaused,        // stopped while the window went unused (lsp.idle-minutes);
+                             // the window's next use starts it again (Lsp+Idle.mm)
 };
 
 @interface MCLspServerInfo : NSObject

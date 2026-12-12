@@ -31,6 +31,8 @@
 // server makes meanwhile (workspace/applyEdit), or nil.
 - (NSString *)runningCommandTitle { return _commandTitle; }
 
+- (BOOL)actionInFlight { return _rename.visible || _commandTitle != nil; }
+
 // ---- rename
 - (void)renameSymbol {
     MCLspServer *server = [self serverFor:Lsp::Feature::Rename missing:@"rename"];
