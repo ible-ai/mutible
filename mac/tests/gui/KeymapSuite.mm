@@ -40,6 +40,15 @@ void CollectKeys(NSMenu *menu, NSMutableDictionary<NSString *, NSMutableArray *>
         if (item.action == NSSelectorFromString(@"orderFrontCharacterPalette:") ||
             item.action == NSSelectorFromString(@"startDictation:"))
             continue;
+        // AppKit's window tiling items in the Window menu (Fill, Center,
+        // Return to Previous Size, ...) are on the Globe key with Control:
+        // Fn+Ctrl+R is not Ctrl+R (Open Recent).
+        if (item.keyEquivalentModifierMask & NSEventModifierFlagFunction) {
+            MCGuiNote(@"AppKit's %@ on fn+%lu:%@", item.title,
+                      (unsigned long)(item.keyEquivalentModifierMask & ~NSEventModifierFlagFunction),
+                      item.keyEquivalent);
+            continue;
+        }
         NSEventModifierFlags m = item.keyEquivalentModifierMask &
             (NSEventModifierFlagCommand | NSEventModifierFlagShift | NSEventModifierFlagOption |
              NSEventModifierFlagControl);
@@ -171,7 +180,11 @@ MC_GUI_SUITE(keymap) {
         // make them, is matched without its Shift, so Cmd+B ran Toggle
         // Browser once Shift+Cmd+B's item came first. Each item whose key is
         // another's with Shift added comes after that other, but for five
-        // pairs older than the order (2026-11-28) that no such press uses.
+        // pairs older than the order (2026-11-28) that no such press uses,
+        // and the Window menu's Minimize (Cmd+M, 2026-12-12), last in the
+        // menu bar by the Mac's convention, after Problems' Shift+Cmd+M:
+        // nothing presses Cmd+M that way, and the problems suite's
+        // Shift+Cmd+M, made that way, still finds Problems first.
         const NSEventModifierFlags kMods = NSEventModifierFlagCommand | NSEventModifierFlagShift |
                                            NSEventModifierFlagOption | NSEventModifierFlagControl;
         NSString *(^keyOf)(NSEventModifierFlags, NSString *) = ^(NSEventModifierFlags m, NSString *k) {
@@ -180,7 +193,8 @@ MC_GUI_SUITE(keymap) {
         const NSEventModifierFlags cmdOnly = NSEventModifierFlagCommand;
         NSSet<NSString *> *older = [NSSet setWithArray:@[
             keyOf(cmdOnly, @"k"), keyOf(cmdOnly, @"p"), keyOf(cmdOnly, @"t"),
-            keyOf(cmdOnly | NSEventModifierFlagOption, @"t"), keyOf(NSEventModifierFlagControl, @"g")]];
+            keyOf(cmdOnly | NSEventModifierFlagOption, @"t"), keyOf(NSEventModifierFlagControl, @"g"),
+            keyOf(cmdOnly, @"m")]];
         NSMutableArray<NSMenuItem *> *keyed = [NSMutableArray array];
         __block void (^collect)(NSMenu *) = nil;
         __block __weak void (^weakCollect)(NSMenu *) = nil;
@@ -189,7 +203,8 @@ MC_GUI_SUITE(keymap) {
                 if (it.submenu) weakCollect(it.submenu);
                 if (!it.keyEquivalent.length || it.isAlternate || !it.action ||
                     it.action == NSSelectorFromString(@"orderFrontCharacterPalette:") ||
-                    it.action == NSSelectorFromString(@"startDictation:"))
+                    it.action == NSSelectorFromString(@"startDictation:") ||
+                    (it.keyEquivalentModifierMask & NSEventModifierFlagFunction))   // AppKit's tiling
                     continue;
                 [keyed addObject:it];
             }

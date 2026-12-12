@@ -2416,6 +2416,26 @@ static void BuildMenu(void) {
               keyEquivalent:@""];
     });
     bookmarksItem.submenu = bookmarksMenu;
+
+    // Window: the Mac's standard menu, which AppKit fills with a row per
+    // window, titled as the window is ("src/money.ts — ws3 — mutible"),
+    // the key one checked, and on macOS 15 and later with its tiling items
+    // (on the Globe key). Round 13's walker, with a window per worktree,
+    // found no window list but Cmd+` (2026-12-12). Last, by the Mac's
+    // convention, so Minimize's Cmd+M comes after Problems' Shift+Cmd+M,
+    // against "Plain keys first" above: no press made with
+    // keyEventWithType: uses Cmd+M (the keymap suite lists it as such).
+    NSMenuItem *windowItem = [[NSMenuItem alloc] init];
+    [menubar addItem:windowItem];
+    NSMenu *windowMenu = [[NSMenu alloc] initWithTitle:@"Window"];
+    [windowMenu addItemWithTitle:@"Minimize" action:@selector(performMiniaturize:)
+                   keyEquivalent:@"m"];
+    [windowMenu addItemWithTitle:@"Zoom" action:@selector(performZoom:) keyEquivalent:@""];
+    [windowMenu addItem:[NSMenuItem separatorItem]];
+    [windowMenu addItemWithTitle:@"Bring All to Front" action:@selector(arrangeInFront:)
+                   keyEquivalent:@""];
+    windowItem.submenu = windowMenu;
+    NSApp.windowsMenu = windowMenu;
 }
 
 int main(int argc, const char *argv[]) {

@@ -145,7 +145,19 @@ container (PanelHost, laid out by hand in layoutContainer)
   `daily_work`): the file's path from the window's folder ("prep/a.json —
   mutible"), ~ for home outside it, an untitled tab's name, a diff's or a
   page's name as before, with "● " for unsaved changes and the viewer's
-  detail (size, pages, tasks done) after. While the terminal or the
+  detail (size, pages, tasks done) after. Since 2026-12-12 (round 13's W:
+  eight windows on eight worktrees, all titled "shop dashboard") the
+  folder's name follows whatever is shown ("prep/a.json — work — mutible",
+  "shop dashboard — ws3 — mutible"; the core's `Input::nameFolder`, the
+  Mac's only so far, `window-title:folder`), and the Window menu
+  (`NSApp.windowsMenu`: Minimize Cmd+M, Zoom, Bring All to Front, then
+  AppKit's row per window) lists them. It is last in the menu bar, so
+  Minimize's Cmd+M breaks "Plain keys first" (main.mm) after Problems'
+  Shift+Cmd+M; the keymap suite exempts it, as nothing synthesizes Cmd+M.
+  On macOS 15 and later AppKit adds its tiling items there (Fill, Center,
+  Return to Previous Size) on the Globe key with Control; the keymap
+  suite leaves out items with the Function modifier (Fn+Ctrl+R is not
+  Open Recent's Ctrl+R). While the terminal or the
   browser has the keyboard, its title (the active terminal's `title`, the
   page's `pageTitle`) instead; any other pane (the tree, the git panel,
   problems) keeps the document's. It is set by `updateTitle`, by KVO on

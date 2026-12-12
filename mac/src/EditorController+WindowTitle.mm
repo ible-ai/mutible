@@ -9,7 +9,10 @@
 // the name a picture's size, a PDF's pages, a player's length, or a
 // Markdown file's tasks done, as before. The window's representedURL is
 // the file while its path is the title, so the proxy icon and Cmd+click on
-// the title work; none otherwise.
+// the title work; none otherwise. The folder's name follows whatever the
+// window shows ("prep/a.json — work — mutible", "shop dashboard — ws3 —
+// mutible"; 2026-12-12), so windows on several worktrees can be told apart
+// in the Window menu and Mission Control.
 //
 // updateTitle (EditorController+Layout.mm) sets it after a change to the
 // tab; a change of who has the keyboard (the window's firstResponder,
@@ -122,6 +125,9 @@ static NSString *MCFormatDuration(double seconds) {
     in.focus = [self windowTitleFocus];
     in.folder = TitlePath(_root.path);
     in.home = TitlePath(NSHomeDirectory());
+    // The folder's name after the file or pane, as VS Code's title: eight
+    // windows on eight worktrees, all on one page, told apart (round 13).
+    in.nameFolder = true;
     // A window over SSH (stage 8): its host and folder, and whether the
     // connection is there.
     const BOOL remote = self.sessionIsRemote;
