@@ -631,7 +631,7 @@ std::vector<Window> toRestore(const std::vector<Window> &stored, const Process &
                               IsRunning running, void *context) {
     std::vector<Window> out;
     for (const Window &w : stored)
-        if (!heldElsewhere(w, me, running, context)) out.push_back(w);
+        if (w.root != "/" && !heldElsewhere(w, me, running, context)) out.push_back(w);
     return out;
 }
 

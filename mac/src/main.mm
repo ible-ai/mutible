@@ -150,7 +150,8 @@ NSURL * (^MCDockFolderChooser)(void) = nil;
     // Launched with nothing to open (the Dock, Finder, `open -a`, the
     // reopening after a `brew upgrade`): every window open when mutible
     // last quit, as it was (VS Code's window.restoreWindows "all"). A first
-    // launch, or one after the record was lost, opens the cwd as before.
+    // launch, or one after the record was lost, opens the cwd, or an empty
+    // window when the cwd is / (openWindowForLaunchIn:).
     if (args.count < 2 && [self restoreOpenWindows]) {
         if (!MCBenchActive()) [NSApp activateIgnoringOtherApps:YES];
         return;
@@ -176,13 +177,39 @@ NSURL * (^MCDockFolderChooser)(void) = nil;
                     [args[1] UTF8String]);
         }
     }
-    EditorController *c = [self openWindowAtPath:root];
+    EditorController *c = args.count < 2 ? [self openWindowForLaunchIn:root]
+                                         : [self openWindowAtPath:root];
     // The file named gets the keyboard, not the tree beside it.
     if (file && [c showFile:file]) [c focusActiveDocument];
     // A benchmark runs in the background, so it never takes the keyboard.
     if (!MCBenchActive()) [NSApp activateIgnoringOtherApps:YES];
     MCDemoStart(c);   // no-op unless MUTIBLE_DEMO is set (make demos)
     MCBenchStart(c);  // no-op unless MUTIBLE_BENCH is set (make membench-mac)
+}
+
+// A launch that names nothing and brings nothing back: a window on the
+// working folder (the binary run in a folder, `make run`), but never on /,
+// which is the working folder of every launch from the Dock, Finder or
+// `open` (launchd's). Until 2026-12-12 a first launch from the Dock opened
+// a window on / (round 13's dry runs: the tree listed the disk's top, new
+// terminals and the inline agent's hand-off to Claude Code started there,
+// and the window watched the whole disk); it is the empty window New
+// Window opens now, ready for Open Folder.
+- (EditorController *)openWindowForLaunchIn:(NSString *)cwd {
+    if (!cwd.length || [cwd.stringByStandardizingPath isEqualToString:@"/"]) return [self openEmptyWindow];
+    return [self openWindowAtPath:cwd];
+}
+
+// A click on the Dock icon with no window on screen: AppKit's own answer
+// brings back a minimized window; with none at all (mutible quits with its
+// last window, so only while a launch is still opening its first), an
+// empty window, never nothing.
+- (BOOL)applicationShouldHandleReopen:(NSApplication *)sender hasVisibleWindows:(BOOL)visible {
+    (void)sender;
+    if (visible || self.controllers.count) return YES;
+    [self openEmptyWindow];
+    [NSApp activateIgnoringOtherApps:YES];
+    return NO;
 }
 
 // The windows open when mutible last quit (EditorController's

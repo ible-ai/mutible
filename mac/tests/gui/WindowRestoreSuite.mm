@@ -30,6 +30,11 @@
 #import "GitPanel.h"
 #import "ChangeReviewPage.h"
 
+// AppDelegate's (main.mm): what a launch naming nothing opens.
+@interface NSObject (WindowRestoreLaunch)
+- (EditorController *)openWindowForLaunchIn:(NSString *)cwd;
+@end
+
 namespace {
 NSString *Folder() { return [MCGuiScratch() stringByAppendingPathComponent:@"restore"]; }
 NSString *In(NSString *name) { return [Folder() stringByAppendingPathComponent:name]; }
@@ -250,6 +255,42 @@ MC_GUI_SUITE(window_restore) {
                [tabs[0][@"archived"] boolValue] && [tabs[0][@"title"] isEqual:@"Example"]);
         GCHECK(tabs.count == 2 && tabs[1][@"state"] == nil &&
                [tabs[1][@"url"] isEqual:@"http://localhost:3000/"]);
+    });
+
+    // Round 13's dry runs: a first launch from the Dock (nothing named,
+    // nothing to bring back) opened a window on /, launchd's working
+    // folder, and its terminals started there. It is an empty window now,
+    // and the binary run in a folder still opens that folder.
+    __block EditorController *cold = nil, *inFolder = nil;
+    __block NSUInteger before = 0;
+    MCGuiStep(@"a launch from / with nothing to bring back opens an empty window", ^{
+        before = MCGuiControllers().count;
+        id app = NSApp.delegate;
+        cold = [app openWindowForLaunchIn:@"/"];
+        GCHECK(cold != nil && cold.hasNoFolder);
+        GCHECK(![cold.rootPath isEqualToString:@"/"]);
+        GCHECK_EQ_STR(cold.rootPath, NSHomeDirectory());   // its terminals start at home
+        GCHECK_EQ_STR(cold.window.title, @"mutible");
+        GCHECK(![[EditorController openWindowsFrontFirst] containsObject:cold]);
+        inFolder = [app openWindowForLaunchIn:Folder()];
+        GCHECK(inFolder != nil && !inFolder.hasNoFolder);
+        GCHECK_EQ_STR(inFolder.rootPath, Folder());
+        // A Dock click with windows open: AppKit's own answer.
+        GCHECK([app applicationShouldHandleReopen:NSApp hasVisibleWindows:NO]);
+        GCHECK(MCGuiControllers().count == before + 2);
+    });
+    MCGuiStep(@"a window on / left by an older launch is not brought back", ^{
+        TabSessions::Window w;
+        w.root = "/";
+        std::vector<TabSessions::Window> stored = {w};
+        TabSessions::Process me{(long)getpid(), 0};
+        GCHECK(TabSessions::toRestore(stored, me, nullptr, nullptr).empty());
+    });
+    MCGuiStep(@"close the two windows", ^{
+        [inFolder.window close];
+        [cold.window close];
+        cold = inFolder = nil;
+        GCHECK(MCGuiControllers().count == before);
     });
 }
 

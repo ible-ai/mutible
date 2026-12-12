@@ -2717,6 +2717,9 @@ static NSString *MCBrowserHelperPath(void) {
     char arg0[] = "-zsh", argI[] = "-i", argZ[] = "+Z";
     char *argv[] = {arg0, argI, _lineMode ? argZ : nullptr, nullptr};
     std::string cwd = _cwd.fileSystemRepresentation;
+    // A folder gone since (or never there): home, not / (the app's own
+    // working folder when the Dock started it).
+    const std::string home = NSHomeDirectory().fileSystemRepresentation ?: "/";
     long maxFd = sysconf(_SC_OPEN_MAX);
     if (maxFd < 0 || maxFd > 65536) maxFd = 65536;
 
@@ -2853,7 +2856,7 @@ static NSString *MCBrowserHelperPath(void) {
         sigemptyset(&none);
         sigprocmask(SIG_SETMASK, &none, nullptr);
         for (long fd = 3; fd < maxFd; fd++) close((int)fd);
-        if (chdir(cwd.c_str()) != 0) (void)chdir("/");
+        if (chdir(cwd.c_str()) != 0 && chdir(home.c_str()) != 0) (void)chdir("/");
         execve("/bin/zsh", argv, envp.data());
         _exit(127);
     }

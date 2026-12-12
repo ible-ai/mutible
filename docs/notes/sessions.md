@@ -303,8 +303,10 @@ found through that list.
   window.restoreWindows "all"; `TabSessions::Window`, `tab-sessions:windows`,
   `make guitest SUITES=window_restore`): a launch with no path argument
   (the Dock, Finder, `open -a`, a `brew upgrade` reopening, ↻ Restart's
-  relaunch) reopens every window open at the last quit, front first. Before
-  this, a Dock launch opened a window on `/` (its cwd) with nothing in it,
+  relaunch) reopens every window open at the last quit, front first (none
+  on `/`), and with none to reopen an empty window (2026-12-12,
+  docs/notes/opening.md). Before this, a Dock launch opened a window on
+  `/` (its cwd) with nothing in it,
   and the ↻ restart brought folders and tabs back but no frames, carets,
   panels or tree. The record is the core's (`encodeWindows`, sessions.json's
   `"windows"` since stage 3c, the defaults' `MCOpenWindows` before): per window its frame (`fitFrame` onto today's screens), full

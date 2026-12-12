@@ -29,7 +29,19 @@ found through that list.
   setup is in `applicationWillFinishLaunching:`, and didFinishLaunching opens
   no window of its own when one exists and argv is empty (a Finder launch has /
   as cwd); with none and argv empty it brings back the last run's windows
-  (`restoreOpenWindows`), else opens the cwd. `main()` registers `NSTreatUnknownArgumentsAsOpen` NO, so argv goes
+  (`restoreOpenWindows`), else opens the cwd (`openWindowForLaunchIn:`),
+  and when that is / (every Dock, Finder and `open` launch: launchd's) an
+  empty window instead (2026-12-12, round 13's dry runs: a first launch
+  opened a window on /, the tree listed the disk's top, its terminals and
+  the inline agent's hand-off to Claude Code started in /, and the window
+  watched the whole disk). The core's `toRestore` never brings back a
+  window on / (the record such a launch left). A Dock click with no window
+  at all opens an empty one (`applicationShouldHandleReopen:`); with a
+  minimized one AppKit brings it back. A terminal whose folder is gone
+  starts at home, not /. Still unexplained from the dry runs: the first
+  window showed only after a second Dock click, and Cmd+O did nothing
+  visible (a first launch that took a minute, in a VM; possibly the
+  window opening behind while the app was not yet active). `main()` registers `NSTreatUnknownArgumentsAsOpen` NO, so argv goes
   through the argv code only.
 - **The Dock icon's menu** (2026-11-14, RecentFolders.mm): the recent
   folders go to `NSDocumentController noteNewRecentDocumentURL:` as well as
