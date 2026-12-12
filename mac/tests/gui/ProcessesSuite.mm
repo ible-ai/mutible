@@ -44,6 +44,8 @@
 @property(nonatomic, strong) EditorController *c;
 @property(nonatomic, strong) TerminalView *termA, *termB, *termC;
 @property(nonatomic) int port3, detachedPid, termCId;
+// Round 13, item 8: a wrapper script's orphan and the server under it.
+@property(nonatomic) int wrapPid, wrapChildPid;
 @property(nonatomic, copy) NSString *settingsWas;
 @property(nonatomic, strong) MCProcessesPanel *panel;
 @property(nonatomic, copy) NSString *server;   // python3, or nc
@@ -282,6 +284,121 @@ void DetachedServer(MCProcsState *s, BOOL host) {
         s.termC = nil;
     });
     MCGuiWait(@"it ends", 6, ^BOOL { return !Alive(s.detachedPid); });
+}
+
+// Round 13, item 8: three servers an agent left behind looked alike among
+// the orphans, each a wrapper (npm) whose port was its child's, so a walker
+// used lsof. Here a script in a folder of its own (`sh run-api.sh` in api,
+// as `npm run dev` runs node) starts a server and is orphaned when its
+// terminal exits: the script's own row, not opened, says its arguments, its
+// child's port, and its folder; opened, the server's row says its own.
+void WrappedOrphan(MCProcsState *s) {
+    MCGuiStep(@"a terminal, and a script in api that runs a server", ^{
+        s.termC = [s.c newTerminalForAgentIn:s.root beside:NO];
+        GCHECK(s.termC != nil);
+        s.termCId = (int)MCControlTerminalID(s.termC);
+        s.port3 = FreePort();
+        while (s.port3 == s.port || s.port3 == s.port2) s.port3 = FreePort();
+        NSString *api = [s.root stringByAppendingPathComponent:@"api"];
+        GCHECK([NSFileManager.defaultManager createDirectoryAtPath:api withIntermediateDirectories:YES
+                                                        attributes:nil error:nil]);
+        // Two commands, so sh waits for the server rather than exec it.
+        NSString *script = [NSString stringWithFormat:@"%@\nexit $?\n", ServeCommand(s, s.port3)];
+        GCHECK([script writeToFile:[api stringByAppendingPathComponent:@"run-api.sh"] atomically:YES
+                          encoding:NSUTF8StringEncoding error:nil]);
+        s.wrapPid = s.wrapChildPid = 0;
+    });
+    MCGuiWait(@"its prompt", 20, ^BOOL { return s.termC.atPrompt && !s.termC.busy; });
+    MCGuiStep(@"( sh run-api.sh & ): launchd's at once", ^{
+        GCHECK(s.termC.shellPid > 1);
+        [s.termC runCommand:[NSString stringWithFormat:
+            @"( cd '%@/api' || exit; /bin/sh run-api.sh </dev/null >/dev/null 2>&1 & )", s.root]];
+    });
+    MCGuiWait(@"the server shows under that terminal", 15, ^BOOL {
+        const Procs::View v = ViewOf(s);   // the rows point into it
+        const PortRow r = FindPort(v, s.port3);
+        if (r.proc && !s.wrapChildPid) {
+            s.wrapChildPid = r.proc->key.pid;
+            s.wrapPid = r.proc->ppid;
+            [s.started addObject:@(s.wrapChildPid)];
+            if (s.wrapPid > 1) [s.started addObject:@(s.wrapPid)];
+        }
+        return r.proc && r.kind == Procs::GroupKind::Terminal && r.terminal == s.termCId;
+    });
+    MCGuiStep(@"its parent is the script; exit closes the terminal", ^{
+        MCGuiNote(@"the script %d, the server %d", s.wrapPid, s.wrapChildPid);
+        GCHECK(s.wrapPid > 1 && Alive(s.wrapPid));
+        [s.termC runCommand:@"exit"];
+    });
+    MCGuiWait(@"exit closes the terminal", 10, ^BOOL {
+        MCTerminalPanel *tp = [s.c valueForKey:@"terminalPanel"];
+        return ![tp.terminals containsObject:s.termC];
+    });
+    NSString *(^wrapRow)(void) = ^NSString * {
+        NSString *want = [NSString stringWithFormat:@"P 0 %d sh run-api.sh | ", s.wrapPid];
+        for (NSString *r in RowsIn(s.panel, @"G orphans"))
+            if ([r hasPrefix:want]) return r;
+        return nil;
+    };
+    MCGuiWait(@"the script is an orphan, with its server's port on its own row", 15, ^BOOL {
+        return [wrapRow() containsString:[NSString stringWithFormat:@" under :%d", s.port3]];
+    });
+    MCGuiStep(@"its row, not opened, says its arguments, its child's port, and its folder", ^{
+        NSString *row = wrapRow();
+        MCGuiNote(@"the script's row: %@", row);
+        GCHECK(([row hasSuffix:[NSString stringWithFormat:@" under :%d in api", s.port3]]));
+        const NSInteger r = [s.panel rowForPid:s.wrapPid];
+        GCHECK(r >= 0);
+        // The server's row is folded away under it: the port is on show
+        // without opening anything.
+        GCHECK([s.panel rowForPid:s.wrapChildPid] < 0);
+        NSArray<NSString *> *lines = [s.panel drawnLinesForRow:r];
+        MCGuiNote(@"drawn: %@ / %@", lines.firstObject, lines.lastObject);
+        GCHECK(lines.count == 2);
+        GCHECK_EQ_STR(lines.firstObject, @"sh  run-api.sh");
+        NSString *head = [NSString stringWithFormat:@"child :%d  in api  CPU ", s.port3];
+        GCHECK([lines.lastObject hasPrefix:head]);
+        GCHECK(([lines.lastObject hasSuffix:[NSString stringWithFormat:@"pid %d  from terminal %d", s.wrapPid,
+                                            s.termCId]]));
+        NSView *cell = [s.panel.outline viewAtColumn:0 row:r makeIfNecessary:YES];
+        NSString *label = cell.accessibilityLabel;
+        MCGuiNote(@"it reads: %@", label);
+        GCHECK(([label hasPrefix:[NSString stringWithFormat:@"sh, port %d under it, running, ", s.port3]]));
+        GCHECK(([label containsString:[NSString stringWithFormat:@", process %d, in api, from terminal %d, "
+                                      @"which was closed: ", s.wrapPid, s.termCId]]));
+        // Return on it opens its child's port.
+        void (^real)(NSString *) = s.panel.onOpenURL;
+        __weak MCProcsState *weakS = s;
+        s.openedURL = nil;
+        s.panel.onOpenURL = ^(NSString *url) { weakS.openedURL = url; };   // no page is loaded here
+        [s.panel activateRow:r];
+        GCHECK_EQ_STR(s.openedURL, ([NSString stringWithFormat:@"http://localhost:%d", s.port3]));
+        NSString *open = [NSString stringWithFormat:@"Open localhost:%d", s.port3];
+        GCHECK([[s.panel menuForRow:r] itemWithTitle:open] != nil);
+        s.panel.onOpenURL = real;
+        [s.panel.outline selectRowIndexes:[NSIndexSet indexSetWithIndex:(NSUInteger)r]
+                     byExtendingSelection:NO];
+        [s.panel.outline scrollRowToVisible:r];
+        MCGuiSnapshot(s.panel, @"processes-orphan-ports");
+    });
+    MCGuiStep(@"opened, the server's row says its own port and arguments", ^{
+        [s.panel expandAll];
+        const NSInteger r = [s.panel rowForPid:s.wrapChildPid];
+        GCHECK(r >= 0);
+        NSArray<NSString *> *lines = [s.panel drawnLinesForRow:r];
+        MCGuiNote(@"drawn: %@ / %@", lines.firstObject, lines.lastObject);
+        GCHECK(([lines.firstObject hasSuffix:[NSString stringWithFormat:@" %d", s.port3]]));
+        GCHECK(![lines.firstObject containsString:@"/"]);   // its paths shortened
+        GCHECK(([lines.lastObject hasPrefix:[NSString stringWithFormat:@":%d  in api  CPU ", s.port3]]));
+        GCHECK(![lines.lastObject containsString:@"child"]);
+    });
+    MCGuiStep(@"they live; this suite ends them", ^{
+        GCHECK(Alive(s.wrapPid) && Alive(s.wrapChildPid));
+        kill(s.wrapChildPid, SIGKILL);
+        if (s.wrapPid > 1) kill(s.wrapPid, SIGKILL);
+        s.termC = nil;
+    });
+    MCGuiWait(@"they end", 6, ^BOOL { return !Alive(s.wrapChildPid) && !Alive(s.wrapPid); });
 }
 
 void Sample(NSString *name) {
@@ -897,6 +1014,7 @@ MC_GUI_SUITE(processes) {
     DetachedServer(s, NO);
     DetachedServer(s, YES);
     MCGuiStep(@"the settings back", ^{ MCGuiSetSettings(s.settingsWas); });
+    WrappedOrphan(s);
 
     // --------------------------------------------------------------- after
     MCGuiStep(@"Shift+Cmd+J, Toggle Processes: the panel goes, the tree comes back", ^{

@@ -39,6 +39,18 @@ found through that list.
   process group only when every member is the process or below it, so a
   server Claude started never takes Claude's group down; never mutible, its
   group, a shell, pid 1.
+- **The row** (2026-12-12, round 13's item 8: three orphaned servers,
+  each a wrapper whose port was its child's, looked alike until `lsof`):
+  its first line is the name and `Procs::shortArgs` (absolute paths made
+  relative to its cwd, else the window's folder, else their last
+  component; at most `kShortArgs` bytes), its second the ports first, then
+  `Node::portsBelow` as "child :3001" (live descendants' ports, less its
+  own, set in `buildTree`), `Procs::shortPlace` ("in api", when not the
+  window's folder), CPU, pid, its terminal; cut at the tail, so the ports
+  stay. `rowLabel` says "port 3001 under it" and ", in api"; Return and
+  the menu's Open take a child's port when the row has none of its own.
+  `drawnLinesForRow:` gives the GUI checks the two lines as drawn; the
+  `processes` suite's `WrappedOrphan` checks a `sh run-api.sh` orphan.
 - **The panel** (Shift+Cmd+J, mutible's own key since 2026-11-15): a
   process row shows a Stop button at its right while hovered (a tracking
   area) or selected (`outlineViewSelectionDidChange:` sets each row view's

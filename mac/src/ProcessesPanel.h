@@ -9,9 +9,11 @@
 // group per terminal of the window, orphans (their terminal closed), and
 // "not started here" (other programs whose working folder is in the
 // folder), each with its memory, the processes in it as a tree, children
-// folded under their parent. A row: the name, memory, CPU and listening
-// ports, and a Stop button at its right while the pointer is over it or it
-// is selected. Actions (right click, and keys): Stop (asks first unless an
+// folded under their parent. A row: the name and its arguments shortened,
+// memory, then the ports it listens on and those of the processes under it
+// (an `npm run dev` row shows its server's), the folder it runs in when not
+// the window's, CPU and pid, and a Stop button at its right while the
+// pointer is over it or it is selected. Actions (right click, and keys): Stop (asks first unless an
 // orphan), Open localhost:PORT in the browser pane, Reveal Origin (the
 // terminal), Copy Command Line, Copy Process ID. Return opens the row's
 // first port, else reveals its terminal; Space or Right unfolds; Cmd+Delete
@@ -42,9 +44,14 @@
 @property(nonatomic, readonly, copy) NSString *summaryText;   // "1.8 GB in 14 processes"
 @property(nonatomic, readonly, copy) NSString *helpText;
 // One line per row on show: "G <kind> <title> | <memory>" for a group,
-// "P <depth> <pid> <name> | <memory> <cpu> :<ports> [exited]" for a process,
-// "X <depth> <n> exited" for the row the exited helpers fold into.
+// "P <depth> <pid> <name>[ <arguments>] | <memory> <cpu> :<ports>[ under
+// :<ports below>][ in <place>][ exited]" for a process, "X <depth> <n>
+// exited" for the row the exited helpers fold into.
 - (NSArray<NSString *> *)rowDescriptions;
+// A process row's two lines as drawn (before they are cut to the row's
+// width): "python3  serve.py 8123", ":8123  in web  CPU 0%  pid 4242"; nil
+// for another row.
+- (NSArray<NSString *> *)drawnLinesForRow:(NSInteger)row;
 - (NSInteger)rowForPid:(int)pid;      // -1 when not on show
 - (void)expandAll;
 - (void)activateRow:(NSInteger)row;   // Return
