@@ -351,7 +351,15 @@ static NSString *TaskDetailOf(MCAgentTask *t, NSDate *now) {
 
 - (NSMenu *)menuForEvent:(NSEvent *)event {
     (void)event;
-    return MCAdjustSettingsMenu(@"tree", self);
+    NSMenu *menu = MCAdjustSettingsMenu(@"tree", self);
+    // Where the tasks are listed: New Agent Task (the window's command, a
+    // nil target; round 13's walkers found it only in the Edit menu).
+    [menu insertItem:[[NSMenuItem alloc] initWithTitle:@"New Agent Task…"
+                                                action:NSSelectorFromString(@"newAgentTask:")
+                                         keyEquivalent:@""]
+             atIndex:0];
+    [menu insertItem:[NSMenuItem separatorItem] atIndex:1];
+    return menu;
 }
 
 - (void)applySettings {

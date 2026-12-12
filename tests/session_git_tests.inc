@@ -76,7 +76,10 @@ static void testSessionGit() {
               std::vector<std::string>{"stash", "push", "--include-untracked"},
               std::vector<std::string>{"stash", "pop"}, std::vector<std::string>{"apply", "--cached", "-"},
               std::vector<std::string>{"switch", "topic"},
-              std::vector<std::string>{"rev-parse", "--show-toplevel", "--show-prefix"}}) {
+              std::vector<std::string>{"rev-parse", "--show-toplevel", "--show-prefix"},
+              GitUi::mergeHeadArgs(), GitUi::mergeMessagePathArgs(),
+              std::vector<std::string>{"merge", "--no-edit", "origin/topic"},
+              std::vector<std::string>{"merge", "--abort"}}) {
             const std::string why = gitArgsRefusal(ok);
             CHECK(why.empty());
             if (!why.empty()) std::fprintf(stderr, "  refused: %s (%s)\n", Git::commandLine(ok).c_str(), why.c_str());
@@ -103,6 +106,11 @@ static void testSessionGit() {
                  {"stash", "drop"},
                  {"stash", "clear"},
                  {"worktree", "add", "x"},
+                 {"merge", "-s", "x", "topic"},
+                 {"merge", "--no-edit", "-Xours", "topic"},
+                 {"merge", "--no-edit", "--strategy=x"},
+                 {"merge", "topic"},
+                 {"merge", "--abort", "x"},
                  {"switch", "-f", "main"},
                  {"remote", "add", "x", "y"},
                  {"config", "user.name", "x"},

@@ -19,6 +19,7 @@
 #import "Lsp.h"
 #import "PalettePanel.h"
 #import "StatusBranchItem.h"
+#import "TerminalPanel.h"
 #include <objc/runtime.h>
 #include <vector>
 
@@ -1079,7 +1080,12 @@ MC_GUI_SUITE(git_hunks) {
 // one question; Commit and Amend rewrites the last commit's message; Undo
 // Last Commit leaves its changes staged and its message in the box; Stash
 // takes every change (the untracked file too) and Pop Stash brings them
-// back; a second Pop is refused.
+// back; a second Pop is refused. The panel's menu and View > Source
+// Control have Merge Branch…, Abort Merge, Create Worktree… and New Agent
+// Task…; Merge Branch… merges a branch with git's message, stops at a
+// clash with the conflict named, the merge's message in the box and the
+// review page on show, refuses a second merge meanwhile, and Abort Merge
+// asks and puts main back.
 MC_GUI_SUITE(git_verbs) {
     __block EditorController *c = nil;
     NSString *git = MCGitExecutable();
@@ -1229,8 +1235,117 @@ MC_GUI_SUITE(git_verbs) {
         [Git(c) popStash];
     });
     MCGuiWait(@"refused", 10, ^BOOL { return actions == 1; });
-    MCGuiStep(@"said why; the window closes", ^{
+    MCGuiStep(@"said why; the panel's menu has the merge and worktree commands", ^{
         GCHECK_EQ_STR(Git(c).errorLine, @"There is no stash to pop.");
+        NSEvent *none = nil;
+        NSArray *titles = MenuTitles([Git(c) menuForEvent:none]);
+        MCGuiNote(@"panel menu: %@", titles);
+        for (NSString *t in @[@"Merge Branch…", @"Abort Merge", @"Create Worktree…", @"New Agent Task…"])
+            GCHECK([titles containsObject:t]);
+        // So does the menu bar's View > Source Control, where git's things are.
+        NSMenu *scm = nil;
+        for (NSMenuItem *top in NSApp.mainMenu.itemArray)
+            if ([top.submenu.title isEqualToString:@"View"])
+                scm = [top.submenu itemWithTitle:@"Source Control"].submenu;
+        NSArray *bar = MenuTitles(scm);
+        for (NSString *t in @[@"Merge Branch…", @"Abort Merge", @"Create Worktree…", @"New Agent Task…"])
+            GCHECK([bar containsObject:t]);
+        // New Agent Task's key stays on Edit's item.
+        NSMenuItem *task = [scm itemWithTitle:@"New Agent Task…"];
+        GCHECK(task.keyEquivalent.length == 0);
+    });
+
+    // Merge Branch… (git.merge): a branch with its own commit, while main
+    // moved on, merges with git's message; a clashing one stops at the
+    // conflict, which the panel and the review page show, its message in
+    // the box; a second merge is refused; Abort Merge asks and puts main
+    // back.
+    GitShell(@"everything committed; side changes b.txt, main adds c.txt",
+             [NSString stringWithFormat:
+                  @"set -e; cd '%@'; %@ add -A; %@ commit -qm wip; %@ checkout -qb side; "
+                   "echo side > b.txt; %@ commit -qam side; %@ checkout -q main; echo c > c.txt; "
+                   "%@ add c.txt; %@ commit -qm c",
+                  repo, G, G, G, G, G, G, G]);
+    MCGuiStep(@"Merge Branch… from the menu bar", ^{
+        [Git(c) refresh];
+        Git(c).messageView.string = @"";   // the stash's message, left there
+        GCHECK([NSApp sendAction:@selector(gitMerge:) to:nil from:nil]);
+    });
+    MCGuiWait(@"the picker: every branch but main", 10, ^BOOL {
+        return [MCCommandPaletteLabels(Palette(c)) isEqualToArray:@[@"side"]];
+    });
+    MCGuiStep(@"Return merges side", ^{
+        actions = 0;
+        [PaletteEditor(c) doCommandBySelector:@selector(insertNewline:)];
+    });
+    MCGuiWait(@"merged", 15, ^BOOL { return actions == 1; });
+    MCGuiStep(@"a merge commit with git's message; side's change is here", ^{
+        MCGuiNote(@"after merge: %@", Git(c).errorLine);
+        GCHECK_EQ_STR(Git(c).errorLine, @"Merged side into main.");
+        GCHECK_EQ_STR(GitText(repo, @[@"log", @"-1", @"--format=%s"]), @"Merge branch 'side'\n");
+        GCHECK_EQ_STR(Read([repo stringByAppendingPathComponent:@"b.txt"]), @"side\n");
+        GCHECK(Git(c).messageView.string.length == 0);
+    });
+    GitShell(@"clash and main both change a.txt",
+             [NSString stringWithFormat:
+                  @"set -e; cd '%@'; %@ checkout -qb clash; echo clash > a.txt; %@ commit -qam clash; "
+                   "%@ checkout -q main; echo mine > a.txt; %@ commit -qam mine",
+                  repo, G, G, G, G]);
+    MCGuiStep(@"Merge Branch… again", ^{ [c gitMerge:nil]; });
+    MCGuiWait(@"the picker: clash and side", 10, ^BOOL {
+        return MCCommandPaletteLabels(Palette(c)).count == 2;
+    });
+    MCGuiStep(@"\"clash\" and Return", ^{
+        PaletteType(c, @"clash");
+        GCHECK([MCCommandPaletteLabels(Palette(c)).firstObject isEqualToString:@"clash"]);
+        actions = 0;
+        [PaletteEditor(c) doCommandBySelector:@selector(insertNewline:)];
+    });
+    MCGuiWait(@"stopped", 15, ^BOOL { return actions == 1; });
+    MCGuiStep(@"it names the conflict; the message is in the box; the review page shows it", ^{
+        MCGuiNote(@"conflict: %@", Git(c).errorLine);
+        GCHECK([Git(c).errorLine hasPrefix:@"Merging clash stopped at conflicts in a.txt."]);
+        GCHECK_EQ_STR(Git(c).messageView.string, @"Merge branch 'clash'");
+        GCHECK([GitText(repo, @[@"status", @"--porcelain"]) containsString:@"UU a.txt"]);
+        GCHECK([[c valueForKey:@"gitPanelVisible"] boolValue]);
+        GCHECK_EQ_STR([ActivePage(c) pageKind], @"review");
+    });
+    MCGuiWait(@"the page lays the conflict out with its Keep buttons", 15, ^BOOL {
+        MCChangeReviewPage *p = ActivePage(c);
+        return [p isKindOfClass:MCChangeReviewPage.class] && p.loaded &&
+               MCGuiAXFind(p.scrollView, NSAccessibilityButtonRole,
+                           @"Keep Current for conflict 1 in a.txt") != nil;
+    });
+    MCGuiStep(@"a second merge is refused while a.txt has its conflict", ^{ [c gitMerge:nil]; });
+    MCGuiWait(@"the picker", 10, ^BOOL { return MCCommandPaletteLabels(Palette(c)).count == 2; });
+    MCGuiStep(@"Return", ^{
+        actions = 0;
+        [PaletteEditor(c) doCommandBySelector:@selector(insertNewline:)];
+    });
+    MCGuiWait(@"refused", 10, ^BOOL { return actions == 1; });
+    MCGuiStep(@"said why; Abort Merge, yes", ^{
+        MCGuiNote(@"second merge: %@", Git(c).errorLine);
+        GCHECK([Git(c).errorLine hasPrefix:@"a.txt still has conflicts"]);
+        actions = 0;
+        alerts = MCGuiAlertsShown().count;
+        MCGuiAnswerAlerts(@[@(NSAlertFirstButtonReturn)]);
+        GCHECK([NSApp sendAction:@selector(gitMergeAbort:) to:nil from:nil]);
+    });
+    MCGuiWait(@"aborted", 15, ^BOOL { return actions == 1; });
+    MCGuiStep(@"it asked; main is as it was; the box is empty again", ^{
+        GCHECK([newAlerts() isEqualToArray:@[@"Abort the merge?"]]);
+        GCHECK_EQ_STR(Git(c).errorLine, @"Aborted the merge; the files are as they were before it.");
+        GCHECK_EQ_STR(Read([repo stringByAppendingPathComponent:@"a.txt"]), @"mine\n");
+        GCHECK_EQ_STR(GitText(repo, @[@"status", @"--porcelain"]), @"");
+        GCHECK(Git(c).messageView.string.length == 0);
+        actions = 0;
+        alerts = MCGuiAlertsShown().count;
+        [Git(c) abortMerge];
+    });
+    MCGuiWait(@"refused", 10, ^BOOL { return actions == 1; });
+    MCGuiStep(@"no merge is under way, nothing asked; the window closes", ^{
+        GCHECK_EQ_STR(Git(c).errorLine, @"No merge is under way.");
+        GCHECK(newAlerts().count == 0);
         UseScratchTrash(NO);
         [c.window close];
     });
@@ -1796,7 +1911,9 @@ MC_GUI_SUITE(git_review) {
 // asks and brings every change in as unstaged changes, the untracked file
 // too, with nothing committed; and a change that no longer applies comes in
 // with conflict marks, listed as a conflict, in words. A file the agent
-// makes after the page's read refuses the whole, naming it.
+// makes after the page's read refuses the whole, naming it. Create
+// Worktree… makes a worktree for a new branch from a typed name in
+// .claude/worktrees with a terminal there, and one for a free branch.
 MC_GUI_SUITE(worktree_review) {
     __block EditorController *c = nil;
     __block NSInteger actions = 0;
@@ -2010,6 +2127,66 @@ MC_GUI_SUITE(worktree_review) {
         GCHECK(Read([repo stringByAppendingPathComponent:@"late.txt"]) == nil);
         GCHECK_EQ_STR(inMain(@"a.txt"), @"1\nDOS\n3\n4\n5\n");
         GCHECK_EQ_STR(GitText(repo, @[@"status", @"--porcelain"]), @"");
+    });
+
+    // Create Worktree… (git.createWorktree): no branch is free (main is
+    // here, wt in agent-x), so a typed name makes one from main, in
+    // .claude/worktrees, with a terminal there and the agents' model
+    // listing it; then a branch made meanwhile is offered and checked out
+    // in a worktree of its own.
+    NSString *note = @"settingsLabel";
+    NSString *topic = [repo stringByAppendingPathComponent:@".claude/worktrees/my-topic"];
+    NSString *spare = [repo stringByAppendingPathComponent:@".claude/worktrees/spare"];
+    __block NSUInteger terminals = 0;
+    MCGuiStep(@"Create Worktree… from the menu bar", ^{
+        MCTerminalPanel *tp = [c valueForKey:@"terminalPanel"];
+        terminals = tp.terminals.count;
+        GCHECK([NSApp sendAction:@selector(gitCreateWorktree:) to:nil from:nil]);
+    });
+    MCGuiWait(@"the picker, with no branch to offer", 10, ^BOOL {
+        return MCCommandPaletteIn(c.window) != nil && MCCommandPaletteLabels(MCCommandPaletteIn(c.window)).count == 0;
+    });
+    MCGuiStep(@"\"my topic\" offers a new branch from main; Return", ^{
+        NSView *pal = MCCommandPaletteIn(c.window);
+        NSTextView *ed = (NSTextView *)MCCommandPaletteField(pal).currentEditor;
+        [ed insertText:@"my topic" replacementRange:ed.selectedRange];
+        GCHECK([MCCommandPaletteLabels(pal)
+            isEqualToArray:@[@"Create worktree on new branch “my-topic” from main"]]);
+        [ed doCommandBySelector:@selector(insertNewline:)];
+    });
+    MCGuiWait(@"made", 30, ^BOOL {
+        return [[[c valueForKey:note] stringValue] hasPrefix:@"Made a worktree"];
+    });
+    MCGuiStep(@"on its new branch, in .claude/worktrees; a terminal opened there", ^{
+        MCGuiNote(@"made: %@", [[c valueForKey:note] stringValue]);
+        GCHECK_EQ_STR([[c valueForKey:note] stringValue],
+                      @"Made a worktree for the new branch my-topic in .claude/worktrees/my-topic; a "
+                      @"terminal is open there, and the file tree lists it under Worktrees.");
+        GCHECK_EQ_STR(GitText(topic, @[@"branch", @"--show-current"]), @"my-topic\n");
+        GCHECK_EQ_STR(Read([topic stringByAppendingPathComponent:@"a.txt"]), Read([repo stringByAppendingPathComponent:@"a.txt"]));
+        MCTerminalPanel *tp = [c valueForKey:@"terminalPanel"];
+        GCHECK(tp.terminals.count == terminals + 1);
+        // main's own changes are untouched.
+        GCHECK_EQ_STR(GitText(repo, @[@"status", @"--porcelain"]), @"");
+    });
+    MCGuiWait(@"the agents' model lists it", 20, ^BOOL {
+        return [(MCAgentWindow *)[c valueForKey:@"agents"] worktreeAtPath:topic] != nil;
+    });
+    GitShell(@"a branch, spare", [NSString stringWithFormat:@"cd '%@' && %@ branch spare", repo, G]);
+    MCGuiStep(@"Create Worktree… again", ^{ [c gitCreateWorktree:nil]; });
+    MCGuiWait(@"spare offered, alone", 10, ^BOOL {
+        NSView *pal = MCCommandPaletteIn(c.window);
+        return pal && [MCCommandPaletteLabels(pal) isEqualToArray:@[@"spare"]];
+    });
+    MCGuiStep(@"Return", ^{
+        NSView *pal = MCCommandPaletteIn(c.window);
+        [(NSTextView *)MCCommandPaletteField(pal).currentEditor doCommandBySelector:@selector(insertNewline:)];
+    });
+    MCGuiWait(@"made", 30, ^BOOL {
+        return [[[c valueForKey:note] stringValue] hasPrefix:@"Made a worktree for spare"];
+    });
+    MCGuiStep(@"spare is checked out there", ^{
+        GCHECK_EQ_STR(GitText(spare, @[@"branch", @"--show-current"]), @"spare\n");
     });
     MCGuiStep(@"the window closes; the real Trash back", ^{
         UseScratchTrash(NO);

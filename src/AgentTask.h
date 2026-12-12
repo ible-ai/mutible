@@ -3,7 +3,8 @@
 // folder, a free one when it is taken, where the worktree goes, the git
 // arguments that make it, the line typed into the terminal to start Claude
 // Code there with the prompt, and the words the box shows. The Mac's
-// AgentTaskBar.mm drives it.
+// AgentTaskBar.mm drives it. Create Worktree… (git.createWorktree) makes
+// its worktrees the same way, in the same place (WorktreeMaker.h).
 //
 // The flow: the user types a prompt (and keeps or edits the name made from
 // it); mutible adds a worktree from HEAD at <folder>/.claude/worktrees/<name>
@@ -46,6 +47,24 @@ bool insideClaudeHome(const std::string &path, const std::string &home);
 
 // `worktree add -b <branch> <path> HEAD`, for git run without a shell.
 std::vector<std::string> worktreeAddArgs(const std::string &branch, const std::string &path);
+// `worktree add <path> <branch>`: a branch there already, checked out in a
+// new worktree (Create Worktree… on a branch the picker lists).
+std::vector<std::string> worktreeAddExistingArgs(const std::string &branch, const std::string &path);
+
+// The line the repository's own exclude file (<common dir>/info/exclude,
+// never .gitignore, which is shared) gets so the worktrees stay out of the
+// main checkout's changes: "/.claude/worktrees/" for a folder at the top
+// level, "/<rel>/.claude/worktrees/" for one inside it; "" when `folder`
+// is not `top` or inside it. Both with links resolved.
+std::string excludePattern(const std::string &folder, const std::string &top);
+// The exclude file's text with that line added under a comment saying
+// whose it is; "" when it has the line already (nothing to write).
+std::string withExcludeLine(const std::string &exclude, const std::string &pattern);
+
+// Create Worktree's words when the worktree is made: "Made a worktree for
+// the new branch topic in .claude/worktrees/topic; a terminal is open
+// there, and the file tree lists it under Worktrees."
+std::string worktreeMadeText(const std::string &branch, const std::string &folderName, bool newBranch);
 
 // Whether the prompt goes on the typed line itself: one line, at most 160
 // bytes, no control characters. A longer one is read from a file, so the

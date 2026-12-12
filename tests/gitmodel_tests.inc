@@ -1212,6 +1212,121 @@ static void testGitModel() {
               countLines("\n\n") == 0);
     }
 
+    GROUP("git-ui:merge");
+    {
+        auto line = [](const std::string& obj, const std::string& name, const std::string& sym) {
+            return obj + std::string("\0", 1) + std::string("\0", 1) + name +
+                   std::string("\0", 1) + sym + "\n";
+        };
+        const std::string a(40, 'a'), b(40, 'b'), c(40, 'c');
+        const std::string out = line(b, "refs/heads/feature", "") + line(a, "refs/heads/main", "") +
+                                line(c, "refs/remotes/origin/HEAD", "refs/remotes/origin/main") +
+                                line(c, "refs/remotes/origin/main", "") +
+                                line(c, "refs/remotes/origin/fix", "") + line(c, "refs/heads/-x", "");
+        Snapshot m;
+        m.inRepository = true;
+        applyStatus(m, Git::parseStatus(nul({"# branch.oid " + h40, "# branch.head main"})));
+        m.remotes = {"origin"};
+        // Every branch but the current: locals, then remotes, origin/main
+        // too (main is local, but may be behind it); no HEAD, no "-x".
+        std::vector<BranchItem> items = mergeItems(out, m);
+        CHECK(items.size() == 3);
+        CHECK(items[0].name == "feature" && !items[0].remote && items[0].detail == "bbbbbbb");
+        CHECK(items[1].name == "origin/main" && items[1].remote && items[1].detail == "remote · ccccccc");
+        CHECK(items[2].name == "origin/fix");
+        CHECK(mergePlaceholder(m) == "Select a branch to merge into main");
+        Snapshot det = m;
+        det.detached = true;
+        det.branch.clear();
+        CHECK(mergeItems(out, det).size() == 4 && mergeItems(out, det)[1].name == "main");
+        CHECK(mergePlaceholder(det) == "Select a branch to merge into the detached HEAD");
+
+        ActionPlan p = mergePlan(m, "feature");
+        CHECK(p.args == std::vector<std::string>({"merge", "--no-edit", "feature"}));
+        CHECK(p.question.empty() && p.refusal.empty() && Git::timeoutFor(p.args) == 600);
+        CHECK(mergePlan(m, "-x").args.empty());
+        Snapshot none;
+        CHECK(mergePlan(none, "feature").refusal == "This folder is not in a git repository.");
+        Snapshot first;
+        first.inRepository = true;
+        applyStatus(first, Git::parseStatus(nul({"# branch.oid (initial)", "# branch.head main"})));
+        CHECK(mergePlan(first, "feature").refusal == "There is no commit to merge into yet: commit first.");
+        // Conflicts still there: a merge (or a pop) is under way.
+        Snapshot mid = m;
+        applyStatus(mid, Git::parseStatus(nul({
+            "# branch.oid " + h40, "# branch.head main",
+            "u UU N... 100644 100644 100644 100644 " + h40 + " " + h40 + " " + h40 + " c.txt",
+            "u AA N... 100644 100644 100644 100644 " + h40 + " " + h40 + " " + h40 + " d.txt",
+            "1 .M N..." + modes + h40 + " " + h40 + " a.txt"})));
+        CHECK(conflictPaths(mid) == std::vector<std::string>({"c.txt", "d.txt"}));
+        CHECK(conflictPaths(m).empty());
+        CHECK(mergePlan(mid, "feature").args.empty());
+        CHECK(mergePlan(mid, "feature").refusal ==
+              "c.txt and d.txt still have conflicts: resolve and stage them, then commit, or Abort "
+              "Merge, before merging again.");
+
+        CHECK(mergedText("feature", m, "Merge made by the 'ort' strategy.\n a.txt | 1 +\n") ==
+              "Merged feature into main.");
+        CHECK(mergedText("feature", m, "Updating aaa..bbb\nFast-forward\n a.txt | 1 +\n") ==
+              "Merged feature into main by fast-forward.");
+        CHECK(mergedText("feature", m, "Already up to date.\n") ==
+              "main already has everything in feature.");
+        CHECK(mergedText("x", det, "Merge made by the 'ort' strategy.\n") ==
+              "Merged x into the detached HEAD.");
+        CHECK(mergeConflictText("feature", {"c.txt"}) ==
+              "Merging feature stopped at conflicts in c.txt. Resolve each (Keep Current, Keep "
+              "Incoming or Keep Both), stage it, then commit with the message in the box; or Abort "
+              "Merge to put everything back.");
+        CHECK(mergeConflictText("f", {"a", "b", "c"}).find("in a, b, and c.") != std::string::npos);
+        CHECK(mergeConflictText("f", {}) == "Merging f stopped before it was done.");
+
+        CHECK(mergeMessagePathArgs() == std::vector<std::string>({"rev-parse", "--git-path", "MERGE_MSG"}));
+        CHECK(mergeMessage("Merge branch 'feature'\n\n# Conflicts:\n#\tc.txt\n") ==
+              "Merge branch 'feature'");
+        CHECK(mergeMessage("Merge x\r\n\r\nbody\r\n# c\r\n") == "Merge x\n\nbody");
+        CHECK(mergeMessage("").empty() && mergeMessage("# only\n").empty());
+
+        CHECK(mergeHeadArgs() == std::vector<std::string>({"rev-parse", "-q", "--verify", "MERGE_HEAD"}));
+        ActionPlan ab = mergeAbortPlan(mid, true);
+        CHECK(ab.args == std::vector<std::string>({"merge", "--abort"}));
+        CHECK(ab.question == "Abort the merge?" && ab.button == "Abort Merge" &&
+              ab.doneText == "Aborted the merge; the files are as they were before it.");
+        CHECK(mergeAbortPlan(m, false).refusal == "No merge is under way." &&
+              mergeAbortPlan(m, false).args.empty());
+        CHECK(mergeAbortPlan(none, true).args.empty());
+    }
+
+    GROUP("git-ui:worktree");
+    {
+        auto line = [](const std::string& obj, const std::string& name) {
+            return obj + std::string("\0", 1) + std::string("\0", 1) + name +
+                   std::string("\0", 1) + "\n";
+        };
+        const std::string a(40, 'a'), b(40, 'b');
+        const std::string out = line(b, "refs/heads/feature") + line(a, "refs/heads/main") +
+                                line(a, "refs/heads/busy") + line(b, "refs/remotes/origin/x");
+        const std::string porcelain = "worktree /p/repo\nHEAD " + a + "\nbranch refs/heads/main\n\n"
+                                      "worktree /p/repo/.claude/worktrees/busy\nHEAD " + a +
+                                      "\nbranch refs/heads/busy\n\n"
+                                      "worktree /p/repo/.claude/worktrees/d\nHEAD " + a + "\ndetached\n";
+        const std::vector<std::string> out2 = checkedOutBranches(porcelain);
+        CHECK(out2 == std::vector<std::string>({"main", "busy"}));
+        CHECK(checkedOutBranches(std::string("worktree /a\0branch refs/heads/z\0\0", 31)) ==
+              std::vector<std::string>({"z"}));
+        Snapshot w;
+        w.inRepository = true;
+        applyStatus(w, Git::parseStatus(nul({"# branch.oid " + h40, "# branch.head main"})));
+        // Not the current branch, not one checked out elsewhere, no remote.
+        std::vector<BranchItem> items = worktreeItems(out, w, out2);
+        CHECK(items.size() == 1 && items[0].name == "feature" && items[0].detail == "bbbbbbb");
+        CHECK(localBranchNames(out) == std::vector<std::string>({"feature", "main", "busy"}));
+        CHECK(createWorktreeLabel("new topic", localBranchNames(out), w) ==
+              "Create worktree on new branch “new-topic” from main");
+        CHECK(createWorktreeLabel("busy", localBranchNames(out), w).empty());
+        CHECK(createWorktreeLabel(" ", localBranchNames(out), w).empty());
+        CHECK(!createWorktreeLabel("x", localBranchNames(out), w).empty());   // origin/x is no local branch
+    }
+
     GROUP("git-ui:index-entry");
     {
         CHECK(indexEntryArgs("a b.txt") == std::vector<std::string>(

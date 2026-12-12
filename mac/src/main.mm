@@ -1034,6 +1034,9 @@ static BOOL MCWindowTabAction(SEL a) {
 - (void)gitClean:(id)sender       { [[self current] gitClean:sender]; }
 - (void)gitUndoDiscard:(id)sender { [[self current] gitUndoDiscard:sender]; }
 - (void)gitCheckout:(id)sender    { [[self current] gitCheckout:sender]; }
+- (void)gitMerge:(id)sender       { [[self current] gitMerge:sender]; }
+- (void)gitMergeAbort:(id)sender  { [[self current] gitMergeAbort:sender]; }
+- (void)gitCreateWorktree:(id)sender { [[self current] gitCreateWorktree:sender]; }
 - (void)gitCommitAmend:(id)sender { [[self current] gitCommitAmend:sender]; }
 - (void)gitUndoCommit:(id)sender  { [[self current] gitUndoCommit:sender]; }
 - (void)gitStash:(id)sender       { [[self current] gitStash:sender]; }
@@ -1913,6 +1916,16 @@ static void BuildMenu(void) {
                 keyEquivalent:@""];
     [gitMenu addItem:[NSMenuItem separatorItem]];
     [gitMenu addItemWithTitle:@"Switch Branch…" action:@selector(gitCheckout:) keyEquivalent:@""];
+    // Merging a branch in, and worktrees (git.merge, git.mergeAbort,
+    // git.createWorktree), with no keys as in VS Code; New Agent Task again
+    // beside Create Worktree, keyless (Edit's item has its key), since its
+    // worktree is one too (round 13: the walkers looked for these here and
+    // ran git merge and git worktree add in the terminal).
+    [gitMenu addItemWithTitle:@"Merge Branch…" action:@selector(gitMerge:) keyEquivalent:@""];
+    [gitMenu addItemWithTitle:@"Abort Merge" action:@selector(gitMergeAbort:) keyEquivalent:@""];
+    [gitMenu addItemWithTitle:@"Create Worktree…" action:@selector(gitCreateWorktree:)
+                keyEquivalent:@""];
+    [gitMenu addItemWithTitle:@"New Agent Task…" action:@selector(newAgentTask:) keyEquivalent:@""];
     // The last commit and the stash (git.commitAmend, git.undoCommit,
     // git.stashIncludeUntracked, git.stashPop), and the change bar on the
     // caret's line (git.revertChange, git.stageChange), with no keys.

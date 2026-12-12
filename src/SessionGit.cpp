@@ -145,7 +145,7 @@ std::string gitArgsRefusal(const std::vector<std::string>& args) {
         "ls-tree", "cat-file", "merge-base", "symbolic-ref", "check-ignore", "remote", "worktree", "blame",
         // the index and the work tree, as the panel and the change bars write them
         "add", "restore", "rm", "commit", "reset", "update-ref", "update-index", "hash-object", "stash",
-        "apply", "switch"};
+        "apply", "switch", "merge"};
     if (!allowed.count(cmd)) return "The other machine does not run git " + cmd + " for a window.";
 
     // Options that write a file outside the repository, run a program, or
@@ -182,6 +182,15 @@ std::string gitArgsRefusal(const std::vector<std::string>& args) {
         return "The other machine's git does not switch over changes for a window.";
     if (cmd == "stash" && !sub.empty() && sub != "push" && sub != "pop" && sub != "list" && sub != "show")
         return "The other machine's git does not run git stash " + sub + " for a window.";
+    // Merge Branch… and Abort Merge, as GitUi::mergePlan and mergeAbortPlan
+    // give them: a strategy (-s, -X) would run another program.
+    if (cmd == "merge") {
+        if (sub == "--abort") return args.size() == i + 2 ? "" : "git merge --abort takes nothing more.";
+        if (args.size() != i + 3 || sub != "--no-edit" || args[i + 2].empty() || args[i + 2][0] == '-')
+            return "The other machine's git merges one branch with git's own message (merge --no-edit "
+                   "<branch>) for a window.";
+        return "";
+    }
     if (cmd == "worktree" && sub != "list") return "The other machine's git only lists worktrees for a window.";
     if (cmd == "remote" && !sub.empty() && sub != "-v" && sub != "show" && sub != "get-url")
         return "The other machine's git only names remotes for a window.";
