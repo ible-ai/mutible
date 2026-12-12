@@ -78,11 +78,15 @@ struct MCOverlay {
     // costs nothing the mode keeps (no folds, no bracket boxes, no
     // squiggles). Everything else stays contiguous, so its rects are exact.
     self.textView.layoutManager.allowsNonContiguousLayout = [self largeFileFeaturesOff];
-    // Wrapped lines under their indentation, set before the text goes in
-    // so that it is laid out once (WrapIndentContainer.h).
-    if ([self.textView.textContainer isKindOfClass:MCWrapIndentContainer.class])
-        ((MCWrapIndentContainer *)self.textView.textContainer).mode =
-            [AppSettings shared].settings.wrappingIndent();
+    // Wrapped lines under their indentation, broken where code breaks
+    // (not in large-file mode, which keeps TextKit's own breaks), set
+    // before the text goes in so that it is laid out once
+    // (WrapIndentContainer.h).
+    if ([self.textView.textContainer isKindOfClass:MCWrapIndentContainer.class]) {
+        MCWrapIndentContainer *box = (MCWrapIndentContainer *)self.textView.textContainer;
+        box.mode = [AppSettings shared].settings.wrappingIndent();
+        box.codeBreaks = ![self largeFileFeaturesOff];
+    }
     if (holdLarge) {
         // No regions in large-file mode, so the folds keep no lines of it.
         self.textView.folds.fileName = nil;
@@ -152,9 +156,12 @@ struct MCOverlay {
         [tv.textStorage setAttributedString:[NSAttributedString new]];
     }
     lm.allowsNonContiguousLayout = NO;   // only a large file's source has it (displaySourceEditable)
-    // A page's own indents, not the source's (WrapIndentContainer.h).
-    if ([tv.textContainer isKindOfClass:MCWrapIndentContainer.class])
+    // A page's own indents and breaks, not the source's
+    // (WrapIndentContainer.h).
+    if ([tv.textContainer isKindOfClass:MCWrapIndentContainer.class]) {
         ((MCWrapIndentContainer *)tv.textContainer).mode = WrapIndent::Mode::None;
+        ((MCWrapIndentContainer *)tv.textContainer).codeBreaks = NO;
+    }
     tv.editable = NO;
 }
 

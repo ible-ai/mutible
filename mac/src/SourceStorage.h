@@ -131,6 +131,9 @@ BOOL MCIsGapParagraphStyle(NSParagraphStyle *style, NSParagraphStyle **stored);
 - (NSUInteger)singleInsertedCharacter;
 // The room the gaps open after character `index` (a kern), 0 for none.
 - (CGFloat)gapWidthAfterCharacter:(NSUInteger)index;
+// Whether a gap opens room after any character of `range` (a kern; a
+// line-start gap is an indent, not counted).
+- (BOOL)hasGapAfterCharactersIn:(NSRange)range;
 // Every character replaced by `text` (immutable) with `attributes`, held
 // without a copy: the store becomes an MCPieceAttributedString over it
 // (PieceString.h), whose edits keep `text` as it is. For large-file mode,

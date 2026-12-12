@@ -75,4 +75,62 @@ void testWrapIndent() {
         CHECK(continuationIndent(leadingColumns(u"        pass", 4), Mode::Same, 4, 30) == 8);
         CHECK(continuationIndent(leadingColumns(u"\t\t\t\tpass", 4), Mode::Same, 4, 30) == 0);
     }
+    GROUP("wrap-indent:breaks");
+    {
+        // VS Code's places: after a blank or })]?|/&.,; and before ([{+.
+        CHECK(canBreak(u' ', u'x') && canBreak(u'.', u'a') && canBreak(u',', u'b'));
+        CHECK(canBreak(u')', u'.') == false);   // two of the after kind: after the last
+        CHECK(canBreak(u'.', u'x') && canBreak(u'o', u'(') && canBreak(u'x', u'['));
+        CHECK(!canBreak(u'(', u'('));            // two of the before kind: before the first
+        CHECK(!canBreak(u'a', u' ') && !canBreak(u',', u' '));   // blanks stay on the row
+        CHECK(!canBreak(u'a', u'b') && !canBreak(u'_', u'x') && !canBreak(u':', u':'));
+        CHECK(!canBreak(u'(', u'a'));            // nothing after an opening bracket
+    }
+    GROUP("wrap-indent:row-end");
+    {
+        // A row of `fit` characters out of `line`: the text of the row.
+        auto row = [](const std::u16string &line, size_t fit) -> std::u16string {
+            const size_t e = rowEnd(line.data(), line.size(), fit, true);
+            if (e == kWholeRow) return u"<whole>";
+            if (e == 0) return u"<cut>";
+            return line.substr(0, e);
+        };
+        const std::u16string line = u"        self.accounts.insert(id, account);\n";
+        // The reported line in a narrow group: a name whole on each row, and
+        // never a row of indentation alone.
+        CHECK(row(line, 20) == u"        self.");
+        CHECK(row(line, 21) == u"        self.");
+        CHECK(row(line, 22) == u"        self.accounts.");
+        CHECK(row(line, 28) == u"        self.accounts.insert");
+        CHECK(row(line, 32) == u"        self.accounts.insert(id, ");
+        CHECK(row(line, 41) == u"        self.accounts.insert(id, ");   // all but the ';'
+        CHECK(row(line, 42) == u"<whole>");      // the ';' too, and the break after it
+        CHECK(row(line, 200) == u"<whole>");
+        // The continuation's text from where the first row ended.
+        const std::u16string rest = u"accounts.insert(id, account);";
+        CHECK(row(rest, 12) == u"accounts.");
+        CHECK(row(rest, 9) == u"accounts.");     // exactly to the break
+        CHECK(row(rest, 8) == u"accounts");      // before the '.', where the name ends
+        CHECK(row(rest, 6) == u"<cut>");         // a name longer than the row
+        // Blanks hang past the room, as TextKit lets them.
+        CHECK(row(u"let a =    b + c", 7) == u"let a =    ");
+        CHECK(row(u"let a = b\n", 9) == u"<whole>");
+        CHECK(row(u"abc   \nxyz", 4) == u"<whole>");
+        CHECK(row(u"abc   ", 4) == u"<whole>");
+        // No VS Code place: where a word meets anything else, then nothing.
+        CHECK(row(u"(BankError::InsufficientFunds", 20) == u"(BankError::");
+        CHECK(row(u"BankError::NotFound", 14) == u"BankError::");
+        CHECK(row(u"averyveryverylongname_x", 10) == u"<cut>");
+        // Indentation alone is never a row: past a long name it is cut.
+        CHECK(row(u"        averyveryverylongname", 12) == u"<cut>");
+        CHECK(row(u"            x", 8) == u"<cut>");
+        // Too little read to tell: left to TextKit.
+        CHECK(rowEnd(u"abc def ghi", 11, 5, false) == 4);
+        CHECK(rowEnd(u"abc       ", 10, 5, false) == 0);
+        CHECK(rowEnd(u"abc", 3, 5, false) == 0);
+        CHECK(rowEnd(u"abc", 3, 5, true) == kWholeRow);
+        // Another paragraph break: carriage return, and U+2029.
+        CHECK(row(u"ab\rcd", 2) == u"<whole>");
+        CHECK(row(u"ab cd", 2) == u"<whole>");
+    }
 }
