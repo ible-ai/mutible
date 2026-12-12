@@ -160,11 +160,13 @@ goes here first, with tests; the GUI only displays it.
   and whether a large file on disk only grew, header only), `WrapIndent.h` (where a wrapped line goes on,
   editor.wrapping-indent, header only), `SpellCheck` (which words of a file are prose for the
   spell checker).
-- Language servers: `LspClient.h` over nine files (see "LSP": protocol,
+- Language servers: `LspClient.h` over ten files (see "LSP": protocol,
   results, WorkspaceEdits, diagnostics with versions, completion edits,
   symbols, folding ranges, the second server's routing and
   `DiagnosticStore`, the Problems rows, watched files' globs and
-  registrations), `PythonEnvs` (interpreters found without running any).
+  registrations, and `LspSharing.cpp`: servers windows on one repository
+  share, their key, routing by file and the front window first),
+  `PythonEnvs` (interpreters found without running any).
 - Terminal: `TerminalStream` (bytes to lines and shell events; `TermParser`,
   `applySgr`, `termCharWidth`), `TerminalScreen` (the grid, scrollback, reflow,
   find, mouse encoding), `TermLinks` (and `urlAt`, the editor's Ctrl+click
@@ -247,9 +249,11 @@ goes here first, with tests; the GUI only displays it.
   `Lsp+WorkspaceEdit`, `Lsp+InlayHints`, `Lsp+JsonCheck` (JSON no server
   has, checked by the editor), `Lsp+Remote` (a window over SSH's servers,
   run by its host), `Lsp+Idle` (servers paused while the window goes
-  unused); `Lsp+Private.h` and the
+  unused), `Lsp+Sharing` (servers shared with other windows on the
+  repository's folders, and the window in front first); `Lsp+Private.h` and the
   `Lsp+<Concern>Ivars.h` follow the rules below), `LspServer`
-  (processes), `LspPopups` (completion, hover, signature), `SnippetSession`
+  (processes), `LspSharedServer` (a process windows share: its callbacks
+  handed to the windows they concern), `LspPopups` (completion, hover, signature), `SnippetSession`
   (a snippet's tab stops in the view), `LspShared.h` (only
   the Lsp files import it), `LspPanel` (status item, popover, interpreter
   sheet), `LspPicker` (references and fixes list, rename box), `LspWatcher`

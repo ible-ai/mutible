@@ -264,6 +264,9 @@ static NSUInteger InlayLineEnd(NSString *s, NSUInteger i) {
 }
 
 - (void)requestInlayHints {
+    // A background window of a shared server waits for the one in front
+    // (the hints on show stay meanwhile).
+    if (_uri && _inlayShown && [self holdForFront:_cmd request:YES]) return;
     [self forgetInlayRequest];
     MCLspServer *server = _uri && _inlayShown && _tv.editable
                               ? [self serverFor:Lsp::Feature::InlayHint] : nil;

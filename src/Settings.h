@@ -568,6 +568,9 @@ public:
     // language's). rust and cpp are 0 unless their own line says otherwise:
     // rust-analyzer and clangd take minutes to index a large project again.
     double lspIdleMinutes(const std::string& server) const;
+    // lsp.share-servers: windows on folders of one repository share a
+    // server process where they can (Lsp::shareKey). On by default.
+    bool lspShareServers() const { return lspShareServers_; }
     static constexpr double kMaxLspIdleMinutes = 10080;   // a week
     // python.interpreter: the Python the Python language server analyses
     // with, for folders that have not chosen their own (Select Python
@@ -669,6 +672,7 @@ private:
     std::optional<Rgba> markdown_[kMarkdownColorCount];
     bool titlebarKeySet_ = false;
     bool lspEnabled_ = true;
+    bool lspShareServers_ = true;
     bool webImages_ = true;
     HtmlScripts htmlScripts_ = HtmlScripts::Ask;
     bool math_ = true;

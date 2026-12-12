@@ -1307,6 +1307,7 @@ const std::vector<Settings::KeyRule>& Settings::keyTable() {
         MC_KEY("search.use-ignore-files", Word, false,
                return boolValue(v, s.searchUseIgnoreFiles_, e);),
         MC_KEY("lsp.enabled", Word, false, return boolValue(v, s.lspEnabled_, e);),
+        MC_KEY("lsp.share-servers", Word, false, return boolValue(v, s.lspShareServers_, e);),
         MC_KEY("lsp.idle-minutes", Word, false,
                double m;
                if (!parseDecimal(v, m) || m < 0 || m > kMaxLspIdleMinutes) {
@@ -2235,6 +2236,15 @@ const char* Settings::defaultFileText() {
 # lsp.idle-minutes = 15
 # lsp.rust.idle-minutes = 0
 # lsp.cpp.idle-minutes = 0
+# Windows on folders of one git repository (its worktrees, as agents use
+# them) share one server process where the server takes several folders:
+# the TypeScript server, basedpyright and pyright, gopls, and rust-analyzer
+# (macOS only for now). Only when the server's command, the TypeScript it
+# loads, its settings and the folders' answers about their own tools are
+# the same; anything else gets a server of its own. The window in front
+# comes first: the others' changes wait while you use it. false gives every
+# window its own servers.
+# lsp.share-servers = true
 
 # Run File (Shift+Cmd+Return) types a command for the open file into the
 # terminal, as if you had typed it (macOS only for now). A terminal busy with

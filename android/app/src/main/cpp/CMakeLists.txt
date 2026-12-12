@@ -46,6 +46,7 @@ add_library(minicode SHARED
     ${CORE}/LspSync.cpp
     ${CORE}/LspFeatures.cpp
     ${CORE}/LspEdits.cpp
+    ${CORE}/LspSharing.cpp
     ${CORE}/TermLinks.cpp
     ${CORE}/GitStatus.cpp
     ${CORE}/GitGraph.cpp

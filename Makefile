@@ -41,7 +41,7 @@ CORE_SRC := src/SyntaxHighlighter.cpp src/MarkdownParser.cpp src/MarkdownEmoji.c
             src/LatexDoc.cpp src/SyncTex.cpp src/Json.cpp src/InlayHints.cpp \
             src/LspClient.cpp src/LspProtocol.cpp src/LspText.cpp src/LspServers.cpp \
             src/LspDiagnostics.cpp src/LspCompletion.cpp src/LspSync.cpp src/LspFeatures.cpp \
-            src/LspEdits.cpp \
+            src/LspEdits.cpp src/LspSharing.cpp \
             src/TermLinks.cpp src/FolderSearch.cpp src/TextFind.cpp src/TextScan.cpp src/Regex.cpp \
             src/EditSpans.cpp src/FindRules.cpp src/Text.cpp src/Document.cpp src/UndoHistory.cpp \
             src/Ot.cpp src/SessionProtocol.cpp src/SessionHost.cpp src/SessionClient.cpp src/SessionServer.cpp src/HostPty.cpp src/HostIntegration.cpp src/DiskWatch.cpp \

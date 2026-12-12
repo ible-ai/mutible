@@ -241,6 +241,10 @@ typedef NS_ENUM(NSInteger, MCLspState) {
 // flags from (Lsp::clangdHasCompileFlags): what that means and what to do
 // (Lsp::kClangdNoFlagsText). Nil otherwise.
 @property(nonatomic, copy) NSString *compileFlagsNote;
+// Windows on folders of one repository using this one process, this one
+// included (lsp.share-servers): 1 while no other window has joined it, 0
+// for a server that is never shared.
+@property(nonatomic, assign) NSUInteger sharedWindows;
 @end
 
 // One interpreter offered by Select Python Interpreter.

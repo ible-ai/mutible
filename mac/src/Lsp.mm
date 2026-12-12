@@ -7,7 +7,8 @@
 // and symbols (Lsp+Navigation.mm), rename, references and code actions
 // (Lsp+Actions.mm), semantic tokens (Lsp+Semantic.mm), the workspace edit
 // applier (Lsp+WorkspaceEdit.mm), inlay hints (Lsp+InlayHints.mm), and
-// the servers paused while the window goes unused (Lsp+Idle.mm).
+// the servers paused while the window goes unused (Lsp+Idle.mm), and
+// servers shared with other windows on the same repository (Lsp+Sharing.mm).
 // The server processes are in LspServer.mm, the editor's text view in
 // CodeTextView.mm, and the completion list, hover and signature popups in
 // LspPopups.mm.
@@ -26,6 +27,7 @@
 #import "Lsp+RemoteIvars.h"
 #import "Lsp+SemanticIvars.h"
 #import "Lsp+ServersIvars.h"
+#import "Lsp+SharingIvars.h"
 #import "Lsp+SyncIvars.h"
 
 NSNotificationName const MCLspSessionDidChangeNotification = @"MCLspSessionDidChange";
@@ -201,6 +203,7 @@ NSHashTable<LspSession *> *MCLspAllSessions(void) {
     // A window over SSH: where it would be installed, and a drop waited out.
     if (self.remoteHost) st.host = Std(self.remoteHost.machine ?: @"");
     st.waitsForHost = e.waitsForHost;
+    if (e.server) st.sharedWindows = (int)[self sharedWindowsOf:e.server];
     if (e.server)
         if (const Lsp::Progress *p = e.server.client.progress()) {
             st.progress = Lsp::progressText(*p);

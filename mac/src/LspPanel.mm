@@ -25,6 +25,15 @@ static NSColor *StateColor(MCLspState state) {
 }
 
 // ~/ for the home folder, so paths fit.
+// A shared server's card (lsp.share-servers): one process for the windows
+// on folders of one repository, and what Stop and Restart do to it.
+static NSString *MCLspSharedText(NSUInteger windows) {
+    return [NSString stringWithFormat:
+        @"One process for %lu windows on folders of this repository (lsp.share-servers). Stop "
+        @"leaves it running for the other windows; Restart starts it again for all of them.",
+        (unsigned long)windows];
+}
+
 static NSString *Short(NSString *path) {
     NSString *home = NSHomeDirectory();
     if (path.length > home.length && [path hasPrefix:[home stringByAppendingString:@"/"]])
@@ -174,6 +183,9 @@ static NSFont *Small(void) { return [NSFont systemFontOfSize:11]; }
     if (info.serverName.length && info.state != MCLspStateNotInstalled)
         state = [NSString stringWithFormat:@"%@ %@", info.serverName, state];
     if (info.pid) state = [state stringByAppendingFormat:@", PID %d", info.pid];
+    if (info.sharedWindows > 1)
+        state = [state stringByAppendingFormat:@", shared by %lu windows",
+                                               (unsigned long)info.sharedWindows];
     if (info.current) state = [state stringByAppendingString:@"  (this file)"];
     [head appendAttributedString:[[NSAttributedString alloc] initWithString:state
         attributes:@{NSFontAttributeName: Small(),
@@ -260,6 +272,11 @@ static NSFont *Small(void) { return [NSFont systemFontOfSize:11]; }
         [line.widthAnchor constraintEqualToConstant:kPanelWidth - 24].active = YES;
         [card addArrangedSubview:line];
     }
+    // One process for the windows on this repository's folders
+    // (lsp.share-servers): what Stop and Restart touch.
+    if (info.sharedWindows > 1)
+        [card addArrangedSubview:Label(MCLspSharedText(info.sharedWindows), Small(), muted, YES,
+                                       YES)];
     // clangd guessing the open file's flags: why its errors may be wrong.
     if (info.compileFlagsNote.length)
         [card addArrangedSubview:Label(info.compileFlagsNote, Small(), muted, YES, YES)];

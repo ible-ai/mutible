@@ -179,12 +179,55 @@ void Client::initialize(const std::string& rootPath, int processId,
     });
     if (!initOptions_.isNull()) params.set("initializationOptions", initOptions_);
     rootPath_ = rootPath;
+    // Folders added before this go right after `initialized` (they are not
+    // the root, which the server reads from here).
+    folders_.erase(std::remove(folders_.begin(), folders_.end(), rootPath), folders_.end());
+    folders_.insert(folders_.begin(), rootPath);
     state_ = State::Initializing;
     initializeId_ = nextId_++;
     handlers_[initializeId_] = nullptr;   // handled in handleMessage
     write(Json::object({{"jsonrpc", "2.0"}, {"id", initializeId_},
                         {"method", "initialize"}, {"params", params}}),
           true);
+}
+
+// A WorkspaceFolder: the folder's URI and its last name.
+Json Client::folderJson(const std::string& path) {
+    std::string name = path;
+    size_t slash = name.find_last_of('/');
+    if (slash != std::string::npos && slash + 1 < name.size()) name = name.substr(slash + 1);
+    return Json::object({{"uri", uriFromPath(path)}, {"name", name}});
+}
+
+bool Client::takesWorkspaceFolders() const {
+    const Json& wf = capabilities_["workspace"]["workspaceFolders"];
+    if (!wf["supported"].isBool() || !wf["supported"].asBool()) return false;
+    const Json& change = wf["changeNotifications"];
+    return change.isString() ? !change.asString().empty()
+                             : change.isBool() && change.asBool();
+}
+
+void Client::addWorkspaceFolder(const std::string& path) {
+    if (path.empty() || std::find(folders_.begin(), folders_.end(), path) != folders_.end())
+        return;
+    folders_.push_back(path);
+    // Before Ready it goes with `initialized` (above), once the server has
+    // said whether it takes them.
+    if (state_ != State::Ready || !takesWorkspaceFolders()) return;
+    notify("workspace/didChangeWorkspaceFolders",
+           Json::object({{"event", Json::object({{"added", Json::array().push(folderJson(path))},
+                                                 {"removed", Json::array()}})}}));
+}
+
+void Client::removeWorkspaceFolder(const std::string& path) {
+    auto it = std::find(folders_.begin(), folders_.end(), path);
+    // The root stays: the server was initialized on it.
+    if (it == folders_.end() || (it == folders_.begin() && path == rootPath_)) return;
+    folders_.erase(it);
+    if (state_ != State::Ready || !takesWorkspaceFolders()) return;
+    notify("workspace/didChangeWorkspaceFolders",
+           Json::object({{"event", Json::object({{"added", Json::array()},
+                                                 {"removed", Json::array().push(folderJson(path))}})}}));
 }
 
 DocVersions Client::versions() const {
@@ -873,6 +916,15 @@ void Client::handleMessage(Json& msg) {
         if (settings_.isObject() && settings_.size() > 0)
             notify("workspace/didChangeConfiguration",
                    Json::object({{"settings", settings_}}));
+        // Folders added while it started (windows that joined a shared
+        // server), before their documents in the queue.
+        if (folders_.size() > 1 && takesWorkspaceFolders()) {
+            Json added = Json::array();
+            for (size_t i = 1; i < folders_.size(); i++) added.push(folderJson(folders_[i]));
+            notify("workspace/didChangeWorkspaceFolders",
+                   Json::object({{"event", Json::object({{"added", added},
+                                                         {"removed", Json::array()}})}}));
+        }
         std::vector<std::string> queued;
         queued.swap(queue_);
         queuedIds_.clear();
@@ -968,8 +1020,11 @@ void Client::handleServerRequest(const Json& msg) {
         respond(id, Json());
         if (onInlayHintRefresh) onInlayHintRefresh();
     } else if (method == "workspace/workspaceFolders") {
-        std::string uri = uriFromPath(rootPath_);
-        respond(id, Json::array().push(Json::object({{"uri", uri}, {"name", rootPath_}})));
+        Json out = Json::array();
+        if (folders_.empty())
+            out.push(Json::object({{"uri", uriFromPath(rootPath_)}, {"name", rootPath_}}));
+        for (const std::string& f : folders_) out.push(folderJson(f));
+        respond(id, out);
     } else if (method == "client/registerCapability" ||
                method == "client/unregisterCapability") {
         // Only watched files are registered; anything else is acknowledged
