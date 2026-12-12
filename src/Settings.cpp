@@ -885,8 +885,11 @@ bool indentValue(const std::string& key, const std::string& value,
                  AutoIndent::Preference::Layer& layer, std::string& error) {
     if (key == "editor.tab-size") {
         int n = 0;
+        // Two digits at most, checked before any is added up, so no value
+        // (the fuzz's 99999999999999999999) can overflow n.
         bool digits = !value.empty() && value.size() <= 2;
-        for (char c : value) {
+        for (size_t i = 0; digits && i < value.size(); i++) {
+            const char c = value[i];
             if (c < '0' || c > '9') digits = false;
             else n = n * 10 + (c - '0');
         }

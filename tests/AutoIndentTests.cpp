@@ -837,7 +837,9 @@ void testAutoIndentSettings() {
                             "editor.tab-size = two\n", "editor.tab-size = -2\n",
                             "editor.tab-size = 2.5\n", "editor.insert-spaces = maybe\n",
                             "editor.detect-indentation.ts = sometimes\n",
-                            "editor.tab-size.type$cript = 2\n", "editor.tab-size. = 2\n"}) {
+                            "editor.tab-size.type$cript = 2\n", "editor.tab-size. = 2\n",
+                            "editor.tab-size = 99999999999999999999\n",
+                            "editor.tab-size.ts = 99999999999999999999\n"}) {
         errs.clear();
         Settings b = parseSettings(bad, &errs);
         CHECK(errs.size() == 1);
