@@ -323,6 +323,7 @@ MC_GUI_SUITE(markdown_side) {
     MCGuiStep(@"a diff opened over the source: the page stays beside it", ^{
         MCTab *mdTab = Active(c);
         NSString *before = [Page(c) copy], *source = [Source(c).string copy];
+        const BOOL wasDirty = mdTab.dirty;   // an earlier step typed in it
         GCHECK([c sidePreviewShowing] && before.length > 0);
         NSString *diff = @"diff --git a/side.md b/side.md\n--- a/side.md\n+++ b/side.md\n"
                          @"@@ -1 +1 @@\n-# Old heading\n+# Side heading\n";
@@ -351,7 +352,10 @@ MC_GUI_SUITE(markdown_side) {
         if (box != NSNotFound)
             GCHECK([page.delegate textView:page clickedOnLink:@"mutible-task:4" atIndex:box]);
         GCHECK(Active(c) == mdTab && [c sidePreviewShowing] && SideBySide(c));
-        GCHECK([Source(c).string isEqualToString:source] && !mdTab.dirty);
+        MCGuiNote(@"after the box: source %s, dirty %d (was %d)",
+                  [Source(c).string isEqualToString:source] ? "as it was" : "changed",
+                  mdTab.dirty, wasDirty);
+        GCHECK([Source(c).string isEqualToString:source] && mdTab.dirty == wasDirty);
         GCHECK([Page(c) containsString:@"Side heading"]);
     });
 
