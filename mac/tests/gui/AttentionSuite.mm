@@ -8,7 +8,10 @@
 // scratch settings file; and the app's own offer of the hooks: the bar a
 // stand-in `claude` brings over the terminals, Turn On's question and its
 // write with a backup, a second press that changes nothing, and the Agents
-// panel's line.
+// panel's line. Round 13's two sessions: a reply ending in a question
+// (Stop), AskUserQuestion (PreToolUse) and a permission prompt
+// (PermissionRequest) mark the tab at once, the Agents row says "waiting
+// for you" or "done" as the tab's dot does, and only the answer clears it.
 //
 // The world is scratch: its own folder and window, a transcripts folder and
 // temp root named through MUTIBLE_CLAUDE_PROJECTS and MUTIBLE_CLAUDE_TMP,
@@ -21,6 +24,7 @@
 #import "ClaudeHooksOffer.h"
 #import "InstallPanel.h"
 #import "ControlServer.h"
+#import "SidebarIcons.h"
 #import "TabStrip.h"
 #import "Terminal.h"
 #import "TerminalAttention.h"
@@ -37,6 +41,7 @@ namespace {
 
 NSString *gDir, *gReal, *gProjects, *gTmp, *gPad, *gOther;
 NSString *const kSid = @"5e55a0b1-7a1e-4c3e-9f00-000000000777";
+NSString *const kSid2 = @"5e55a0b1-7a1e-4c3e-9f00-000000000888";
 
 NSString *CLI() { return [MCGuiBuildDir() stringByAppendingPathComponent:@"mutible-cli"]; }
 
@@ -81,9 +86,32 @@ NSString *HookFile(NSString *name, NSString *event, NSString *message) {
     return p;
 }
 
+// The same with fields of a hook's own (tool_name, tool_input,
+// last_assistant_message), for session `sid`.
+NSString *HookFileWith(NSString *name, NSDictionary *fields, NSString *sid) {
+    NSMutableDictionary *d = [@{@"session_id": sid,
+                                @"transcript_path": [gProjects stringByAppendingFormat:@"/proj/%@.jsonl", sid],
+                                @"cwd": gReal, @"permission_mode": @"default"} mutableCopy];
+    [d addEntriesFromDictionary:fields];
+    NSString *p = [MCGuiScratch() stringByAppendingFormat:@"/attention-%@.json", name];
+    MCGuiWriteFile(p, JSONText(d));
+    return p;
+}
+
 NSString *Quote(NSString *s) {
     return [NSString stringWithFormat:@"'%@'", [s stringByReplacingOccurrencesOfString:@"'"
                                                                            withString:@"'\\''"]];
+}
+
+// `mutible notify --from-hook < file` as Claude Code runs it in `t`: with
+// t's MUTIBLE_TERMINAL_ID and MUTIBLE_PID. `then` gets the exit status.
+void RunHook(TerminalView *t, NSString *file, void (^then)(int status)) {
+    NSDictionary *env = @{@"MUTIBLE_TERMINAL_ID": [NSString stringWithFormat:@"%ld", (long)t.terminalID],
+                          @"MUTIBLE_PID": [NSString stringWithFormat:@"%d", getpid()]};
+    NSString *cmd = [NSString stringWithFormat:@"%@ notify --from-hook < %@", Quote(CLI()), Quote(file)];
+    MCGuiRunProcess(@[@"/bin/sh", @"-c", cmd], env, ^(int status, NSString *, NSString *) {
+        then(status);
+    });
 }
 
 // The environment a hook run outside any mutible terminal would have.
@@ -107,12 +135,41 @@ void BuildWorld() {
                                 @"message": @{@"role": @"user", @"content": @"Wait for me in tab two"}});
     MCGuiWriteFile([gProjects stringByAppendingFormat:@"/proj/%@.jsonl", kSid],
                    [line stringByAppendingString:@"\n"]);
+    // A second session, which runs in terminal 3.
+    NSString *line2 = JSONText(@{@"type": @"user", @"sessionId": kSid2, @"cwd": gReal,
+                                 @"timestamp": [f stringFromDate:[NSDate date]], @"version": @"9.9.9",
+                                 @"gitBranch": @"main",
+                                 @"message": @{@"role": @"user", @"content": @"Second session in tab three"}});
+    MCGuiWriteFile([gProjects stringByAppendingFormat:@"/proj/%@.jsonl", kSid2],
+                   [line2 stringByAppendingString:@"\n"]);
     gPad = [gTmp stringByAppendingFormat:@"/proj/%@/scratchpad", kSid];
     MCGuiWriteFile([gPad stringByAppendingPathComponent:@"notes/r.md"], @"one\ntwo\nthree\n");
     MCGuiWriteFile([gDir stringByAppendingPathComponent:@".claude/worktrees/agent-zz/notes/r.md"],
                    @"another agent's\n");
     MCSetEnv("MUTIBLE_CLAUDE_PROJECTS", gProjects.fileSystemRepresentation);
     MCSetEnv("MUTIBLE_CLAUDE_TMP", gTmp.fileSystemRepresentation);
+}
+
+// The sidebar's row of icons (the Agents icon carries the orange dot).
+MCSidebarIconBar *AgentsIcon(EditorController *c) {
+    return ((MCSidebarHost *)[c valueForKey:@"sidebarHost"]).iconBar;
+}
+
+MCAgentsPanel *AgentsOf(EditorController *c) {
+    return ((MCAgentWindow *)[c valueForKey:@"agents"]).panel;
+}
+
+// The Agents panel's row for the session named `name` ("S 0 <state> ..."),
+// nil when it is not shown.
+NSString *RowFor(EditorController *c, NSString *name) {
+    for (NSString *r in [AgentsOf(c) rowDescriptions])
+        if ([r hasPrefix:@"S "] && [r containsString:name]) return r;
+    return nil;
+}
+
+// A row in the transcript's words: running or finished, no mark.
+BOOL FromTranscript(NSString *row) {
+    return [row hasPrefix:@"S 0 running "] || [row hasPrefix:@"S 0 finished "];
 }
 
 NSString *ReadTrimmed(NSString *path) {
@@ -435,13 +492,124 @@ MC_GUI_SUITE(attention) {
         if (other.matches.count != 2) MCGuiNote(@"t1 matches: %@", [other.matches valueForKey:@"path"]);
     });
 
+    // -------------------------------- round 13: which session needs you, at once
+    // Two sessions, in terminals 2 and 3. The hooks say at once when one
+    // asks: a reply ending in a question (Stop), AskUserQuestion
+    // (PreToolUse), a permission prompt (PermissionRequest); Claude Code's
+    // own idle Notification, a minute later, is never sent here. The tab's
+    // dot, the Dock, the Agents row and the sidebar's Agents icon agree.
+    MCGuiStep(@"the Agents panel shows both sessions", ^{
+        [c toggleAgents:nil];
+    });
+    MCGuiWait(@"both rows show", 10, ^BOOL {
+        return RowFor(c, @"Wait for me in tab two") && RowFor(c, @"Second session in tab three");
+    });
+    MCGuiAsync(@"a reply ending in a question waits at once; one that does not is done", 20,
+               ^(MCGuiDone done) {
+        GCHECK_EQ_STR(Badge(), @"");
+        GCHECK(FromTranscript(RowFor(c, @"Wait for me in tab two")));
+        NSString *ask = HookFileWith(@"q1", @{@"hook_event_name": @"Stop", @"stop_hook_active": @NO,
+            @"last_assistant_message": @"I can patch it or rewrite it.\n\n**Which do you prefer?**"},
+            kSid);
+        NSString *fin = HookFileWith(@"q2", @{@"hook_event_name": @"Stop", @"stop_hook_active": @NO,
+            @"last_assistant_message": @"All done: the tests pass."}, kSid2);
+        RunHook(t2, ask, ^(int s1) {
+            RunHook(t3, fin, ^(int s2) {
+                GCHECK(s1 == 0 && s2 == 0);
+                done();
+            });
+        });
+    });
+    MCGuiStep(@"tab 2 is orange with the question, tab 3 green, the Dock says 1", ^{
+        GCHECK(Item(c, 1).attention == MCTabAttentionWaiting);
+        GCHECK([Item(c, 1).toolTip hasPrefix:@"Which do you prefer?\n"]);
+        if (![Item(c, 1).toolTip hasPrefix:@"Which do you prefer?\n"])
+            MCGuiNote(@"tab 2's tooltip: %@", Item(c, 1).toolTip);
+        GCHECK(Item(c, 2).attention == MCTabAttentionDone);
+        GCHECK_EQ_STR(Badge(), @"1");
+    });
+    MCGuiStep(@"the Agents rows agree: waiting for you, and done; the summary and the icon too", ^{
+        NSString *one = RowFor(c, @"Wait for me in tab two");
+        NSString *two = RowFor(c, @"Second session in tab three");
+        if (![one hasPrefix:@"S 0 waiting "] || ![two hasPrefix:@"S 0 done "])
+            MCGuiNote(@"rows: %@ / %@", one, two);
+        GCHECK([one hasPrefix:@"S 0 waiting "] && [one containsString:@"| waiting for you"]);
+        GCHECK([two hasPrefix:@"S 0 done "] && [two containsString:@"| done"]);
+        GCHECK([AgentsOf(c).summaryText hasPrefix:@"1 waiting"]);
+        GCHECK([AgentsIcon(c) dotForPanel:MCSidebarPanelAgents]);
+        MCGuiSnapshot(AgentsOf(c), @"attention-agents-waiting");
+    });
+    MCGuiAsync(@"another tool finishing (a background agent's) is no answer", 20, ^(MCGuiDone done) {
+        RunHook(t2, HookFileWith(@"q3", @{@"hook_event_name": @"PostToolUse", @"tool_name": @"Bash"},
+                                 kSid), ^(int s) {
+            GCHECK(s == 0 && Item(c, 1).attention == MCTabAttentionWaiting);
+            GCHECK([RowFor(c, @"Wait for me in tab two") hasPrefix:@"S 0 waiting "]);
+            done();
+        });
+    });
+    MCGuiAsync(@"the user's next prompt answers it: the row reads its transcript again", 20,
+               ^(MCGuiDone done) {
+        RunHook(t2, HookFileWith(@"q4", @{@"hook_event_name": @"UserPromptSubmit",
+                                          @"prompt": @"patch it"}, kSid), ^(int s) {
+            GCHECK(s == 0 && Item(c, 1).attention == MCTabAttentionNone);
+            GCHECK(FromTranscript(RowFor(c, @"Wait for me in tab two")));
+            GCHECK_EQ_STR(Badge(), @"");
+            GCHECK(![AgentsIcon(c) dotForPanel:MCSidebarPanelAgents]);
+            done();
+        });
+    });
+    MCGuiAsync(@"AskUserQuestion: PreToolUse marks tab 3 with the question at once", 20,
+               ^(MCGuiDone done) {
+        NSDictionary *input = @{@"questions": @[@{@"question": @"Postgres or SQLite?", @"header": @"DB",
+            @"multiSelect": @NO, @"options": @[@{@"label": @"Postgres"}, @{@"label": @"SQLite"}]}]};
+        RunHook(t3, HookFileWith(@"q5", @{@"hook_event_name": @"PreToolUse",
+                                          @"tool_name": @"AskUserQuestion", @"tool_input": input,
+                                          @"tool_use_id": @"toolu_q5"}, kSid2), ^(int s) {
+            GCHECK(s == 0 && Item(c, 2).attention == MCTabAttentionWaiting);
+            GCHECK([Item(c, 2).toolTip hasPrefix:@"Postgres or SQLite?\n"]);
+            GCHECK([RowFor(c, @"Second session in tab three") hasPrefix:@"S 0 waiting "]);
+            GCHECK_EQ_STR(Badge(), @"1");
+            RunHook(t3, HookFileWith(@"q6", @{@"hook_event_name": @"PostToolUse",
+                                              @"tool_name": @"Read"}, kSid2), ^(int s2) {
+                GCHECK(s2 == 0 && Item(c, 2).attention == MCTabAttentionWaiting);
+                RunHook(t3, HookFileWith(@"q7", @{@"hook_event_name": @"PostToolUse",
+                                                  @"tool_name": @"AskUserQuestion"}, kSid2),
+                        ^(int s3) {
+                    GCHECK(s3 == 0 && Item(c, 2).attention == MCTabAttentionNone);
+                    GCHECK(![RowFor(c, @"Second session in tab three") hasPrefix:@"S 0 waiting "]);
+                    done();
+                });
+            });
+        });
+    });
+    MCGuiAsync(@"a permission prompt: PermissionRequest marks tab 2, typing answers it", 20,
+               ^(MCGuiDone done) {
+        RunHook(t2, HookFileWith(@"q8", @{@"hook_event_name": @"PermissionRequest",
+                                          @"tool_name": @"Bash",
+                                          @"tool_input": @{@"command": @"rm -rf build"}}, kSid),
+                ^(int s) {
+            GCHECK(s == 0 && Item(c, 1).attention == MCTabAttentionWaiting);
+            GCHECK([Item(c, 1).toolTip hasPrefix:@"Claude needs your permission to use Bash\n"]);
+            GCHECK([RowFor(c, @"Wait for me in tab two") hasPrefix:@"S 0 waiting "]);
+            id grid = [t2 valueForKey:@"grid"];
+            [grid insertText:@" " replacementRange:NSMakeRange(NSNotFound, 0)];
+            [grid insertText:@"\x15" replacementRange:NSMakeRange(NSNotFound, 0)];
+            GCHECK(Item(c, 1).attention == MCTabAttentionNone);
+            GCHECK(![RowFor(c, @"Wait for me in tab two") hasPrefix:@"S 0 waiting "]);
+            GCHECK_EQ_STR(Badge(), @"");
+            [c toggleAgents:nil];
+            done();
+        });
+    });
+
     // ------------------------------------------------------------ R7.5
     MCGuiAsync(@"hooks --print is the configuration, as JSON", 20, ^(MCGuiDone done) {
         MCGuiRunProcess(@[CLI(), @"hooks", @"--print"], nil, ^(int status, NSString *out, NSString *) {
             NSDictionary *j = [NSJSONSerialization JSONObjectWithData:[out dataUsingEncoding:NSUTF8StringEncoding]
                                                               options:0 error:nil];
             GCHECK(status == 0);
-            GCHECK(([[j[@"hooks"] allKeys] sortedArrayUsingSelector:@selector(compare:)].count == 4));
+            GCHECK([j[@"hooks"] count] == 6);
+            GCHECK([j[@"hooks"][@"PreToolUse"][0][@"matcher"] isEqual:@"AskUserQuestion|ExitPlanMode"]);
             GCHECK([j[@"hooks"][@"Notification"][0][@"hooks"][0][@"command"]
                        isEqual:@"mutible notify --from-hook"]);
             done();
@@ -475,7 +643,8 @@ MC_GUI_SUITE(attention) {
         NSData *d = [NSData dataWithContentsOfFile:settings];
         NSDictionary *j = d ? [NSJSONSerialization JSONObjectWithData:d options:0 error:nil] : nil;
         NSDictionary *h = j[@"hooks"];
-        for (NSString *ev in @[@"Notification", @"Stop", @"UserPromptSubmit", @"PostToolUse"]) {
+        for (NSString *ev in @[@"Notification", @"Stop", @"UserPromptSubmit", @"PostToolUse",
+                               @"PreToolUse", @"PermissionRequest"]) {
             NSUInteger ours = 0;
             for (NSDictionary *e in h[ev])
                 for (NSDictionary *x in e[@"hooks"])
@@ -483,7 +652,11 @@ MC_GUI_SUITE(attention) {
             GCHECK(ours == 1);
         }
         GCHECK([h[@"Stop"][0][@"hooks"][0][@"command"] isEqual:@"say done"] && [h[@"Stop"] count] == 2);
-        GCHECK([h[@"PreToolUse"] count] == 1 && [h[@"PreToolUse"][0][@"matcher"] isEqual:@"Bash"]);
+        // The user's PreToolUse entry first and as it was; ours after it,
+        // for the asking tools only.
+        GCHECK([h[@"PreToolUse"] count] == 2 && [h[@"PreToolUse"][0][@"matcher"] isEqual:@"Bash"] &&
+               [h[@"PreToolUse"][0][@"hooks"][0][@"command"] isEqual:@"~/bin/check.sh"] &&
+               [h[@"PreToolUse"][1][@"matcher"] isEqual:@"AskUserQuestion|ExitPlanMode"]);
         GCHECK([j[@"model"] isEqual:@"opus"] && [j[@"ratio"] doubleValue] == 0.1);
         NSString *text = [NSString stringWithContentsOfFile:settings encoding:NSUTF8StringEncoding error:nil];
         GCHECK([text containsString:@"\"ratio\": 0.1\n"]);
@@ -514,7 +687,7 @@ MC_GUI_SUITE(attention) {
                 GCHECK(s2 == 0);
                 NSData *d = [NSData dataWithContentsOfFile:[cfg stringByAppendingPathComponent:@"settings.json"]];
                 NSDictionary *j = d ? [NSJSONSerialization JSONObjectWithData:d options:0 error:nil] : nil;
-                GCHECK([j[@"hooks"] count] == 4);
+                GCHECK([j[@"hooks"] count] == 6);
                 done();
             });
         });
@@ -577,12 +750,13 @@ MC_GUI_SUITE(attention) {
     MCGuiWait(@"Add the Hooks, then where they went, and the bar goes", 5, ^BOOL {
         return MCGuiAlertsShown().count >= alertsBefore + 2 && Panel(c).noticeBar == nil;
     });
-    MCGuiStep(@"the four hooks are in, the user's setting kept, one backup, and the bar gone", ^{
+    MCGuiStep(@"the six hooks are in, the user's setting kept, one backup, and the bar gone", ^{
         GCHECK_EQ_STR(MCGuiAlertsShown()[alertsBefore + 1], @"The hooks are on");
         NSData *d = [NSData dataWithContentsOfFile:offerSettings];
         NSDictionary *j = d ? [NSJSONSerialization JSONObjectWithData:d options:0 error:nil] : nil;
         GCHECK([j[@"model"] isEqual:@"sonnet"]);
-        for (NSString *ev in @[@"Notification", @"Stop", @"UserPromptSubmit", @"PostToolUse"]) {
+        for (NSString *ev in @[@"Notification", @"Stop", @"UserPromptSubmit", @"PostToolUse",
+                               @"PreToolUse", @"PermissionRequest"]) {
             NSString *cmd = j[@"hooks"][ev][0][@"hooks"][0][@"command"];
             GCHECK([cmd hasSuffix:@"notify --from-hook"]);
             GCHECK_EQ_STR(cmd, MCClaudeHooksCommand());
@@ -619,6 +793,19 @@ MC_GUI_SUITE(attention) {
         [p reload];
         GCHECK(p.hooksButton.hidden);
         [c toggleAgents:nil];
+        // Hooks an older mutible wrote (the four events, before 2026-12-10):
+        // not installed, and what is offered is only the two new ones.
+        NSString *ours = @"[{\"hooks\": [{\"type\": \"command\", \"command\": \"mutible notify --from-hook\"}]}]";
+        NSString *four = [NSString stringWithFormat:
+            @"{\"hooks\": {\"Notification\": %1$@, \"Stop\": %1$@, \"UserPromptSubmit\": %1$@, "
+            @"\"PostToolUse\": %1$@}}\n", ours];
+        MCGuiWriteFile(offerSettings, four);
+        GCHECK(!MCClaudeHooksInstalled() && MCClaudeHooksPartlyInstalled());
+        NSString *preview = MCClaudeHooksPreview();
+        GCHECK([preview containsString:@"\"PermissionRequest\""] &&
+               [preview containsString:@"\"AskUserQuestion|ExitPlanMode\""] &&
+               ![preview containsString:@"\"Stop\""] && ![preview containsString:@"\"Notification\""]);
+        if (!preview) MCGuiNote(@"no preview for the four old hooks");
         if (savedCfg) MCSetEnv("CLAUDE_CONFIG_DIR", savedCfg.fileSystemRepresentation);
         else MCSetEnv("CLAUDE_CONFIG_DIR", nullptr);
     });

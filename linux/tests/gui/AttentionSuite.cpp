@@ -305,7 +305,7 @@ MC_GUI_SUITE(attention) {
         gRun = client({"hooks", "--install"}, {{"HOME", gHome}}, {"CLAUDE_CONFIG_DIR"});
     });
     MCGuiWait("install is done", 15, [] { return gRun->done; });
-    MCGuiStep("the file has the four hooks, and it is installed again", [] {
+    MCGuiStep("the file has the hooks, and it is installed again", [] {
         GCHECK(gRun->exitCode == 0);
         gFirstText = MCGuiReadFile(gSettings);
         GCHECK(hasAll(gFirstText));
