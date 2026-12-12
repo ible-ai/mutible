@@ -163,6 +163,70 @@ static void testProcs() {
                                    "which was closed: sleep 30");
         p.alive = false;
         CHECK(rowLabel(p, false) == "sleep, exited, process 4242, from terminal 2: sleep 30");
+        // Round 13, item 8: a wrapper whose child listens says so, and
+        // where it runs; an exited one names no ports.
+        p.alive = true;
+        p.command = "npm run dev";
+        CHECK(rowLabel(p, true, {{"*", 3001}}, "api") ==
+              "npm, port 3001 under it, running, CPU 0.4%, 34.2 MB, process 4242, in api, "
+              "from terminal 2, which was closed: npm run dev");
+        p.ports = {{"*", 9229}};
+        CHECK(rowLabel(p, false, {{"*", 3001}, {"::1", 3002}}).find(
+                  "npm, port 9229, ports 3001, 3002 under it, running") == 0);
+        CHECK(stopLabel(p) == "Stop npm on port 9229");
+        p.alive = false;
+        CHECK(rowLabel(p, false, {{"*", 3001}}) == "npm, exited, process 4242, from terminal 2: npm run dev");
+    }
+
+    GROUP("procs:short-command");
+    {
+        // What a row shows after the name, so three orphaned servers differ
+        // at a glance (round 13, item 8): paths shortened, the rest kept.
+        Proc p;
+        p.name = "node";
+        p.cwd = "/Users/me/proj/api";
+        p.command = "/opt/homebrew/bin/node /Users/me/proj/api/server.js --port 3001";
+        CHECK(displayName(p) == "node");
+        CHECK(shortArgs(p, folder) == "server.js --port 3001");
+        CHECK(shortCommand(p, folder) == "node server.js --port 3001");
+        // Inside the window's folder but not its own: from the folder.
+        p.command = "node /Users/me/proj/payments/mock.js";
+        CHECK(shortArgs(p, folder) == "payments/mock.js");
+        // Elsewhere: the last component ("npm" run by node from its bin).
+        p.command = "node /opt/homebrew/bin/npm run dev";
+        CHECK(shortCommand(p, folder) == "node npm run dev");
+        // Its own folder, an option's path, a folder argument, extra spaces.
+        p.command = "python3  -m http.server --directory=/Users/me/proj/api/static /Users/me/proj/api  /tmp/x/";
+        CHECK(shortArgs(p, folder) == "-m http.server --directory=static . x");
+        // Nothing to shorten, nothing after the name, a bare "/".
+        p.command = "sleep 30";
+        CHECK(shortArgs(p, folder) == "30" && shortCommand(p, folder) == "sleep 30");
+        p.command = "/bin/zsh";
+        CHECK(shortArgs(p, folder).empty() && shortCommand(p, folder) == "zsh");
+        p.command = "";
+        CHECK(shortArgs(p, folder).empty() && shortCommand(p, folder) == "node");
+        p.command = "ls /";
+        CHECK(shortArgs(p, folder) == "/");
+        // A working folder of "/" shortens nothing to "usr/...".
+        p.cwd = "/";
+        p.command = "cat /usr/share/dict/words";
+        CHECK(shortArgs(p, "/") == "words");
+        // Long: cut at kShortArgs bytes, never inside a character.
+        p.command = "echo " + std::string(kShortArgs - 1, 'a') + "\xc3\xa9\xc3\xa9 tail";
+        const std::string cut = shortArgs(p, folder);
+        CHECK(cut == std::string(kShortArgs - 1, 'a') + "\u2026");
+        p.command = "echo " + std::string(kShortArgs - 2, 'a') + "\xc3\xa9 tail";
+        CHECK(shortArgs(p, folder) == std::string(kShortArgs - 2, 'a') + "\xc3\xa9\u2026");
+
+        // Where it runs.
+        p.cwd = "/Users/me/proj/services/api";
+        CHECK(shortPlace(p, folder) == "services/api");
+        p.cwd = folder;
+        CHECK(shortPlace(p, folder).empty());
+        p.cwd = "/Users/me/other";
+        CHECK(shortPlace(p, folder) == "other");
+        p.cwd = "";
+        CHECK(shortPlace(p, folder).empty());
     }
 
     GROUP("procs:terminal-descendants");
@@ -453,6 +517,7 @@ static void testProcs() {
               v.groups[0].title == "npm run dev");
         CHECK(rowsOf(v.groups[0]) == (std::vector<std::string>{"npm@0", "node@1"}));
         CHECK(v.groups[0].memory == 250 * MB && v.groups[0].count == 2);
+        CHECK(v.groups[0].roots[0].portsBelow.empty());
         CHECK(v.groups[1].terminal == 2 && rowsOf(v.groups[1]) == (std::vector<std::string>{"sleep@0"}));
         CHECK(v.groups[2].kind == GroupKind::Outside && v.groups[2].title == "Not started here");
         CHECK(v.count == 4 && v.memory == 331 * MB);
@@ -466,6 +531,29 @@ static void testProcs() {
         CHECK(v.groups.size() == 3 && v.groups[0].terminal == 2);
         CHECK(v.groups[1].kind == GroupKind::Orphans && v.groups[1].title == "Orphans");
         CHECK(rowsOf(v.groups[1]) == (std::vector<std::string>{"npm@0", "node@1"}));
+
+        // Round 13, item 8: the orphaned npm's row has its node server's
+        // port, and a grandchild's, each once, never one of its own; the
+        // node row has its child's. An exited listener's is not there.
+        f.find(211)->d.ports = {{"127.0.0.1", 5173}, {"::1", 5173}};
+        f.add(212, 211, 42, "esbuild", folder, 10 * MB, 501, 210).d.ports = {{"127.0.0.1", 9000}};
+        f.add(213, 211, 43, "node", folder, 10 * MB, 501, 210).d.ports = {{"127.0.0.1", 5173}};
+        f.find(210)->d.ports = {{"127.0.0.1", 9000}};
+        t.sample(f, 1002.5, one, {folder}, self, 501);
+        v = buildView(t.snapshot(), one, 7, folder);
+        {
+            const Node& npm = v.groups[1].roots[0];
+            CHECK(formatPorts(npm.proc.ports) == "9000" && formatPorts(npm.portsBelow) == "5173");
+            CHECK(npm.children.size() == 1 && formatPorts(npm.children[0].portsBelow) == "9000");
+        }
+        f.find(210)->d.ports.clear();
+        f.remove(212);
+        f.remove(213);
+        t.sample(f, 1002.8, one, {folder}, self, 501);
+        v = buildView(t.snapshot(), one, 7, folder);
+        CHECK(formatPorts(v.groups[1].roots[0].portsBelow) == "5173");
+        CHECK(v.groups[1].roots[0].children[0].portsBelow.empty());
+        f.find(211)->d.ports.clear();
 
         // Another window on the same folder sees no terminal groups of this
         // one's, but the orphans (by folder) and the outside process.
