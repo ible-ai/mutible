@@ -427,7 +427,7 @@ session has a display. Check first.
   git: git_panel, git_actions, git_hunks, git_verbs, git_review, worktree_review, git_conflicts, git_sync,
   git_gutter, line_history;
   agents and control: agents, agent_panel, agent_places, agent_task, agentcommands,
-  agent_autosave, attention, control, browserpages, browser_tabs, browser_find, bookmarks,
+  agent_autosave, attention, control, browserpages, browser_tabs, browser_find, browser_reload, bookmarks,
   idelink, processes, session_web, session_browser, host_reattach, remote_ssh;
   run only when named: _backups_writer, _backups_restore, _restore_writer,
   _restore_reader.
