@@ -10,6 +10,7 @@
 #import "TreeDetails.h"   // MCAppDefaults
 #import "Keymap.h"
 #import "Browser.h"   // MCWebView
+#include <CoreServices/CoreServices.h>
 #include "CommandPalette.h"
 #include "FolderPicker.h"
 
@@ -25,6 +26,43 @@ static NSString *const kQuickOpenRecentKey = @"MCQuickOpenRecent";
 static const CGFloat kPaletteRowHeight = 26;
 static const NSInteger kPaletteMaxRows = 12;
 static const size_t kQuickOpenMaxFiles = 20000;
+// Folders whose last listing Quick Open keeps, to show at once next time.
+static const NSUInteger kQuickOpenKeptListings = 8;
+
+double MCPaletteListingDelay = 0;
+
+// Quick Open's last listing of a folder (with the ignore files read or
+// not), shown at once the next time the palette opens there while the
+// folder is read again (round 13: an agent's new file was not found for
+// several seconds, the list empty until a walk of the folder finished).
+@interface MCListedFolder : NSObject
+@property(nonatomic, copy) NSArray<NSString *> *files;
+@property(nonatomic) BOOL truncated;
+@end
+@implementation MCListedFolder
+@end
+
+static NSMutableDictionary<NSString *, MCListedFolder *> *gListedFolders;
+static NSMutableArray<NSString *> *gListedOrder;   // least recent first
+
+static MCListedFolder *PListedFolder(NSString *key) { return gListedFolders[key]; }
+
+static void PKeepListedFolder(NSString *key, NSArray<NSString *> *files, BOOL truncated) {
+    if (!gListedFolders) {
+        gListedFolders = [NSMutableDictionary dictionary];
+        gListedOrder = [NSMutableArray array];
+    }
+    MCListedFolder *l = [MCListedFolder new];
+    l.files = files;
+    l.truncated = truncated;
+    gListedFolders[key] = l;
+    [gListedOrder removeObject:key];
+    [gListedOrder addObject:key];
+    while (gListedOrder.count > kQuickOpenKeptListings) {
+        [gListedFolders removeObjectForKey:gListedOrder.firstObject];
+        [gListedOrder removeObjectAtIndex:0];
+    }
+}
 
 static NSColor *PHex(unsigned rgb, CGFloat alpha = 1) {
     return [NSColor colorWithSRGBRed:((rgb >> 16) & 0xFF) / 255.0
@@ -265,6 +303,12 @@ static void PNote(NSString *key, NSString *value, NSUInteger cap) {
     std::vector<CommandPalette::Entry> _entries;
     std::vector<std::u16string> _fileKeys;
     std::shared_ptr<std::atomic<bool>> _cancelListing;
+    // Quick Open: a walk of the folder under way, another wanted after it
+    // (the folder changed meanwhile), a change seen while the palette was
+    // on something else, Return pressed before the walk came back, and the
+    // folder's events while the palette is open.
+    BOOL _listingPending, _listAgain, _filesStale, _runWhenListed;
+    FSEventStreamRef _folderEvents;
     std::vector<Lsp::Symbol> _symbolKeys, _workspaceKeys;   // names and kinds, for ranking
     NSInteger _preselect;   // the row "@" selects first
     // The folder picker: folders read so far (by absolute path), the one
@@ -385,6 +429,7 @@ static void PNote(NSString *key, NSString *value, NSUInteger cap) {
 }
 
 - (void)dealloc {
+    [self stopFolderEvents];
     [[NSNotificationCenter defaultCenter] removeObserver:self];
     // Gone with its window, never closed: a preview ends all the same.
     if (!_closing && !_ran && _context.pick.cancel) _context.pick.cancel();
@@ -434,11 +479,43 @@ static void PNote(NSString *key, NSString *value, NSUInteger cap) {
         });
         return;
     }
+    // The last listing at once, while the folder is read again; the
+    // folder's changes while the palette is open read it again too.
+    MCListedFolder *known = PListedFolder([self listingKey]);
+    if (known && !self.files) {
+        self.filesTruncated = known.truncated;
+        [self setListedFiles:known.files];
+    }
+    [self readFolderFiles];
+    [self startFolderEvents];
+}
+
+- (NSString *)listingKey {
+    const bool useIgnore = [AppSettings shared].settings.searchUseIgnoreFiles();
+    return [NSString stringWithFormat:@"%d:%@", useIgnore ? 1 : 0, self.context.root ?: @""];
+}
+
+- (BOOL)listingPending { return _listingPending; }
+
+// A walk of the folder on a background queue, one at a time: a change
+// seen during one reads the folder again once it is done.
+- (void)readFolderFiles {
+    if (self.closing) return;
+    if (_listingPending) {
+        _listAgain = YES;
+        return;
+    }
+    _listingPending = YES;
+    _listAgain = NO;
+    __weak MCPaletteOverlay *weakSelf = self;
+    NSString *key = [self listingKey];
     auto cancel = std::make_shared<std::atomic<bool>>(false);
     _cancelListing = cancel;
-    const std::string rootUtf8 = root.fileSystemRepresentation;
+    const std::string rootUtf8 = self.context.root.fileSystemRepresentation;
     const bool useIgnore = [AppSettings shared].settings.searchUseIgnoreFiles();
+    const double delay = MCPaletteListingDelay;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        if (delay > 0) [NSThread sleepForTimeInterval:delay];
         bool truncated = false;
         std::vector<std::string> found = CommandPalette::listFiles(
             rootUtf8, kQuickOpenMaxFiles, cancel.get(), &truncated, useIgnore);
@@ -449,22 +526,137 @@ static void PNote(NSString *key, NSString *value, NSUInteger cap) {
             if (s) [files addObject:s];
         }
         dispatch_async(dispatch_get_main_queue(), ^{
+            PKeepListedFolder(key, files, truncated);
             MCPaletteOverlay *me = weakSelf;
             if (!me || me.closing) return;
+            me->_listingPending = NO;
             me.filesTruncated = truncated;
             [me setListedFiles:files];
+            if (me->_listAgain) [me readFolderFiles];
         });
     });
 }
 
+// ------------------------------------------- the folder's events, while open
+static void PFolderChanged(ConstFSEventStreamRef stream, void *info, size_t n, void *paths,
+                           const FSEventStreamEventFlags flags[], const FSEventStreamEventId ids[]) {
+    (void)stream; (void)flags; (void)ids;
+    MCPaletteOverlay *me = (__bridge MCPaletteOverlay *)info;
+    NSMutableArray<NSString *> *changed = [NSMutableArray arrayWithCapacity:n];
+    for (size_t i = 0; i < n; i++)
+        if (NSString *p = @(((char **)paths)[i])) [changed addObject:p];
+    [me folderChanged:changed];
+}
+
+- (void)startFolderEvents {
+    if (_folderEvents || !self.context.root.length) return;
+    FSEventStreamContext ctx = {0, (__bridge void *)self, NULL, NULL, NULL};
+    CFStringRef path = (__bridge CFStringRef)self.context.root;
+    CFArrayRef paths = CFArrayCreate(NULL, (const void **)&path, 1, &kCFTypeArrayCallBacks);
+    _folderEvents = FSEventStreamCreate(NULL, &PFolderChanged, &ctx, paths,
+                                        kFSEventStreamEventIdSinceNow, 0.1,
+                                        kFSEventStreamCreateFlagNone);
+    CFRelease(paths);
+    if (!_folderEvents) return;
+    FSEventStreamSetDispatchQueue(_folderEvents, dispatch_get_main_queue());
+    FSEventStreamStart(_folderEvents);
+}
+
+- (void)stopFolderEvents {
+    if (!_folderEvents) return;
+    FSEventStreamStop(_folderEvents);
+    FSEventStreamInvalidate(_folderEvents);
+    FSEventStreamRelease(_folderEvents);
+    _folderEvents = NULL;
+}
+
+// Quick Open's file list is the one on show (not a pick list, not
+// commands, a line or symbols).
+- (BOOL)showsFiles {
+    return !self.context.pick && !self.context.folderPick &&
+           CommandPalette::parse(PU16(self.field.stringValue ?: @"")).mode ==
+               CommandPalette::Mode::Files;
+}
+
+// A folder under the root changed (a file made, removed or written): the
+// list is read again, now if it is on show, else when it next shows. The
+// repository's own folder changes all the time and holds nothing to open.
+- (void)folderChanged:(NSArray<NSString *> *)paths {
+    if (self.closing) return;
+    NSString *root = self.context.root ?: @"";
+    NSString *real = root.stringByResolvingSymlinksInPath;
+    BOOL matters = NO;
+    for (NSString *p in paths) {
+        BOOL inRepo = NO;
+        for (NSString *r in @[root, real]) {
+            NSString *g = [r stringByAppendingPathComponent:@".git"];
+            if ([p isEqualToString:g] || [p hasPrefix:[g stringByAppendingString:@"/"]])
+                inRepo = YES;
+        }
+        if (!inRepo) matters = YES;
+    }
+    if (!matters) return;
+    if ([self showsFiles]) [self readFolderFiles];
+    else _filesStale = YES;
+}
+
+// Files opened lately in the folder (its tabs, Quick Open's history) that
+// the listing left out because its ignore files ignore them: offered all
+// the same, as VS Code's Quick Open offers its history. Only those still
+// on disk.
+- (NSArray<NSString *> *)withRecentFilesLeftOut:(NSArray<NSString *> *)files {
+    NSString *root = self.context.root;
+    if (!root.length || self.context.listFiles) return files;
+    NSString *prefix = [root hasSuffix:@"/"] ? root : [root stringByAppendingString:@"/"];
+    NSMutableArray<NSString *> *recent = [NSMutableArray array];
+    [recent addObjectsFromArray:self.context.recentFiles ?: @[]];
+    [recent addObjectsFromArray:PStrings(kQuickOpenRecentKey)];
+    NSSet<NSString *> *listed = nil;
+    NSMutableArray<NSString *> *out = nil;
+    for (NSString *abs in recent) {
+        if (![abs hasPrefix:prefix]) continue;
+        NSString *rel = [abs substringFromIndex:prefix.length];
+        if (!listed) listed = [NSSet setWithArray:files];
+        if ([listed containsObject:rel] || [out containsObject:rel]) continue;
+        BOOL dir = NO;
+        if (![[NSFileManager defaultManager] fileExistsAtPath:abs isDirectory:&dir] || dir)
+            continue;
+        if (!out) out = [files mutableCopy];
+        [out addObject:rel];
+    }
+    return out ?: files;
+}
+
 - (void)setListedFiles:(NSArray<NSString *> *)files {
+    files = [self withRecentFilesLeftOut:files];
     self.files = files;
     _fileKeys.clear();
     _fileKeys.reserve(files.count);
     for (NSString *f in files) _fileKeys.push_back(PU16(f));
-    if (CommandPalette::parse(PU16(self.field.stringValue ?: @"")).mode ==
+    if (CommandPalette::parse(PU16(self.field.stringValue ?: @"")).mode !=
         CommandPalette::Mode::Files)
-        [self refilter];
+        return;
+    // A row the user moved to stays selected when the list comes again.
+    NSString *chosen = nil;
+    NSInteger first = -1;
+    for (NSUInteger i = 0; i < self.items.count && first < 0; i++)
+        if (!self.items[i].heading) first = (NSInteger)i;
+    if (self.selected >= 0 && self.selected != first &&
+        self.selected < (NSInteger)self.items.count)
+        chosen = self.items[(NSUInteger)self.selected].label;
+    [self refilter];
+    if (chosen)
+        for (NSUInteger i = 0; i < self.items.count; i++)
+            if ([self.items[i].label isEqualToString:chosen] && (NSInteger)i != self.selected) {
+                [self select:(NSInteger)i];
+                break;
+            }
+    // Return pressed before the folder was read: the row it would have
+    // run, now that the list is current.
+    if (_runWhenListed && !_listingPending) {
+        _runWhenListed = NO;
+        [self runRow:self.selected];
+    }
 }
 
 - (void)setFrameSize:(NSSize)s {
@@ -1206,6 +1398,12 @@ static NSString *POneLine(NSString *s) {
             [self openTypedFolder];
             return YES;
         }
+        // Quick Open before the folder's walk came back: the file may be
+        // new (an agent's), so Return waits for the list and runs then.
+        if (_listingPending && [self showsFiles]) {
+            _runWhenListed = YES;
+            return YES;
+        }
         [self runRow:self.selected];
         return YES;
     }
@@ -1225,6 +1423,12 @@ static NSString *POneLine(NSString *s) {
 
 - (void)controlTextDidChange:(NSNotification *)n {
     (void)n;
+    _runWhenListed = NO;   // typing after Return: the new text decides
+    // Back on the files after the folder changed: read it again.
+    if (_filesStale && [self showsFiles]) {
+        _filesStale = NO;
+        [self readFolderFiles];
+    }
     // The folder picker: a '/' typed after a name goes into the folder
     // selected for it, as Tab does ("~/Co" and '/' is "~/Code/").
     NSString *now = self.field.stringValue ?: @"";
@@ -1299,6 +1503,7 @@ static NSString *POneLine(NSString *s) {
     if (self.closing) return;
     self.closing = YES;
     if (_cancelListing) _cancelListing->store(true);
+    [self stopFolderEvents];
     if (_cancelFolders) _cancelFolders->store(true);
     [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(askWorkspace:)
                                                object:nil];
@@ -1426,6 +1631,12 @@ void MCCommandPaletteHoverRow(NSView *palette, NSInteger row) {
 }
 
 BOOL MCCommandPaletteFilesListed(NSView *palette) {
+    return [palette isKindOfClass:MCPaletteOverlay.class] &&
+           ((MCPaletteOverlay *)palette).files != nil &&
+           ![(MCPaletteOverlay *)palette listingPending];
+}
+
+BOOL MCCommandPaletteShowsFiles(NSView *palette) {
     return [palette isKindOfClass:MCPaletteOverlay.class] &&
            ((MCPaletteOverlay *)palette).files != nil;
 }
