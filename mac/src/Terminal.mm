@@ -592,6 +592,13 @@ static const CFTimeInterval kSliceSeconds = 0.012;
     else [super cursorUpdate:event];
 }
 
+// The first click into a window that is not key acts, as the grid's does
+// (TerminalGridView) and the editor's (CodeTextView).
+- (BOOL)acceptsFirstMouse:(NSEvent *)event {
+    (void)event;
+    return YES;
+}
+
 - (void)mouseDown:(NSEvent *)event {
     [_restTimer invalidate];
     _restTimer = nil;
@@ -1469,7 +1476,12 @@ static std::set<MCHostNonceKey> &HostBashShells() {
     }
 }
 
-// Clicks on the terminal's own background (padding/gaps) also focus input.
+// Clicks on the terminal's own background (padding/gaps) also focus input,
+// the first into a window that is not key too.
+- (BOOL)acceptsFirstMouse:(NSEvent *)event {
+    (void)event;
+    return YES;
+}
 - (void)mouseDown:(NSEvent *)event {
     [super mouseDown:event];
     [self focusInput];
