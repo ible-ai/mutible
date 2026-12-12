@@ -143,6 +143,27 @@ found through that list.
   character are mapped by counting non-whitespace characters within a hunk;
   hunks with only blank lines between are joined. Small edits (Cmd+/, F9) call
   `breakUndoCoalescing`, so each is its own undo step.
+- **Typing at several carets is one undo step a run** (2026-12-10; 1.6.31
+  made each character a step, twelve undos for a twelve-letter word after
+  Cmd+D twice). `replaceRanges:` named "Typing" while `sessionTyping` and
+  two or more carets are in play (`typingAtSeveralCarets:`) keeps the
+  step it registers as `_typingRun` (an `MCReplaceStep`, its changes in
+  the core's `UndoHistory::Change` shape, which the undo handler reads when
+  it runs) and grows it in place for the next character by the core's rule
+  (`UndoHistory::joinTyping`: one replacement touching each empty caret the
+  step left), registering nothing. The run ends at any other change of the
+  view's (`shouldChangeTextIn...` outside `replaceRanges:`), a selection
+  set by anything but an edit (`MCMultiCarets editing` covers an edit's
+  own carets, an overtype included), `breakUndoCoalescing`, an undo, or a
+  run no longer on top of the undo manager or no longer holding its text.
+  With the session host the host joins it (`openStepWithName:` marks the
+  step coalescing, `replaceRanges:` leaves the host's coalescing alone for
+  it, and the host is told every caret, `sessionSelectedRanges`, not
+  NSTextView's one empty selection). GUI trap: the run joins only edits
+  that came in as typing (`[tv insertText:replacementRange:]`, `doCommand`),
+  not `[tv.multiCarets insertText:]` called directly, and a joined key
+  registers nothing, so wrapping one in `MCGuiUndoGroup` leaves an empty
+  group on top: type a run one MCGuiStep a key, unwrapped (multiedit).
 - **No smart copy and paste** (2026-11-14): `smartInsertDeleteEnabled` is
   off on the editor, since AppKit's default put a space before a word
   pasted after a dot ("obj. thing"); editor_keys checks paste and cut.
@@ -225,7 +246,30 @@ found through that list.
   Code does. zoomfit checks the x of each continuation against the first
   non-blank glyph, the three modes, the fallback, a click and a copy, and
   the CPU of a space typed into a wrapped line's indentation in 20,000
-  lines. **Linux** (2026-11-19, `linux/src/WrapIndentTags.{h,cpp}`,
+  lines. **Rows of code end where code breaks** (2026-12-10, reported on
+  1.6.31 in a narrow split group; `codeBreaks`, core
+  `WrapIndent::rowEnd`, `wrap-indent:breaks`, `wrap-indent:row-end`):
+  VS Code's places (after a blank or `})]?|/&.,;`, before `([{+`), else
+  where a word meets anything else, else TextKit's cut. **Trap**: TextKit
+  breaks only at Unicode's line breaks, none of which is inside
+  `self.accounts.insert(id,`; a row narrower than such a run cut it where
+  its room ran out ("self.account", then "s"), and a line whose
+  indentation came first left a row of indentation alone. The layout
+  manager delegate's `shouldBreakLineByWordBeforeCharacterAtIndex:` can
+  only refuse Unicode's breaks, never add one (refusing them all, TextKit
+  cuts where the room ends), so the container answers a row's rect just
+  wide enough for the text up to the place rowEnd picks plus half a cell,
+  and `MCWrapTypesetter` (an NSATSTypesetter the container puts on its
+  layout manager) refuses the word breaks before that place: TextKit then
+  cuts exactly there. Only a row of plain ASCII in one fixed-pitch width
+  qualifies (tabs only in a paragraph's indentation, no inlay gap's kern,
+  no fold's null or control glyph); anything else is TextKit's. It is on
+  for source in the editor and the other group, off for pages and in
+  large-file mode. About a sixth more layout time where most rows wrap (a
+  headless layout of 20,000 lines in 34,000 rows: 0.40 s against 0.46),
+  a few percent where lines fit.
+  A row so narrowed has a narrower line fragment, so a selection across
+  wrapped rows ends at each row's text, as in VS Code. **Linux** (2026-11-19, `linux/src/WrapIndentTags.{h,cpp}`,
   HANDOFF item 114): GtkTextView has no per-fragment hook, so each source
   line with leading blanks and text after them carries one tag of the
   shared table, `mutible-wrap-<columns>` (tabs to Pango's 8-column stops),
@@ -325,6 +369,9 @@ found through that list.
   off the main thread. Still copying whole: a clean large tab reloaded from
   disk (`replaceSourceWithText:`'s UTF-16 diff), turning the features on
   (an ordinary store, UTF-16), and the session's host (off by default).
+  Lines appended to a large file on show copy nothing (2026-12-10,
+  `appendDiskGrowth:toCleanTab:`, sessions.md's "A clean tab follows the
+  disk"): one piece more in the storage, `savedText` a snapshot of it.
 - **Trap: a freed large malloc block stays in the footprint** (macOS 27,
   2026-11-19). Freeing a 256 MB malloc'd block left all 256 MB in
   `phys_footprint`, `malloc_zone_pressure_relief` returned nothing, and a
@@ -636,6 +683,7 @@ text is in place in its section.
 - The editor's text view (Mac): Traps: NSScrollView lays a ruler out as a content inset of a clip view that still spans the width, so `PanelScrollView tile` subtracts the insets; never change `ruleThickness` inside a storage edit (tile asked for text that was gone and threw), so it changes on the next run-loop turn.
 - The editor's text view (Mac): **Trap: word wrap stays as set**, unlike VS Code: a TextKit view that does not wrap lays out all of its text in `sizeToFit` to learn its width (5.5 s for 25 MB, nine tenths of it there).
 - The editor's text view (Mac): Word wrap, wrapped lines keep their indentation: **trap**, a container that says otherwise loses non-contiguous layout (laying out near the end of 100,000 lines took 3 s, not 3 ms), and TextKit asks a simple one for every line's rect anyway.
+- The editor's text view (Mac): Word wrap, rows of code end where code breaks: **Trap**: TextKit breaks only at Unicode's line breaks, none of which is inside `self.accounts.insert(id,`; a row narrower than such a run cut it where its room ran out ("self.account", then "s"), and a line whose indentation came first left a row of indentation alone.
 - The editor's text view (Mac): **Trap: a freed large malloc block stays in the footprint** (macOS 27, 2026-11-19).
 - The editor's text view (Mac): **Trap: anything that lays out all of a large text stays.** Two did on every open after a file with diagnostics or a preview: `needsDisplay = YES` on the text view, which NSTextView answers by laying out every glyph of its bounds (CodeTextView's `setNeedsDisplay:` marks only the visible and prepared rects that way, and since 2026-11-18 the bounds too with `avoidAdditionalLayout:YES`, which lays out nothing: tiles past them kept an older page's ink, see the Markdown notes; clearing ...
 - Folding (Mac): Trap: one region at a time was quadratic (6 s and 18 s for Fold All and Unfold All of 50,000); they go in as one sorted merge and one invalidation (`collapseAll`).
@@ -643,3 +691,4 @@ text is in place in its section.
 - Several carets and line commands (Mac): **Trap (2026-11-06)**: the window server counts clicks by time alone (HIDClickSpace is (0,0)), so a second click within 0.5 s is clickCount 2 wherever it lands; the old `clickCount > 1` bail sent the owner's quick second Cmd+Shift click to NSTextView.
 - Several carets and line commands (Mac): Trap: AppKit's selection affinity is not the selection's direction (Shift+End to a wrapped paragraph's end left it upstream), and a selection set with `setSelectedRange:` extends from its start whatever affinity it is given; keep AppKit's anchor by moving with its own `...AndModifySelection:` methods (`extendSoleFrom:`). Those paragraph moves never cross the anchor: from {10, 5} with the anchor at 15, moveToEndOfParagraphAndModifySelection: gave {10, 15}, so a move past the anchor starts from an empty selection there (CI's editor_keys caught it).
 - Several carets and line commands (Mac): GUI trap: a simulated key press that changes nothing, wrapped in `MCGuiUndoGroup`, leaves an empty undo group on top that a real key press never opens.
+- Programmatic edits (Mac): typing at several carets joins its run only when it comes in as typing (`[tv insertText:replacementRange:]`, `doCommandBySelector:`), and a joined key registers nothing; to check a run, type it one MCGuiStep a key without `MCGuiUndoGroup`, which would leave an empty group on top of each joined key (multiedit's three-caret run).

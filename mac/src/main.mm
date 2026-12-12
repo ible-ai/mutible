@@ -5,6 +5,7 @@
 #import "SessionLink.h"
 #import "SessionStore.h"
 #import "Lsp.h"
+#import "LoginPath.h"
 #import "Demo.h"
 #import "Bench.h"
 #import "Appearance.h"
@@ -60,6 +61,11 @@ NSURL * (^MCDockFolderChooser)(void) = nil;
 // something, application:openURLs: arrives before didFinishLaunching.
 - (void)applicationWillFinishLaunching:(NSNotification *)note {
     self.controllers = [NSMutableArray array];
+    // The login shell's PATH, asked off the main thread while the windows
+    // open: started from the Dock, mutible has only launchd's short PATH,
+    // and a server a shell profile puts on PATH is found once it answers
+    // (LoginPath.h).
+    MCLoginPathStart();
     [EditorController loadShowHiddenFiles];   // before any window lists its tree
 
     // Keep each window independent. Otherwise macOS auto-merges them into
@@ -1154,6 +1160,7 @@ static BOOL MCWindowTabAction(SEL a) {
 - (void)goToBracket:(id)sender     { [[self current] goToBracket:sender]; }
 - (void)inlineAgent:(id)sender     { [[self current] inlineAgent:sender]; }
 - (void)newAgentTask:(id)sender    { [[self current] newAgentTask:sender]; }
+- (void)insertAtMention:(id)sender { [[self current] insertAtMention:sender]; }
 // Restart mutible, as after a rebuild from Request a Change but on demand:
 // the same questions, then the same bundle opened again with every window's
 // folder, its tabs, unsaved changes and browser page. A conversation with
@@ -1586,13 +1593,22 @@ static void BuildMenu(void) {
     agentTask.keyEquivalentModifierMask =
         NSEventModifierFlagCommand | NSEventModifierFlagShift | NSEventModifierFlagOption;
     [editMenu addItem:agentTask];
+    // The Claude Code extension's Option+K: the file and line at the cursor
+    // in Claude Code's prompt (AtMention.h). Without Command it is also a
+    // character (˚ on a US keyboard), typed outside the editor; Option+Cmd+K,
+    // the extension's key for its terminal, goes on a hidden item beside it.
+    NSMenuItem *mention = [[NSMenuItem alloc] initWithTitle:@"Insert @-Mention in Claude Code"
+                                                     action:@selector(insertAtMention:)
+                                              keyEquivalent:@"k"];
+    mention.keyEquivalentModifierMask = NSEventModifierFlagOption;
+    [editMenu addItem:mention];
     [editMenu addItem:[NSMenuItem separatorItem]];
 
     [editMenu addItemWithTitle:@"Toggle Comment"
                         action:@selector(toggleComment:) keyEquivalent:@"/"];
     // VS Code's key on the Mac. It has no Command, so it is also a character
     // (Ï on a US keyboard); the key monitor above lets it type that outside
-    // the editor. Nothing else here uses Option.
+    // the editor. Insert @-Mention in Claude Code's Option+K is the same.
     NSMenuItem *format = [[NSMenuItem alloc] initWithTitle:@"Format Document"
                                                     action:@selector(formatDocument:)
                                              keyEquivalent:@"f"];

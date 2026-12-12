@@ -693,4 +693,47 @@ std::string resolvePath(const std::string &path, const std::string &root) {
     return root.back() == '/' ? root + p : root + "/" + p;
 }
 
+MentionLines mentionLines(int startLine, int startColumn, int endLine, int endColumn) {
+    MentionLines m;
+    if (startLine < 1) return m;
+    if (endLine < startLine || (endLine == startLine && endColumn < startColumn)) {
+        std::swap(startLine, endLine);
+        std::swap(startColumn, endColumn);
+    }
+    m.start = startLine;
+    m.end = endLine > startLine && endColumn <= 1 ? endLine - 1 : endLine;
+    return m;
+}
+
+Json atMentionedJson(const std::string &path, const MentionLines &lines) {
+    Json j = Json::object({{"filePath", path}});
+    if (lines.any()) {
+        j.set("lineStart", Json(lines.start - 1));
+        j.set("lineEnd", Json(std::max(lines.start, lines.end) - 1));
+    }
+    return j;
+}
+
+std::string pathFrom(const std::string &path, const std::string &base) {
+    if (base.empty() || path.empty()) return path;
+    std::string b = base;
+    while (b.size() > 1 && b.back() == '/') b.pop_back();
+    if (b == "/") return path.size() > 1 && path[0] == '/' ? path.substr(1) : path;
+    if (path.size() > b.size() + 1 && path.compare(0, b.size(), b) == 0 && path[b.size()] == '/')
+        return path.substr(b.size() + 1);
+    return path;
+}
+
+std::string mentionText(const std::string &path, const std::string &base, const MentionLines &lines) {
+    if (path.empty() || path.find_first_of("#\"") != std::string::npos) return "";
+    std::string m = pathFrom(path, base);
+    if (lines.any()) {
+        const int end = std::max(lines.start, lines.end);
+        m += "#L" + std::to_string(lines.start);
+        if (end != lines.start) m += "-" + std::to_string(end);
+    }
+    if (m.find_first_of(" \t\n\r") != std::string::npos) return "@\"" + m + "\"";
+    return "@" + m;
+}
+
 }  // namespace IdeLink

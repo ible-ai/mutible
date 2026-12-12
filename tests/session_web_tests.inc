@@ -1113,8 +1113,7 @@ static void testSessionWeb() {
             a.mirror.doc = 1;
             a.mirror.text = text;
             a.client->open(1, rig.proj + "/f.py", Model::utf8FromUtf16(text), &a.mirror);
-            a.client->openTerminal(7, shellSpec(home, {"sh"}), &a);
-            CHECK(a.wait([&] { return a.pid > 0 && a.out.find("$ ") != std::string::npos; }));
+            CHECK(openShell(a, 7, shellSpec(home, {"sh"})));
 
             // Over the wire: refusals, and nothing attached for them.
             PageClient p;
@@ -1546,8 +1545,7 @@ static void testSessionWeb() {
             a.mirror.doc = 1;
             a.mirror.text = text;
             a.client->open(1, rig.proj + "/f.py", Model::utf8FromUtf16(text), &a.mirror);
-            a.client->openTerminal(7, shellSpec(home, {"sh"}), &a);
-            CHECK(a.wait([&] { return a.pid > 0 && a.out.find("$ ") != std::string::npos; }));
+            CHECK(openShell(a, 7, shellSpec(home, {"sh"})));
 
             // Only the page's own origin opens the socket.
             // Only the page's own origin opens the socket, its credential
@@ -1834,8 +1832,7 @@ static void testSessionWeb() {
             Shared::TermSpec spec = shellSpec(home, {"sh"});
             spec.cols = 80;
             spec.rows = 24;
-            a.client->openTerminal(7, spec, &a);
-            CHECK(a.wait([&] { return a.pid > 0 && a.out.find("$ ") != std::string::npos; }));
+            CHECK(openShell(a, 7, spec));
         }
         Web::Server web;
         Web::Options o;

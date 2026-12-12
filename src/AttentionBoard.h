@@ -31,6 +31,10 @@ struct Entry {
     Session session;        // the last one a notify named
     double sessionTime = 0; // when it was named
     double markTime = 0;    // when the mark was set
+    // What set a waiting mark: the hook's event ("Notification", "Stop",
+    // "PreToolUse", "PermissionRequest", "" from `notify --state`) and, for
+    // the tool events, the tool it waits on.
+    std::string waitEvent, waitTool;
 };
 
 class Board {
@@ -39,6 +43,17 @@ public:
     // one. True when what is shown (the mark or its message) changed.
     bool apply(int terminal, ClaudeHooks::Action action, const std::string &message,
                const Session &session, double now);
+    // The same, with the hook's event and tool (the notify's "event" and
+    // "tool"), which say what clears a waiting mark: a PostToolUse clears
+    // one set by a question or a permission prompt only when it is that
+    // tool's (another tool finishing alongside, or a subagent's, is not an
+    // answer), and never one set by a Stop whose reply asked (the session
+    // is idle: only the user's prompt or typing answers it). A Notification
+    // (Claude Code's own, a minute idle) on a terminal already waiting for
+    // a question or a permission changes nothing, so its message stays.
+    bool apply(int terminal, ClaudeHooks::Action action, const std::string &message,
+               const Session &session, double now, const std::string &event,
+               const std::string &tool);
     // The user typed in the terminal: its mark goes. True when there was one.
     bool typed(int terminal);
     // The terminal closed: everything about it goes. True when it had a mark.

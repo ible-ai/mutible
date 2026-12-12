@@ -64,6 +64,35 @@ struct UndoDoc {
         sel = caretAt(at - 1);
         h.close(sel);
     }
+    // Typing at every caret of the selection (each replacing what it
+    // selects), as several carets type: one step, the changes made last
+    // first, the carets after each one's text.
+    void typeAtEach(const std::u16string &s, const std::string &name = "Typing") {
+        h.open({name, true}, sel);
+        UH::Selection after;
+        long shift = 0;
+        for (const UH::Range &r : sel) {
+            const size_t lo = std::min(r.anchor, r.caret), hi = std::max(r.anchor, r.caret);
+            const size_t at = (size_t)((long)lo + shift) + lenOf(s);
+            after.push_back({at, at});
+            shift += (long)lenOf(s) - (long)(hi - lo);
+        }
+        for (size_t k = sel.size(); k-- > 0;) {
+            const size_t lo = std::min(sel[k].anchor, sel[k].caret), hi = std::max(sel[k].anchor, sel[k].caret);
+            change(lo, hi - lo, s);
+        }
+        sel = after;
+        h.close(sel);
+    }
+    // Backspace at every (empty) caret.
+    void backspaceAtEach() {
+        h.open({"Typing", true}, sel);
+        UH::Selection after;
+        for (size_t k = 0; k < sel.size(); k++) after.push_back({sel[k].caret - 1 - k, sel[k].caret - 1 - k});
+        for (size_t k = sel.size(); k-- > 0;) change(sel[k].caret - 1, 1, u"");
+        sel = after;
+        h.close(sel);
+    }
     void moveTo(size_t at) {
         sel = caretAt(at);
         h.noteSelection(sel);
@@ -206,6 +235,111 @@ static void testUndoHistory() {
         f.type(u"!");
         CHECK(f.text == u"one 2!" && f.h.undoSteps() == 1);
         CHECK(f.undo() == O::Done && f.text == u"one two" && f.sel == (UH::Selection{UH::Range{4, 7}}));
+    }
+
+    GROUP("undo:typing-several-carets");
+    {
+        // A word selected and Cmd+D twice, then a run typed: one step at
+        // every caret, as at one, and one undo puts every word back
+        // (1.6.31 took each letter back on its own, twelve undos for a
+        // twelve-letter run).
+        const std::u16string base = u"todo(1);\ntodo(2);\ntodo(3);\n";
+        UndoDoc d(base);
+        d.sel = UH::Selection{UH::Range{0, 4}, UH::Range{9, 13}, UH::Range{18, 22}};
+        d.h.noteSelection(d.sel);
+        const std::u16string run = u"renamedTodos";
+        for (char16_t c : run) d.typeAtEach(std::u16string(1, c));
+        CHECK(d.text == u"renamedTodos(1);\nrenamedTodos(2);\nrenamedTodos(3);\n");
+        CHECK(d.h.undoSteps() == 1 && d.h.undoName() == "Typing");
+        CHECK(d.undo() == O::Done && d.text == base);
+        CHECK(d.sel == (UH::Selection{UH::Range{0, 4}, UH::Range{9, 13}, UH::Range{18, 22}}));
+        CHECK(!d.h.canUndo());
+        CHECK(d.redo() == O::Done && d.text == u"renamedTodos(1);\nrenamedTodos(2);\nrenamedTodos(3);\n");
+        // Backspace at every caret joins the run too, and typing after it.
+        UndoDoc e(u"a\nb\nc\n");
+        e.sel = UH::Selection{UH::Range{1, 1}, UH::Range{3, 3}, UH::Range{5, 5}};
+        e.h.noteSelection(e.sel);
+        e.typeAtEach(u"x");
+        e.typeAtEach(u"y");
+        e.backspaceAtEach();
+        e.typeAtEach(u"z");
+        CHECK(e.text == u"axz\nbxz\ncxz\n" && e.h.undoSteps() == 1);
+        CHECK(e.undo() == O::Done && e.text == u"a\nb\nc\n");
+        // A caret moved (an arrow at every caret) starts a new step.
+        e.sel = UH::Selection{UH::Range{1, 1}, UH::Range{3, 3}, UH::Range{5, 5}};
+        e.h.noteSelection(e.sel);
+        e.typeAtEach(u"1");
+        e.sel = UH::Selection{UH::Range{1, 1}, UH::Range{4, 4}, UH::Range{7, 7}};
+        e.h.noteSelection(e.sel);
+        e.typeAtEach(u"2");
+        CHECK(e.text == u"a21\nb21\nc21\n" && e.h.undoSteps() == 2);
+        // breakCoalescing too.
+        e.h.breakCoalescing();
+        e.typeAtEach(u"3");
+        CHECK(e.h.undoSteps() == 3);
+        // A step that is not one piece at each caret (one replacement over
+        // both) does not join.
+        UndoDoc f(u"ab");
+        f.sel = UH::Selection{UH::Range{1, 1}, UH::Range{2, 2}};
+        f.h.noteSelection(f.sel);
+        f.typeAtEach(u"-");
+        CHECK(f.text == u"a-b-" && f.h.undoSteps() == 1);
+        f.h.open({"Typing", true}, f.sel);
+        f.change(0, 4, u"");
+        f.sel = caretAt(0);
+        f.h.close(f.sel);
+        CHECK(f.h.undoSteps() == 2);
+        // Carets left with something selected: the next typing is a new step.
+        UndoDoc g(u"one two");
+        g.sel = UH::Selection{UH::Range{0, 0}, UH::Range{4, 4}};
+        g.h.noteSelection(g.sel);
+        g.h.open({"Typing", true}, g.sel);
+        g.change(4, 0, u"X");
+        g.change(0, 0, u"X");
+        g.sel = UH::Selection{UH::Range{0, 1}, UH::Range{5, 6}};
+        g.h.close(g.sel);
+        g.typeAtEach(u"y");
+        CHECK(g.text == u"yone ytwo" && g.h.undoSteps() == 2);
+    }
+
+    GROUP("undo:join-typing");
+    {
+        // The rule for a port's own undo stack (the Mac's NSUndoManager):
+        // the step on top and the edit now, joined in place.
+        using Changes = std::vector<UH::Change>;
+        const UH::Selection carets{UH::Range{2, 2}, UH::Range{6, 6}, UH::Range{10, 10}};
+        // "ab\ncd\nef\n" with "x" typed at 1, 4 and 7 (the text before).
+        Changes step{{1, u"", u"x"}, {4, u"", u"x"}, {7, u"", u"x"}};
+        // "y" after each x, in the text after the step.
+        CHECK(UH::joinTyping(step, carets, {{2, u"", u"y"}, {6, u"", u"y"}, {10, u"", u"y"}},
+                             Model::Unit::Utf16));
+        CHECK(step.size() == 3 && step[0].start == 1 && step[0].inserted == u"xy" &&
+              step[1].start == 4 && step[1].inserted == u"xy" && step[2].start == 7 &&
+              step[2].removed.empty() && step[2].inserted == u"xy");
+        // Applied to the text before, the joined step gives what the two did.
+        Model::Text t(u"ab\ncd\nef\n");
+        std::vector<Model::Text::Edit> edits;
+        for (const UH::Change &c : step) edits.push_back({c.start, c.removed.size(), c.inserted});
+        CHECK(t.apply(edits) && t == u"axyb\ncxyd\nexyf\n");
+        // Elsewhere than the carets, or at fewer of them: not joined, the
+        // step as it was.
+        const Changes kept = step;
+        const UH::Selection after{UH::Range{3, 3}, UH::Range{8, 8}, UH::Range{13, 13}};
+        CHECK(!UH::joinTyping(step, after, {{0, u"", u"q"}, {8, u"", u"q"}, {13, u"", u"q"}},
+                              Model::Unit::Utf16));
+        CHECK(!UH::joinTyping(step, after, {{3, u"", u"q"}, {8, u"", u"q"}}, Model::Unit::Utf16));
+        CHECK(step.size() == kept.size() && step[0].inserted == kept[0].inserted);
+        // Over a selection, then a letter: the replaced words in the step.
+        Changes words{{0, u"todo", u"r"}, {5, u"todo", u"r"}};
+        CHECK(UH::joinTyping(words, {UH::Range{1, 1}, UH::Range{3, 3}}, {{1, u"", u"e"}, {3, u"", u"e"}},
+                             Model::Unit::Utf16));
+        CHECK(words.size() == 2 && words[0].removed == u"todo" && words[0].inserted == u"re" &&
+              words[1].start == 5 && words[1].removed == u"todo" && words[1].inserted == u"re");
+        // Typed and taken back: joined, to nothing.
+        Changes gone{{1, u"", u"x"}, {3, u"", u"x"}};
+        CHECK(UH::joinTyping(gone, {UH::Range{2, 2}, UH::Range{5, 5}}, {{1, u"x", u""}, {4, u"x", u""}},
+                             Model::Unit::Utf16));
+        CHECK(gone.empty());
     }
 
     GROUP("undo:multi-range");
@@ -601,5 +735,25 @@ static void testUndoHistory() {
         CHECK(text.apply(plan.edits()) && text == big);
         std::printf("  undo: Replace All of 20,000 recorded, checked and planned in %.1f ms of CPU\n", ms);
         CHECK_TIME(ms, 800);
+    }
+    {
+        // A letter typed at 10,000 carets (VS Code's limit, and the Mac's)
+        // joining the run before it: a step of 10,000 pieces composed with
+        // 10,000 more, on every key.
+        const size_t n = 10000;
+        std::vector<UH::Change> step, next;
+        UH::Selection carets;
+        for (size_t k = 0; k < n; k++) {
+            step.push_back({k * 10, u"", u"a"});
+            const size_t caret = k * 10 + (k + 1);
+            carets.push_back({caret, caret});
+            next.push_back({caret, u"", u"b"});
+        }
+        const double t0 = cpuMs();
+        CHECK(UH::joinTyping(step, carets, next, Model::Unit::Utf16));
+        const double ms = cpuMs() - t0;
+        CHECK(step.size() == n && step[n - 1].inserted == u"ab" && step[0].inserted == u"ab");
+        std::printf("  undo: a letter at 10,000 carets joined its run in %.1f ms of CPU\n", ms);
+        CHECK_TIME(ms, 100);
     }
 }

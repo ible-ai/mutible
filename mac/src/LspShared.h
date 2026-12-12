@@ -6,6 +6,7 @@
 #import "EditorFont.h"
 #import "AppSettings.h"
 #import "Terminal.h"   // MCTerminalCommandDidFinishNotification
+#import "LoginPath.h"  // MCLoginPathDidChangeNotification
 #import "MultiCaretView.h"
 #import "FoldView.h"
 #import "FindWidget.h"   // MCFindStyle, the popups' colors

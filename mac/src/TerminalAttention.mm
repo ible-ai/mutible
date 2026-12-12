@@ -69,7 +69,8 @@ static std::string U8(NSString *s) { return s.UTF8String ?: ""; }
     // Whoever sent it, a message is shown as a note's text is: one line.
     const std::string message = ControlChannel::cleanNoteText(args["message"].asString());
     if (_board.apply((int)terminal.terminalID, action, message, s,
-                     [NSDate timeIntervalSinceReferenceDate]))
+                     [NSDate timeIntervalSinceReferenceDate], args["event"].asString(),
+                     args["tool"].asString()))
         [self changed:terminal];
     return YES;
 }

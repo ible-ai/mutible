@@ -5,7 +5,9 @@
 // from its lock file (under a scratch CLAUDE_CONFIG_DIR, never ~/.claude),
 // with and without the secret, speaks MCP, and calls the tools Claude Code
 // calls; the editor's side is checked on the window (tabs, the diff with
-// Accept and Reject, the keyboard left where it was).
+// Accept and Reject, the keyboard left where it was). Insert @-Mention in
+// Claude Code (AtMention.h): at_mentioned to the client, then, with no
+// client, the mention pasted into a stand-in claude in a terminal.
 //
 // mermaid: ```mermaid blocks in the Markdown preview (MarkdownMermaid.h),
 // drawn by a stand-in mmdc that writes a known picture and records how it
@@ -21,6 +23,8 @@
 #import "IdeLinkServer.h"
 #import "MarkdownImage.h"
 #import "MarkdownMermaid.h"
+#import "Terminal.h"
+#import "TerminalPanel.h"
 #import <CommonCrypto/CommonDigest.h>
 #include "IdeLink.h"
 #include <arpa/inet.h>
@@ -217,6 +221,7 @@ static MCCompareView *CompareViewOf(EditorController *c) { return [c valueForKey
 
 @interface EditorController (IdeLinkSuite)
 - (void)selectTabAtIndex:(NSInteger)i;
+- (void)showTerminalPanel;
 @end
 
 // Shows the tab with this title, as a click on it would; NO when none.
@@ -228,6 +233,17 @@ static BOOL ShowTab(EditorController *c, NSString *title) {
             return YES;
         }
     return NO;
+}
+
+static NSString *StatusNote(EditorController *c) { return [[c valueForKey:@"settingsLabel"] stringValue]; }
+
+// The client's next at_mentioned, keeping what comes before it in `notes`.
+static NSDictionary *NextAtMentioned(MCTestWSClient *client, NSMutableArray *notes) {
+    for (;;) {
+        NSDictionary *m = [client nextMessage:5];
+        if (!m || [m[@"method"] isEqualToString:@"at_mentioned"]) return m;
+        [notes addObject:m];
+    }
 }
 
 static int DeadPid() {
@@ -445,6 +461,61 @@ MC_GUI_SUITE(idelink) {
         GCHECK(MCGuiController().window.firstResponder == firstResponderBefore);
     });
 
+    MCGuiStep(@"Insert @-Mention in Claude Code, lines 2 to 4 of a.py selected", ^{
+        EditorController *c = MCGuiController();
+        // Edit > Insert @-Mention in Claude Code, Option+K.
+        NSMenuItem *item = nil;
+        for (NSMenuItem *top in NSApp.mainMenu.itemArray)
+            for (NSMenuItem *i in top.submenu.itemArray)
+                if (i.action == @selector(insertAtMention:) && !i.hidden) item = i;
+        GCHECK(item != nil);
+        GCHECK_EQ_STR(item.keyEquivalent, @"k");
+        GCHECK(item.keyEquivalentModifierMask == NSEventModifierFlagOption);
+        GCHECK(ShowTab(c, @"a.py"));
+        NSTextView *tv = [c valueForKey:@"textView"];
+        [c.window makeFirstResponder:tv];
+        // And first in the editor's right-click menu.
+        NSEvent *click = [NSEvent mouseEventWithType:NSEventTypeRightMouseDown location:NSZeroPoint
+                                       modifierFlags:0 timestamp:0 windowNumber:c.window.windowNumber
+                                             context:nil eventNumber:0 clickCount:1 pressure:1];
+        NSMenu *menu = [(id<NSTextViewDelegate>)c textView:tv menu:[[NSMenu alloc] initWithTitle:@""]
+                                                   forEvent:click atIndex:0];
+        GCHECK(menu.numberOfItems > 0 && [menu itemAtIndex:0].action == @selector(insertAtMention:));
+        // From "return 1" on line 2 into "def beta" on line 4.
+        tv.selectedRange = NSMakeRange(17, 14);
+        firstResponderBefore = c.window.firstResponder;
+        [c insertAtMention:nil];
+    });
+    OnClient(@"at_mentioned names a.py's lines 2 to 4, 0-based", 10, ^(void (^finish)(void)) {
+        NSDictionary *m = NextAtMentioned(client, notes);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            GCHECK(m != nil);
+            char real[PATH_MAX];
+            NSString *want = realpath(MCGuiProjectFile(@"ide/a.py").fileSystemRepresentation, real)
+                ? [NSString stringWithUTF8String:real] : @"?";
+            GCHECK_EQ_STR(m[@"params"][@"filePath"], want);
+            GCHECK([m[@"params"][@"lineStart"] intValue] == 1 && [m[@"params"][@"lineEnd"] intValue] == 3);
+            if (m) MCGuiNote(@"at_mentioned %@", m[@"params"]);
+            EditorController *c = MCGuiController();
+            GCHECK([StatusNote(c) containsString:@"@ide/a.py#L2-4"]);
+            // No Claude Code in the window's terminals: the keyboard stays.
+            GCHECK(c.window.firstResponder == firstResponderBefore);
+            // Only the caret: its line.
+            NSTextView *tv = [c valueForKey:@"textView"];
+            tv.selectedRange = NSMakeRange(32, 0);
+            [c insertAtMention:nil];
+        });
+        finish();
+    });
+    OnClient(@"with only a caret, at_mentioned names its line", 10, ^(void (^finish)(void)) {
+        NSDictionary *m = NextAtMentioned(client, notes);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            GCHECK([m[@"params"][@"lineStart"] intValue] == 3 && [m[@"params"][@"lineEnd"] intValue] == 3);
+            GCHECK([StatusNote(MCGuiController()) containsString:@"@ide/a.py#L4"]);
+        });
+        finish();
+    });
+
     OnClient(@"openDiff waits; Accept answers FILE_SAVED with the text, the file untouched", 30,
              ^(void (^finish)(void)) {
         [client sendText:Call(10, @"openDiff", @{@"old_file_path": MCGuiProjectFile(@"ide/a.py"),
@@ -592,6 +663,59 @@ MC_GUI_SUITE(idelink) {
         return v.comparison.decision == 2 && v.acceptButton.hidden;
     });
     MCGuiWait(@"the link lets the client go", 5, ^BOOL { return MCIdeLinkFor(MCGuiController()).clientCount == 0; });
+
+    // Insert @-Mention in Claude Code with no client: typed into Claude
+    // Code's prompt, here a stand-in that asks for bracketed paste, as
+    // Claude Code does, and keeps what it reads up to the paste's end.
+    static NSString *pasted;
+    static __weak TerminalView *claudeTerm;
+    MCGuiStep(@"a stand-in claude running in a terminal", ^{
+        NSString *fake = [MCGuiScratch() stringByAppendingPathComponent:@"mention-bin/claude"];
+        pasted = [MCGuiScratch() stringByAppendingPathComponent:@"mention-pasted.txt"];
+        MCGuiWriteFile(fake, @"#!/bin/sh\n"
+                             @"out=\"$1\"\n"
+                             @": > \"$out\"\n"
+                             @"printf '\\033[?2004h'\n"
+                             @"stty raw -echo\n"
+                             @"while :; do\n"
+                             @"  dd bs=1 count=1 2>/dev/null >> \"$out\"\n"
+                             @"  case \"$(cat \"$out\")\" in *'[201~'*) break ;; esac\n"
+                             @"done\n"
+                             @"stty sane\n"
+                             @"printf '\\033[?2004l'\n");
+        chmod(fake.fileSystemRepresentation, 0755);
+        EditorController *c = MCGuiController();
+        [c showTerminalPanel];
+        MCTerminalPanel *panel = [c valueForKey:@"terminalPanel"];
+        claudeTerm = panel.activeTerminal;
+        GCHECK(claudeTerm != nil);
+        [claudeTerm runCommand:[NSString stringWithFormat:@"%@ %@", fake, pasted]];
+    });
+    MCGuiWait(@"the terminal runs Claude Code, which takes pastes", 20, ^BOOL {
+        return claudeTerm.runsClaudeCode && claudeTerm.programTakesBracketedPaste;
+    });
+    MCGuiStep(@"Insert @-Mention in Claude Code with the caret on line 4", ^{
+        EditorController *c = MCGuiController();
+        GCHECK(ShowTab(c, @"a.py"));
+        NSTextView *tv = [c valueForKey:@"textView"];
+        [c.window makeFirstResponder:tv];
+        tv.selectedRange = NSMakeRange(32, 0);
+        [c insertAtMention:nil];
+    });
+    MCGuiWait(@"the stand-in read the paste", 10, ^BOOL {
+        return [[NSString stringWithContentsOfFile:pasted encoding:NSUTF8StringEncoding error:nil]
+                   containsString:@"[201~"];
+    });
+    MCGuiStep(@"the mention pasted, spaced, relative to the terminal's folder; the keyboard in it", ^{
+        NSString *got = [NSString stringWithContentsOfFile:pasted encoding:NSUTF8StringEncoding error:nil];
+        MCGuiNote(@"pasted %@", [got stringByReplacingOccurrencesOfString:@"\033" withString:@"ESC"]);
+        GCHECK_EQ_STR(got, @"\033[200~ @ide/a.py#L4 \033[201~");
+        GCHECK(claudeTerm.hasFocus);
+        GCHECK([StatusNote(MCGuiController()) containsString:@"@ide/a.py#L4"]);
+        EditorController *c = MCGuiController();
+        [c.window makeFirstResponder:[c valueForKey:@"textView"]];
+    });
+    MCGuiWait(@"the stand-in ended", 10, ^BOOL { return claudeTerm.atPrompt && !claudeTerm.runsClaudeCode; });
 
     // With MC_GUI_NODE naming node (22 or later), node's own WebSocket client
     // (undici, another implementation than the one above) dials in as Claude

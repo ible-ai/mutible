@@ -193,6 +193,26 @@ over JSON-RPC with a tool table, the lock file, the tools' JSON shapes. Mac
   executeCode. `selection_changed` is remembered per client (`IdeConn
   lastSelection`), so one who joins while a selection waits on the 0.3 s
   timer is not sent it twice. A client that goes leaves its diff saying so.
+- **Insert @-Mention in Claude Code** (2026-12-10, `AtMention.{h,mm}`,
+  core `IdeLink::mentionLines/atMentionedJson/mentionText`, `ide:mention`;
+  Option+K and Option+Cmd+K, id `claude-code.insertAtMentioned`). The VS
+  Code extension 2.1.319 has two commands: `claude-vscode.insertAtMention`
+  (Option+K, its panel: `@path#5-10`) and `claude-code.insertAtMentioned`
+  (Cmd+Option+K, Claude Code in a terminal): the latter sends the CLI
+  `at_mentioned {filePath, lineStart?, lineEnd?}` (fsPath, 0-based lines,
+  none for an empty selection) and Claude Code (its `tengu_ext_at_mentioned`)
+  writes `@relative#Ln-m ` at its prompt's cursor. Its mention refuses a
+  path with # or ". mutible: the Claude Code terminal typed into last
+  (TerminalView `runsClaudeCode`, `lastTypedAt`); joined to the link (the
+  client's ide_connected pid descends from that terminal's shell) it gets
+  at_mentioned, else the mention is pasted into its prompt (bracketed when
+  Claude Code asked for it, spaced on both sides); no Claude terminal, a
+  linked client from elsewhere (the last to join); none, the clipboard.
+  An empty selection names the caret's line (the extension names none),
+  and whole lines selected end at the line before the caret's. Paths are
+  realpath'd, as Claude Code's getcwd is. Claude Code's own handler is
+  compiled in 2.1.341 and was not read; its behaviour above is from the
+  extension and the telemetry name.
 - Checked by `make guitest SUITES=idelink` (a WebSocket client on a thread;
   `MC_GUI_NODE=/opt/homebrew/bin/node` adds node's own client) and the
   `ide:*` groups. Not run against a real Claude Code session.
@@ -287,7 +307,9 @@ over JSON-RPC with a tool table, the lock file, the tools' JSON shapes. Mac
   `mutible hooks --install` (run by the user only; backs up, merges, a second
   run changes nothing; a symlinked settings.json stays a link and a
   hard-linked one is written in place, `ClaudeHooks::writeSettingsFile`) adds `mutible notify --from-hook` to Claude Code's
-  Notification, Stop, UserPromptSubmit and PostToolUse hooks. **The app
+  Notification, Stop, UserPromptSubmit and PostToolUse hooks, and since
+  2026-12-10 PreToolUse (the asking tools only) and PermissionRequest
+  ("Needs you at once" below). **The app
   offers it too** (2026-11-15, `ClaudeHooksOffer.{h,mm}`, the owner's yes
   to writing ~/.claude/settings.json on the user's two presses): the
   terminal posts `MCTerminalClaudeDidStartNotification` when a typed
@@ -313,7 +335,56 @@ over JSON-RPC with a tool table, the lock file, the tools' JSON shapes. Mac
   the Agents panel, the session's scratchpad and worktrees first for a
   clicked path). Typing (the grid's `onTyped`, the input line's edits) and
   closing reach it as Terminal.h notifications. `make guitest
-  SUITES=attention`. Trap: once a Control+Command key reaches the main menu,
+  SUITES=attention`.
+- **Needs you at once** (2026-12-10, round 13's weight-3 task: two
+  sessions, one asked, and the dot came a minute later while the sidebar
+  said "running" for both). Claude Code's Notification for a question is
+  its idle one, 60 s on, so the hooks no longer wait for it. The CLI
+  decides, in the core (`ClaudeHooks::decide`, `hooks:decide`): Stop is
+  waiting, its message the question, when the reply's last paragraph ends
+  with "?" (`questionAtEnd`: past emphasis, quotes and brackets; a list of
+  choices after the question gives way to it; a closing code block does
+  not ask; `hooks:question-at-end`), else done. The reply is Stop's
+  `last_assistant_message` (2.1.341 sends it), else the transcript's last
+  256 KB (`lastReplyInTranscript`, for older Claude Codes). PreToolUse,
+  installed with `"matcher": "AskUserQuestion|ExitPlanMode"` so other
+  calls run no hook, is waiting with the question (or "Claude has a plan
+  for you to approve"); PermissionRequest is waiting, "Claude needs your
+  permission to use <tool>". The notify carries `tool` for the tool
+  events, and `Attention::Board::apply` (the seven-argument form,
+  `attention:what-clears`) keeps a waiting mark against what is no
+  answer: a PostToolUse of another tool (a parallel call, a background
+  subagent's) after a question or permission, any PostToolUse after a
+  Stop that asked (the session is idle), and Claude Code's idle
+  Notification after any of them (its message would replace the
+  question). UserPromptSubmit and typing answer everything. Done stays
+  done until typing or the next prompt; the idle Notification after a
+  plain done turns it orange, as before ("idle at its prompt"). **The
+  Agents row agrees with the tab**: a top-level session's row takes its
+  terminal's mark (`terminalForSession:`, then `AgentView::rowState`):
+  "waiting for you" with the tab's orange dot, or "done" with the
+  finished grey; otherwise the transcript's running or finished. The
+  panel reloads on `MCTerminalAttentionDidChangeNotification`, and its
+  summary counts the waiting ("1 waiting · 1 running · 2 sessions").
+  **Upgrading**: the six events are `events()`; a settings file with the
+  four from before is not `installed()` but `partlyInstalled()`, so the
+  bar comes back once per launch as "mutible can show the moment a Claude
+  Code session asks you something." with Update…, and the question shows
+  only the two new events' JSON; nothing is written without the user's
+  two presses, and Not Now keeps it muted. Old hooks still get the Stop
+  question, since the CLI decides. Seen with Claude Code 2.1.341 under
+  `claude -p --settings` (a scratch file, `--setting-sources ""`): Stop's
+  `last_assistant_message` and PermissionRequest's `tool_name`;
+  AskUserQuestion does not exist in `-p`, so its PreToolUse input is the
+  tool's documented `tool_input.questions[].question`. The Linux app gets
+  the Stop question and the new events' marks through the same CLI but
+  still calls the five-argument `apply` and its Agents rows read only the
+  transcript (`linux/HANDOFF.md` should take it up). Checked by
+  `SUITES=attention` (round 13's section, run by the nightly).
+  Trap: Claude Code's Notification for a question or an idle prompt
+  comes a minute after it asks, so "waiting" must come from Stop's reply,
+  PreToolUse and PermissionRequest, and a PostToolUse is an answer only
+  from the tool that asked. Trap: once a Control+Command key reaches the main menu,
   AppKit redraws its own Emoji & Symbols and Start Dictation items in their
   Globe-key form beside hidden twins with the same key; a menu key clash
   check must skip them (ControlSuite does).
@@ -421,5 +492,6 @@ Each trap's first sentence, in the order it appears above; the whole
 text is in place in its section.
 
 - The inline agent, Request a Change and restarting (Mac): Traps: `NSTextView string` is the live storage, so "the text before" must be a copy; the bar's place uses line fragments up to the caret only (the first Cmd+I once laid out the whole file: 1.7 s);
+- The agent workspace (Mac): Trap: Claude Code's Notification for a question or an idle prompt comes a minute after it asks, so "waiting" must come from Stop's reply, PreToolUse and PermissionRequest, and a PostToolUse is an answer only from the tool that asked.
 - The agent workspace (Mac): Trap: once a Control+Command key reaches the main menu, AppKit redraws its own Emoji & Symbols and Start Dictation items in their Globe-key form beside hidden twins with the same key; a menu key clash check must skip them (ControlSuite does).
 - The plan usage forecast (Mac, A13, 2026-11-18): Trap: the status line runs every few seconds, so `mutible statusline` is handled before the command line's parse and reads no more than the last 512 bytes of its log.

@@ -2181,6 +2181,7 @@ static BOOL MCIsOtherShell(pid_t pid) {
 // The user typed in this terminal (the grid's keys and pastes, the input
 // line's edits and keys): whoever marked its tab hears of it.
 - (void)userTyped {
+    _lastTypedAt = NSDate.timeIntervalSinceReferenceDate;
     [[NSNotificationCenter defaultCenter] postNotificationName:MCTerminalUserDidTypeNotification
                                                         object:self];
 }
@@ -2991,6 +2992,15 @@ static NSString *MCBrowserHelperPath(void) {
 
 - (BOOL)programHasTerminal { return [self foregroundIsOther]; }
 - (BOOL)programTakesBracketedPaste { return [self foregroundIsOther] && _screen.bracketedPaste(); }
+
+- (BOOL)runsClaudeCode {
+    if (_closed || ![self foregroundIsOther]) return NO;
+    if (ClaudeHooks::startsClaude(_runningCommand.UTF8String ?: "")) return YES;
+    if (_remote) return NO;
+    const pid_t fg = [self ptyForeground];
+    char path[PROC_PIDPATHINFO_MAXSIZE] = {0};
+    return fg > 0 && proc_pidpath(fg, path, sizeof path) > 0 && ClaudeHooks::isClaudeProgramPath(path);
+}
 
 - (BOOL)sendToProgram:(NSString *)text bracketed:(BOOL)bracketed {
     if (![self foregroundIsOther]) return NO;

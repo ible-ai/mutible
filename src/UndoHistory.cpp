@@ -93,13 +93,14 @@ void UndoHistory::dropNoOps(std::vector<Piece>& pieces) {
 }
 
 // One edit, in the text after the pieces, composed into them.
-void UndoHistory::compose(std::vector<Piece>& pieces, const Change& c) const {
+std::size_t UndoHistory::compose(std::vector<Piece>& pieces, const Change& c, std::size_t from,
+                                 long fromDelta) const {
     const std::size_t cRem = len(c.removed), cIns = len(c.inserted);
     const std::size_t cEnd = c.start + cRem;
     // The first piece whose text (as it is now) ends at or after the edit's
     // start, with the shift of those before it.
-    long delta = 0;
-    std::size_t j = 0;
+    long delta = fromDelta;
+    std::size_t j = from;
     for (; j < pieces.size(); j++) {
         const std::size_t ns = (std::size_t)((long)pieces[j].start + delta);
         if (ns + pieces[j].insertedLen >= c.start) break;
@@ -118,7 +119,7 @@ void UndoHistory::compose(std::vector<Piece>& pieces, const Change& c) const {
     if (j == k) {
         pieces.insert(pieces.begin() + (long)j,
                       piece((std::size_t)((long)c.start - delta), c.removed, c.inserted));
-        return;
+        return j;
     }
     // Typing at the end of a piece, or within what it put in: only its text.
     if (k == j + 1 && starts[0] <= c.start && cEnd <= starts[0] + pieces[j].insertedLen) {
@@ -129,7 +130,7 @@ void UndoHistory::compose(std::vector<Piece>& pieces, const Change& c) const {
         p.inserted.replace(a, b - a, c.inserted);
         p.insertedLen = p.insertedLen - cRem + cIns;
         if (p.removed == p.inserted) pieces.erase(pieces.begin() + (long)j);
-        return;
+        return j;
     }
     // The region from the first touching piece or the edit, whichever starts
     // first, to the last or the edit's end: as it is now, and as it was
@@ -158,6 +159,7 @@ void UndoHistory::compose(std::vector<Piece>& pieces, const Change& c) const {
     Piece merged = piece((std::size_t)((long)n0 - delta), std::move(before), std::move(now));
     pieces.erase(pieces.begin() + (long)j, pieces.begin() + (long)k);
     if (merged.removed != merged.inserted) pieces.insert(pieces.begin() + (long)j, std::move(merged));
+    return j;
 }
 
 // The edits of a step, as made, as pieces.
@@ -256,15 +258,40 @@ bool UndoHistory::add(const std::vector<Change>& batch, const StepInfo& info, co
     return true;
 }
 
-// Typing at the caret the step before left, as one replacement touching it.
+// Typing at the carets the step before left, as one replacement touching
+// each: the pieces are ascending, so the k-th piece goes with the k-th
+// caret from the top of the text.
 bool UndoHistory::joins(const Step& s) const {
     if (broken_ || undo_.empty() || !s.info.coalesce) return false;
     const Step& top = undo_.back();
     if (!top.info.coalesce || top.info.name != s.info.name) return false;
-    if (top.after.size() != 1 || s.before != top.after || s.pieces.size() != 1) return false;
-    const Range& r = top.after[0];
-    const Piece& p = s.pieces[0];
-    return r.anchor == r.caret && p.start <= r.caret && r.caret <= p.start + p.removedLen;
+    if (top.after.empty() || s.before != top.after || s.pieces.size() != top.after.size()) return false;
+    std::vector<std::size_t> at;
+    at.reserve(top.after.size());
+    for (const Range& r : top.after) {
+        if (r.anchor != r.caret) return false;
+        at.push_back(r.caret);
+    }
+    std::sort(at.begin(), at.end());
+    for (std::size_t k = 0; k < at.size(); k++) {
+        const Piece& p = s.pieces[k];
+        if (at[k] < p.start || at[k] > p.start + p.removedLen) return false;
+    }
+    return true;
+}
+
+bool UndoHistory::joinTyping(std::vector<Change>& step, const Selection& carets,
+                             const std::vector<Change>& next, Unit unit) {
+    // The two steps recorded in a history of their own, which joins them
+    // or does not by the one rule.
+    UndoHistory h(unit);
+    const StepInfo typing{"Typing", true};
+    if (!h.add(step, typing, carets, carets) || h.undo_.size() != 1) return false;
+    if (!h.add(next, typing, carets, carets) || h.undo_.size() > 1) return false;
+    step.clear();
+    if (h.undo_.empty()) return true;   // typed and taken back to nothing
+    for (const Piece& p : h.undo_.back().pieces) step.push_back({p.start, p.removed, p.inserted});
+    return true;
 }
 
 void UndoHistory::commit(Step s) {
@@ -272,9 +299,25 @@ void UndoHistory::commit(Step s) {
     redo_.clear();
     if (joins(s)) {
         Step& top = undo_.back();
+        // Last first, so every piece before the one an edit lands on is as
+        // it was: each search for that piece looks only before where the
+        // last one landed, by halves, with the shifts before each summed
+        // once (a letter at 10,000 carets searched from the first piece
+        // every time).
+        std::vector<long> shift(top.pieces.size() + 1, 0);
+        for (std::size_t i = 0; i < top.pieces.size(); i++)
+            shift[i + 1] = shift[i] + (long)top.pieces[i].insertedLen - (long)top.pieces[i].removedLen;
+        std::size_t limit = top.pieces.size();
         for (std::size_t k = s.pieces.size(); k-- > 0;) {
             const Piece& p = s.pieces[k];
-            compose(top.pieces, Change{p.start, p.removed, p.inserted});
+            std::size_t lo = 0, hi = limit;
+            while (lo < hi) {
+                const std::size_t mid = lo + (hi - lo) / 2;
+                const Piece& q = top.pieces[mid];
+                if ((std::size_t)((long)q.start + shift[mid]) + q.insertedLen >= p.start) hi = mid;
+                else lo = mid + 1;
+            }
+            limit = compose(top.pieces, Change{p.start, p.removed, p.inserted}, lo, shift[lo]);
         }
         top.after = std::move(s.after);
         // Typed and taken back to nothing: no step at all.

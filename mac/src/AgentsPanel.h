@@ -56,7 +56,8 @@
 @property(nonatomic, readonly, copy) NSString *noticeText;    // the empty state, "" with rows
 @property(nonatomic, readonly, copy) NSString *summaryText;   // "1 running · 2 sessions"
 // One line per row on show: "T <name> | <detail>" for a task,
-// "S <depth> <state> <name> | <detail>",
+// "S <depth> <state> <name> | <detail>" (state: running, finished, or,
+// from its terminal's dot, waiting or done),
 // "G <title>", "F <path>" (with " (missing)" when it is gone).
 - (NSArray<NSString *> *)rowDescriptions;
 - (void)activateRow:(NSInteger)row;   // Return

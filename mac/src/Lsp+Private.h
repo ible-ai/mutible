@@ -212,6 +212,7 @@ NSHashTable<LspSession *> *MCLspAllSessions(void);
 - (NSArray<MCLspServer *> *)serversFor:(Lsp::Feature)f;
 - (void)windowBecameKey:(NSNotification *)note;
 - (void)terminalCommandFinished:(NSNotification *)note;
+- (void)loginPathChanged:(NSNotification *)note;
 - (NSString *)currentSettingsSignature;
 - (BOOL)language:(Lsp::Language &)lang forPath:(NSString *)path installed:(BOOL)installed;
 - (MCLspEntry *)entryForKey:(NSString *)key;

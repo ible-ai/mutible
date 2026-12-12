@@ -501,6 +501,9 @@
 // After a restart: the conversation in `source` continued in a terminal here.
 - (void)resumeChangeWithSource:(NSString *)source command:(NSString *)command;
 - (void)inlineAgent:(id)sender;        // Cmd+I the agent, for whatever has the keyboard
+// Edit > Insert @-Mention in Claude Code (Option+K): the file and the lines
+// at the cursor in Claude Code's prompt (AtMention.h).
+- (void)insertAtMention:(id)sender;
 
 // ---- the control channel (ControlCommands.mm) and agent notes (AgentNotes.h)
 // None of these moves the keyboard; they only add tabs and terminals.

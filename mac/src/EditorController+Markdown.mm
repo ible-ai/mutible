@@ -1866,17 +1866,49 @@ NSString * (^MCHtmlExportPathChooser)(NSString *suggested) = nil;
     if (path.length) [self writeMarkdownHtmlTo:path];
 }
 
+// The page's math is the preview's: each formula tectonic has typeset is
+// its picture (MCMathExportPictures), the rest their TeX. Formulas not
+// typeset yet are asked for first, and the page written once they are
+// settled (at once when none is missing); the status line says how many
+// stayed TeX and why, once. The text and name are taken now, so an edit
+// or a closed tab while tectonic works changes nothing.
 - (BOOL)writeMarkdownHtmlTo:(NSString *)path {
-    const std::string html = MarkdownHtml::page(Utf8String(self.sourceText ?: @""),
-                                                Utf8String(self.currentPath.lastPathComponent ?: @""));
-    std::string error;
-    if (!FolderSearch::writeFileAtomically(path.fileSystemRepresentation, html, &error)) {
-        [self showStatusNote:[NSString stringWithFormat:@"%@ could not be written: %@",
-                                                        path.lastPathComponent, [NSString stringWithUTF8String:error.c_str()] ?: @""]];
-        return NO;
-    }
-    [self showStatusNote:[NSString stringWithFormat:@"Exported %@", path.lastPathComponent]];
-    return YES;
+    const std::string source = Utf8String(self.sourceText ?: @"");
+    const std::string name = Utf8String(self.currentPath.lastPathComponent ?: @"");
+    const BOOL mathOn = [AppSettings shared].settings.math();
+    NSMutableArray<NSArray *> *wanted = [NSMutableArray array];
+    if (mathOn && [self typesetsMath])
+        for (const auto &f : MarkdownHtml::formulas(MarkdownParser::parse(source)))
+            if (NSString *tex = [NSString stringWithUTF8String:f.first.c_str()])
+                [wanted addObject:@[tex, @(f.second)]];
+    __weak EditorController *weakSelf = self;
+    __block BOOL written = YES;
+    const NSUInteger asked = MCMathWhenSettled(wanted, 660, ^{
+        NSMutableArray<NSString *> *reasons = [NSMutableArray array];
+        MarkdownHtml::MathCount count;
+        const std::string html = MarkdownHtml::page(
+            source, name, mathOn ? MCMathExportPictures(MCMathScaleFor(1), reasons) : nullptr, &count);
+        std::string error;
+        NSString *note;
+        if (!FolderSearch::writeFileAtomically(path.fileSystemRepresentation, html, &error)) {
+            note = [NSString stringWithFormat:@"%@ could not be written: %@", path.lastPathComponent,
+                                              [NSString stringWithUTF8String:error.c_str()] ?: @""];
+            written = NO;
+        } else if (count.tex > 0) {
+            NSString *why = mathOn ? reasons.firstObject ?: @"not typeset" : @"markdown.math is off";
+            note = [NSString stringWithFormat:@"Exported %@, %d formula%@ as TeX: %@",
+                                              path.lastPathComponent, count.tex,
+                                              count.tex == 1 ? @"" : @"s", why];
+        } else {
+            note = [NSString stringWithFormat:@"Exported %@", path.lastPathComponent];
+        }
+        [weakSelf showStatusNote:note];
+    });
+    if (asked)
+        [self showStatusNote:[NSString stringWithFormat:@"Typesetting %lu formula%@ for %@…",
+                                                        (unsigned long)asked, asked == 1 ? @"" : @"s",
+                                                        path.lastPathComponent]];
+    return written;
 }
 
 @end

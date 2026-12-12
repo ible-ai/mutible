@@ -4,8 +4,10 @@
 #import "SessionLink.h"
 #import "SourceStorage.h"
 #include "FolderSearch.h"
+#include "LargeFile.h"
 #include <fcntl.h>
 #include <sys/mman.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #include <vector>
 
@@ -147,6 +149,86 @@ MCDiskText *MCReadDiskText(NSString *path, unsigned long long maxBytes) {
     d.text = [[NSString alloc] initWithBytes:bytes.data() length:bytes.size()
                                     encoding:NSUTF8StringEncoding];
     return d;
+}
+
+@implementation MCDiskGrowth
+@end
+
+// pread `length` bytes at `offset`, as many as came.
+static std::string ReadAt(int fd, uint64_t offset, uint64_t length) {
+    std::string bytes((size_t)length, '\0');
+    size_t got = 0;
+    while (got < bytes.size()) {
+        const ssize_t n = pread(fd, &bytes[got], bytes.size() - got, (off_t)(offset + got));
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) break;
+        got += (size_t)n;
+    }
+    bytes.resize(got);
+    return bytes;
+}
+
+MCDiskGrowth *MCReadDiskGrowth(NSString *path, uint64_t oldInode, uint64_t oldSize, BOOL bom,
+                               NSData *textStart, NSData *textEnd) {
+    MCDiskGrowth *g = [MCDiskGrowth new];
+    if (!path.length || !textStart || !textEnd) return g;
+    const char *cpath = path.fileSystemRepresentation;
+    const FolderSearch::FileStamp now = FolderSearch::stampOf(cpath);
+    if (!now.exists || !now.regular) return g;
+    const LargeFile::GrowthPlan plan =
+        LargeFile::growthPlan(oldInode, oldSize, now.inode, now.size, bom ? 3 : 0);
+    if (!plan.read) return g;
+    const int fd = open(cpath, O_RDONLY | O_CLOEXEC | O_NONBLOCK);
+    if (fd < 0) return g;
+    struct stat st;
+    if (fstat(fd, &st) != 0 || (uint64_t)st.st_ino != now.inode) {   // moved meanwhile
+        close(fd);
+        return g;
+    }
+    const std::string bytes = ReadAt(fd, plan.from, plan.length);
+    const std::string head = ReadAt(fd, plan.headFrom, plan.head);
+    close(fd);
+    LargeFile::GrowthRead read;
+    read.end = bytes.data();
+    read.endLength = bytes.size();
+    read.head = head.data();
+    read.headLength = head.size();
+    read.textEnd = (const char *)textEnd.bytes;
+    read.textEndLength = textEnd.length;
+    read.textStart = (const char *)textStart.bytes;
+    read.textStartLength = textStart.length;
+    const LargeFile::GrowthResult r = LargeFile::growth(plan, read);
+    if (r.what == LargeFile::Growth::Partial) {
+        g.partial = YES;
+        return g;
+    }
+    if (r.what != LargeFile::Growth::Appended) return g;
+    g.appended = [[NSString alloc] initWithBytes:bytes.data() + r.from length:r.length
+                                        encoding:NSUTF8StringEncoding];
+    if (!g.appended) return g;
+    MCDiskStamp *s = MCStampFrom(now);
+    s.size = oldSize + r.length;
+    g.stamp = s;
+    return g;
+}
+
+BOOL MCTextEndsUtf8(NSString *text, NSUInteger bytes, NSData **start, NSData **end) {
+    const NSUInteger n = text.length;
+    auto utf8 = [&](NSUInteger from, NSUInteger to) {
+        std::vector<unichar> units(to - from);
+        if (!units.empty()) [text getCharacters:units.data() range:NSMakeRange(from, to - from)];
+        return [[[NSString alloc] initWithCharacters:units.data() length:units.size()]
+            dataUsingEncoding:NSUTF8StringEncoding];
+    };
+    // Each unit is a byte at least in UTF-8: `bytes` units and one more, for
+    // a surrogate pair cut at the edge, whose half is dropped.
+    NSUInteger from = n > bytes + 1 ? n - bytes - 1 : 0;
+    if (from > 0 && CFStringIsSurrogateLowCharacter([text characterAtIndex:from])) from++;
+    NSUInteger to = MIN(n, bytes + 1);
+    if (to < n && CFStringIsSurrogateHighCharacter([text characterAtIndex:to - 1])) to--;
+    *end = utf8(from, n);
+    *start = utf8(0, to);
+    return *start && *end;
 }
 
 static_assert((int)MCTextEncodingUtf8 == (int)FolderSearch::TextEncoding::Utf8 &&

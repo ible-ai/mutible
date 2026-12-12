@@ -254,11 +254,20 @@ static NSColor *ContrastColor(const Rgba &c) {
 }
 
 // ------------------------------------------------- Adjust Settings (right click)
-// The editor's context menu: AppKit's items, then Adjust Settings for the
-// editor, or for the Markdown preview while it shows.
+// The editor's context menu: Insert @-Mention in Claude Code first, while a
+// file is on show (AtMention.h), AppKit's items, then Adjust Settings for
+// the editor, or for the Markdown preview while it shows.
 - (NSMenu *)textView:(NSTextView *)tv menu:(NSMenu *)menu forEvent:(NSEvent *)event
              atIndex:(NSUInteger)index {
     (void)event; (void)index;
+    if (tv == self.textView && menu && self.currentPath) {
+        NSMenuItem *mention = [[NSMenuItem alloc] initWithTitle:@"Insert @-Mention in Claude Code"
+                                                         action:@selector(insertAtMention:)
+                                                  keyEquivalent:@""];
+        mention.target = self;
+        [menu insertItem:mention atIndex:0];
+        [menu insertItem:[NSMenuItem separatorItem] atIndex:1];
+    }
     if (tv == self.textView)
         MCAddAdjustSettingsItem(menu, (self.isMarkdown && self.previewMode) ? @"markdown"
                                                                             : @"editor", tv);

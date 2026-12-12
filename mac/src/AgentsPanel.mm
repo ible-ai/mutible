@@ -6,6 +6,7 @@
 #import "TreeDetails.h"
 #import "TerminalAttention.h"
 #import "Terminal.h"
+#import "TabStrip.h"
 #import "ClaudeHooksOffer.h"
 #import "UsageView.h"
 
@@ -38,11 +39,24 @@ static NSString *KeyOf(id item) {
     return @"";
 }
 
+// A session's state: its terminal's mark when the hooks gave one (the tab's
+// dot), else what its transcript says (AgentView::rowState).
+static AgentView::RowState StateOf(MCAgentWork *s, NSDate *now) {
+    int mark = 0;
+    if (s.depth == 0) {
+        MCTerminalAttention *att = [MCTerminalAttention shared];
+        TerminalView *term = [att terminalForSession:s.sessionId transcript:s.transcript];
+        const MCAttentionMark m = term ? [att markForTerminal:term] : MCAttentionNone;
+        mark = m == MCAttentionWaiting ? 1 : m == MCAttentionDone ? 2 : 0;
+    }
+    return AgentView::rowState([s runningAt:now], mark, (int)s.depth);
+}
+
 // The row's second line, from the core's words and the tree's ages.
 static NSString *DetailOf(MCAgentWork *s, NSDate *now) {
     NSTimeInterval t = MAX(s.lastActivity, s.written);
     NSString *age = t > 0 ? MCCompactAge([NSDate dateWithTimeIntervalSince1970:t], now) : @"";
-    return ANS(AgentView::detailLine([s runningAt:now], AU8(age), AU8(s.whereText),
+    return ANS(AgentView::detailLine(StateOf(s, now), AU8(age), AU8(s.whereText),
                                      (int)s.filesTouched, (int)s.bashCommands));
 }
 
@@ -98,8 +112,12 @@ static NSString *TaskDetailOf(MCAgentTask *t, NSDate *now) {
     }
     if ([self.item isKindOfClass:MCAgentWork.class]) {
         MCAgentWork *s = self.item;
-        const BOOL running = [s runningAt:self.now ?: [NSDate date]];
-        NSColor *dot = running ? AHex(0x73C991) : AHex(0x858585);
+        // Green while it works, the tab's orange while it waits for you,
+        // grey once it is done or finished.
+        const AgentView::RowState state = StateOf(s, self.now ?: [NSDate date]);
+        NSColor *dot = state == AgentView::RowState::Waiting   ? MCTabStrip.waitingColor
+                       : state == AgentView::RowState::Running ? AHex(0x73C991)
+                                                               : AHex(0x858585);
         [dot setFill];
         [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(2, 8, 7, 7)] fill];
         [s.name drawWithRect:NSMakeRect(14, 2, MAX(0, b.size.width - 16), 17)
@@ -230,9 +248,21 @@ static NSString *TaskDetailOf(MCAgentTask *t, NSDate *now) {
         _observer = [NSNotificationCenter.defaultCenter
             addObserverForName:MCAgentModelDidChangeNotification object:model queue:nil
                     usingBlock:^(NSNotification *n) { (void)n; [weakSelf reload]; }];
+        // A tab's dot changing changes its session's row at once, so the
+        // two never disagree (a session waiting on a question writes its
+        // transcript too, which alone would read "running").
+        [NSNotificationCenter.defaultCenter addObserver:self
+                                               selector:@selector(attentionChanged:)
+                                                   name:MCTerminalAttentionDidChangeNotification
+                                                 object:nil];
         [self reload];
     }
     return self;
+}
+
+- (void)attentionChanged:(NSNotification *)note {
+    (void)note;
+    [self reload];
 }
 
 - (void)dealloc {
@@ -433,21 +463,21 @@ static NSString *TaskDetailOf(MCAgentTask *t, NSDate *now) {
                 break;
             }
     }
-    NSUInteger running = 0, total = 0;
+    int waiting = 0, running = 0, total = 0;
     NSMutableArray<MCAgentWork *> *all = [_sessions mutableCopy];
     while (all.count) {
         MCAgentWork *s = all.lastObject;
         [all removeLastObject];
         total++;
-        if ([s runningAt:_now]) running++;
+        const AgentView::RowState state = StateOf(s, _now);
+        if (state == AgentView::RowState::Waiting) waiting++;
+        if (state == AgentView::RowState::Running) running++;
         [all addObjectsFromArray:s.subagents];
     }
     NSString *starting = _tasks.count
         ? [NSString stringWithFormat:@"%lu starting · ", (unsigned long)_tasks.count] : @"";
     _summary.stringValue = total == 0 ? (_tasks.count ? [starting substringToIndex:starting.length - 3] : @"")
-        : [starting stringByAppendingString:[NSString stringWithFormat:@"%@%lu %@", running ? [NSString stringWithFormat:@"%lu running · ",
-                                                            (unsigned long)running] : @"",
-           (unsigned long)total, total == 1 ? @"session" : @"sessions"]];
+        : [starting stringByAppendingString:ANS(AgentView::summaryLine(waiting, running, total))];
     _notice.stringValue = ANS(AgentView::emptyText(self.model.projectsMissing, self.model.loaded,
                                                    AU8([self.model.projectsDir
                                                        stringByAbbreviatingWithTildeInPath])));
@@ -594,8 +624,8 @@ static NSString *TaskDetailOf(MCAgentTask *t, NSDate *now) {
             [out addObject:[NSString stringWithFormat:@"T %@ | %@", t.name, TaskDetailOf(t, _now)]];
         } else if ([item isKindOfClass:MCAgentWork.class]) {
             MCAgentWork *s = item;
-            [out addObject:[NSString stringWithFormat:@"S %ld %@ %@ | %@", (long)s.depth,
-                            [s runningAt:_now] ? @"running" : @"finished", s.name,
+            [out addObject:[NSString stringWithFormat:@"S %ld %s %@ | %@", (long)s.depth,
+                            AgentView::stateWord(StateOf(s, _now)), s.name,
                             DetailOf(s, _now)]];
         } else if ([item isKindOfClass:MCAgentFileGroup.class]) {
             [out addObject:[@"G " stringByAppendingString:((MCAgentFileGroup *)item).title]];

@@ -225,4 +225,30 @@ ToolResult diffRejected(const std::string &tabName);
 // from the window's folder, as VS Code takes them from its first folder.
 std::string resolvePath(const std::string &path, const std::string &root);
 
+// ---- @-mentions (Insert @-Mention in Claude Code, as the VS Code
+// extension's Insert At-Mentioned, claude-code.insertAtMentioned)
+// The lines a mention names, 1-based; 0 and 0 for none (the file alone).
+struct MentionLines {
+    int start = 0, end = 0;
+    bool any() const { return start > 0; }
+};
+// From a selection's ends, 1-based lines and columns: its lines, or the
+// caret's line when it is empty. A selection that ends at the start of a
+// later line (whole lines selected) stops at the line before.
+MentionLines mentionLines(int startLine, int startColumn, int endLine, int endColumn);
+// The at_mentioned notification's params, as the extension sends them:
+// {"filePath"} and, with lines, "lineStart" and "lineEnd", 0-based. Claude
+// Code writes the mention into its prompt itself, relative to its folder.
+Json atMentionedJson(const std::string &path, const MentionLines &lines);
+// `path` relative to `base` when it is inside it ("src/a.ts"), else as it
+// is; both absolute, compared as spelled.
+std::string pathFrom(const std::string &path, const std::string &base);
+// The mention as Claude Code's prompt reads it: "@src/a.ts#L42",
+// "@src/a.ts#L40-45", "@src/a.ts" without lines, the path relative to
+// `base` (Claude Code's folder) when inside it. A path with white space
+// goes in quotes (@"my notes/a.md#L3"). "" for a path Claude Code would
+// read as another mention, one holding # or " (the extension refuses those
+// too).
+std::string mentionText(const std::string &path, const std::string &base, const MentionLines &lines);
+
 }  // namespace IdeLink
