@@ -322,6 +322,44 @@ MC_GUI_SUITE(multiedit) {
         [folds unfoldAll];
     });
 
+    // A run typed at three carets is one undo step, as at one caret: a word
+    // selected, Cmd+D twice, a twelve-letter word typed a key press at a
+    // time (each in a run-loop turn of its own, as the app gets keys, and
+    // through the view as a key sends it), and one Cmd+Z puts all three
+    // words back. 1.6.31 took back one letter at each caret a press, so
+    // the run took twelve.
+    NSString *runFile = MCGuiProjectFile(@"multiedit-run.ts");
+    NSString *runText = @"todo(1);\ntodo(2);\ntodo(3);\n";
+    NSString *typed = @"renamedTodos";
+    MCGuiStep(@"a word selected and Cmd+D twice: three carets", ^{
+        MCGuiWriteFile(runFile, runText);
+        GCHECK([c showFile:runFile]);
+        GCHECK_EQ_STR(tv.string, runText);
+        tv.selectedRange = NSMakeRange(0, 4);
+        [tv addNextOccurrence:nil];
+        [tv addNextOccurrence:nil];
+        GCHECK(tv.multiCarets.caretRanges.count == 3);
+    });
+    for (NSUInteger i = 0; i < typed.length; i++) {
+        NSString *ch = [typed substringWithRange:NSMakeRange(i, 1)];
+        MCGuiStep([NSString stringWithFormat:@"three carets: %@ typed, a key press of its own", ch], ^{
+            [tv insertText:ch replacementRange:NSMakeRange(NSNotFound, 0)];
+            GCHECK(tv.multiCarets.caretRanges.count == 3);
+        });
+    }
+    MCGuiStep(@"one undo takes the whole run back at every caret", ^{
+        NSString *after = [runText stringByReplacingOccurrencesOfString:@"todo" withString:typed];
+        GCHECK_EQ_STR(tv.string, after);
+        [tv.undoManager undo];
+        GCHECK_EQ_STR(tv.string, runText);
+        GCHECK(!tv.undoManager.canUndo);
+        [tv.undoManager redo];
+        GCHECK_EQ_STR(tv.string, after);
+        [tv.undoManager undo];
+        GCHECK_EQ_STR(tv.string, runText);
+        [tv.multiCarets clear];
+    });
+
     // ---- 100,000 lines
     NSString *big = MCGuiProjectFile(@"multiedit100k.py");
     MCGuiStep(@"a 100,000-line Python file", ^{

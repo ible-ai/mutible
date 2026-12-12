@@ -8,6 +8,7 @@
 #import "LayoutCatchUp.h"
 #import "SpellMarks.h"
 #import "SessionLink.h"
+#include "UndoHistory.h"
 #include <os/log.h>
 
 // -------------------------------------------------------- CodeTextView
@@ -49,6 +50,59 @@ static NSArray<MCDiagnosticMark *> *MCMarksAfterEdit(NSArray<MCDiagnosticMark *>
     return kept;
 }
 
+// What replaceRanges: registers as an undo step: its replacements in the
+// text before it (ascending and apart, each with the text it removed and
+// what it inserted) and the text's length after it. A run of typing at
+// several carets grows its one step in place as each character joins
+// (Model::UndoHistory::joinTyping), so the undo handler reads them when
+// it runs.
+@interface MCReplaceStep : NSObject
+@property(nonatomic, copy) NSString *name;
+@property(nonatomic) NSUInteger length;
+@property(nonatomic, weak) NSUndoManager *manager;
+@end
+
+@implementation MCReplaceStep {
+@public
+    std::vector<Model::UndoHistory::Change> _changes;
+}
+
+static NSString *MCNSString(const std::u16string &s) {
+    return [NSString stringWithCharacters:(const unichar *)s.data() length:s.size()];
+}
+
+static std::u16string MCU16(NSString *s) {
+    std::u16string out(s.length, u'\0');
+    [s getCharacters:(unichar *)out.data() range:NSMakeRange(0, s.length)];
+    return out;
+}
+
+// The ranges it replaced (in the text before), the text each held, where
+// what it inserted is in the text after, and what that is.
+- (void)before:(NSArray<NSValue *> **)before
+          olds:(NSArray<NSString *> **)olds
+         after:(NSArray<NSValue *> **)after
+      inserted:(NSArray<NSString *> **)inserted {
+    NSMutableArray<NSValue *> *b = [NSMutableArray arrayWithCapacity:_changes.size()];
+    NSMutableArray<NSValue *> *a = [NSMutableArray arrayWithCapacity:_changes.size()];
+    NSMutableArray<NSString *> *o = [NSMutableArray arrayWithCapacity:_changes.size()];
+    NSMutableArray<NSString *> *i = [NSMutableArray arrayWithCapacity:_changes.size()];
+    NSInteger shift = 0;
+    for (const Model::UndoHistory::Change &c : _changes) {
+        [b addObject:[NSValue valueWithRange:NSMakeRange(c.start, c.removed.size())]];
+        [a addObject:[NSValue valueWithRange:NSMakeRange((NSUInteger)((NSInteger)c.start + shift),
+                                                         c.inserted.size())]];
+        [o addObject:MCNSString(c.removed)];
+        [i addObject:MCNSString(c.inserted)];
+        shift += (NSInteger)c.inserted.size() - (NSInteger)c.removed.size();
+    }
+    *before = b;
+    *after = a;
+    *olds = o;
+    *inserted = i;
+}
+@end
+
 @implementation CodeTextView {
     NSTrackingArea *_hoverArea;
     MCMultiCarets *_multi;
@@ -64,6 +118,11 @@ static NSArray<MCDiagnosticMark *> *MCMarksAfterEdit(NSArray<MCDiagnosticMark *>
     BOOL _paneRedrawScheduled;   // redrawWholePane's second mark, once a turn
     NSInteger _sessionTyping;
     BOOL _sessionChanging;
+    // The undo step of the run of typing at several carets going on, which
+    // the next character typed joins (replaceRanges:); nil once anything
+    // but that typing edits the text, moves the carets or breaks coalescing.
+    MCReplaceStep *_typingRun;
+    BOOL _replacing;   // inside replaceRanges:withStrings:actionName:
 }
 
 - (MCMultiCarets *)multiCarets { return _multi; }
@@ -77,6 +136,15 @@ static NSArray<MCDiagnosticMark *> *MCMarksAfterEdit(NSArray<MCDiagnosticMark *>
 - (NSInteger)sessionTyping { return _sessionTyping; }
 - (BOOL)sessionChanging { return _sessionChanging; }
 - (MCSessionDoc *)sessionDoc { return _sessionDocProvider ? _sessionDocProvider() : nil; }
+
+- (NSArray<NSValue *> *)sessionSelectedRanges {
+    return _multi.active ? _multi.caretRanges : self.selectedRanges;
+}
+
+- (BOOL)typingAtSeveralCarets:(NSString *)name {
+    return _sessionTyping > 0 && _multi.active && [name isEqualToString:@"Typing"] &&
+           !MCTextViewUndoing(self);
+}
 
 BOOL MCTextViewUndoing(NSTextView *tv) {
     NSUndoManager *um = tv.undoManager;
@@ -125,14 +193,18 @@ struct Counting {
 // What a change of the view's edits is in the undo history; a storage edit
 // outside one (nothing registered it) is not (sessionChanging). Cleared
 // before the notification, so a change made from it counts on its own.
+// Any change but replaceRanges:'s own ends the run of typing at several
+// carets.
 - (BOOL)shouldChangeTextInRanges:(NSArray<NSValue *> *)ranges
               replacementStrings:(NSArray<NSString *> *)strings {
+    if (!_replacing) _typingRun = nil;
     const BOOL ok = [super shouldChangeTextInRanges:ranges replacementStrings:strings];
     if (ok) _sessionChanging = YES;
     return ok;
 }
 
 - (BOOL)shouldChangeTextInRange:(NSRange)range replacementString:(NSString *)string {
+    if (!_replacing) _typingRun = nil;
     const BOOL ok = [super shouldChangeTextInRange:range replacementString:string];
     if (ok) _sessionChanging = YES;
     return ok;
@@ -145,6 +217,7 @@ struct Counting {
 
 - (void)breakUndoCoalescing {
     [super breakUndoCoalescing];
+    _typingRun = nil;
     [self.sessionDoc breakCoalescing];
 }
 
@@ -634,6 +707,14 @@ static BOOL MCPlaceInserted(NSString *text, NSArray<NSString *> *inserted, NSArr
 // which splits the storage's attribute runs one at a time (undoing a letter
 // typed over 20,000 selections ran for minutes). Ours puts the old text back
 // as plain strings, through this method, and selects it again.
+//
+// Typing at several carets is one step a run, as NSTextView makes typing at
+// one caret: the step on top (_typingRun) takes the next character in place
+// while it is still the step on top, nothing but that typing has changed
+// the text or moved the carets since, and the character is typed at every
+// caret it left (UndoHistory::joinTyping, the session host's own rule).
+// 1.6.31 made each character a step, so a twelve-letter run took twelve
+// undos.
 - (BOOL)replaceRanges:(NSArray<NSValue *> *)ranges
           withStrings:(NSArray<NSString *> *)strings
            actionName:(NSString *)name {
@@ -641,28 +722,44 @@ static BOOL MCPlaceInserted(NSString *text, NSArray<NSString *> *inserted, NSArr
     if (count == 0 || count != strings.count) return NO;
     NSTextStorage *ts = self.textStorage;
     NSString *text = ts.string;
-    NSMutableArray<NSString *> *olds = [NSMutableArray arrayWithCapacity:count];
-    NSMutableArray<NSValue *> *after = [NSMutableArray arrayWithCapacity:count];
+    std::vector<Model::UndoHistory::Change> changes;
+    changes.reserve(count);
     NSUInteger end = 0;
-    NSInteger shift = 0;
     for (NSUInteger i = 0; i < count; i++) {
         const NSRange r = ranges[i].rangeValue;
         if (r.location < end || NSMaxRange(r) > text.length) return NO;   // not ascending and apart
         end = NSMaxRange(r);
-        [olds addObject:[text substringWithRange:r]];
-        [after addObject:[NSValue valueWithRange:NSMakeRange((NSUInteger)((NSInteger)r.location + shift),
-                                                             strings[i].length)]];
-        shift += (NSInteger)strings[i].length - (NSInteger)r.length;
+        changes.push_back({r.location, MCU16([text substringWithRange:r]), MCU16(strings[i])});
     }
     NSUndoManager *um = self.undoManager;
     const BOOL allows = self.allowsUndo, undo = allows && um && um.isUndoRegistrationEnabled;
     // The session's host records the edits as they reach the storage, in
     // a step named here (its undo, which is the host's, comes back through
-    // this method, recording nothing: MCSessionDoc applying).
+    // this method, recording nothing: MCSessionDoc applying). Typing at
+    // several carets joins its run there by the same rule, so coalescing
+    // is not broken around it.
     MCSessionDoc *session = self.sessionDoc;
+    const BOOL typing = [self typingAtSeveralCarets:name];
+    // The run this edit joins, with what the joined step would be. A tab
+    // on the host keeps its undo there, and the view's own stack (memory
+    // only) goes on as before.
+    MCReplaceStep *joins = nil;
+    std::vector<Model::UndoHistory::Change> joined;
+    if (typing && undo && !session && [self typingRunHolds:_typingRun undoManager:um]) {
+        Model::UndoHistory::Selection carets;
+        for (NSValue *v in self.sessionSelectedRanges)
+            carets.push_back({v.rangeValue.location, NSMaxRange(v.rangeValue)});
+        joined = _typingRun->_changes;
+        if (Model::UndoHistory::joinTyping(joined, carets, changes, Model::Unit::Utf16)) joins = _typingRun;
+    }
+    _typingRun = nil;
     if (session && !session.applying) [session beginNamed:name view:self];
-    [self breakUndoCoalescing];
-    if (undo) [um beginUndoGrouping];
+    [super breakUndoCoalescing];   // NSTextView's own typing ends here
+    if (!typing) [session breakCoalescing];
+    const BOOL group = undo && !joins;
+    if (group) [um beginUndoGrouping];
+    const BOOL wasReplacing = _replacing;
+    _replacing = YES;
     self.allowsUndo = NO;   // keeps what is on the stack; registers nothing for this change
     const BOOL ok = [self shouldChangeTextInRanges:ranges replacementStrings:strings];
     self.allowsUndo = allows;
@@ -709,12 +806,24 @@ static BOOL MCPlaceInserted(NSString *text, NSArray<NSString *> *inserted, NSArr
                 [ts replaceCharactersInRange:r withString:strings[(NSUInteger)k]];
         }
         [self didChangeText];
-        if (undo) {
-            const NSUInteger length = ts.length;
-            NSString *undoName = [name copy];
-            NSArray<NSValue *> *before = [ranges copy];
-            NSArray<NSString *> *inserted = [strings copy];
+        if (joins) {
+            joins->_changes = std::move(joined);
+            joins.length = ts.length;
+            _typingRun = joins;
+        } else if (undo) {
+            MCReplaceStep *step = [MCReplaceStep new];
+            step->_changes = std::move(changes);
+            step.length = ts.length;
+            step.name = name;
+            step.manager = um;
+            if (typing && !session) _typingRun = step;
             [um registerUndoWithTarget:self handler:^(CodeTextView *tv) {
+                NSArray<NSValue *> *before, *after;
+                NSArray<NSString *> *olds, *inserted;
+                [step before:&before olds:&olds after:&after inserted:&inserted];
+                if (!after.count) return;   // a run typed and taken back to nothing
+                NSString *undoName = step.name;
+                const NSUInteger length = step.length;
                 // Undo runs in order, so the text is as this edit left it,
                 // unless something changed it outside the undo history.
                 // Then the pieces are looked for where that change moved
@@ -751,13 +860,38 @@ static BOOL MCPlaceInserted(NSString *text, NSArray<NSString *> *inserted, NSArr
             }];
         }
     }
-    if (undo) {
+    _replacing = wasReplacing;
+    if (group) {
         if (name) [um setActionName:name];
         [um endUndoGrouping];
     }
-    [self breakUndoCoalescing];
+    [super breakUndoCoalescing];
+    if (!typing) [session breakCoalescing];
     if (session && !session.applying) [session endNamed];
     return ok;
+}
+
+// The run of typing `run` is still the step on top of `um`, over the text
+// as it left it: no redo above it, no group open, its name on top, and the
+// text its length, holding what it inserted where it put it. (Everything
+// that edits through the view, moves the carets or breaks coalescing
+// drops the run first; this catches what goes round the view.)
+- (BOOL)typingRunHolds:(MCReplaceStep *)run undoManager:(NSUndoManager *)um {
+    if (!run || run.manager != um || um.canRedo || um.groupingLevel > 0 ||
+        ![um.undoActionName isEqualToString:run.name])
+        return NO;
+    NSString *text = self.textStorage.string;
+    if (text.length != run.length) return NO;
+    NSArray<NSValue *> *before, *after;
+    NSArray<NSString *> *olds, *inserted;
+    [run before:&before olds:&olds after:&after inserted:&inserted];
+    for (NSUInteger i = 0; i < after.count; i++) {
+        const NSRange r = after[i].rangeValue;
+        if (NSMaxRange(r) > text.length ||
+            [text compare:inserted[i] options:NSLiteralSearch range:r] != NSOrderedSame)
+            return NO;
+    }
+    return YES;
 }
 
 // ---- several carets: everything that types, moves or sets the selection
@@ -1058,7 +1192,8 @@ static BOOL MCPlaceInserted(NSString *text, NSArray<NSString *> *inserted, NSArr
     if (_folds.hasFolds && !still) [_folds revealRanges:ranges];
     [super setSelectedRanges:ranges affinity:affinity stillSelecting:still];
     // Moved by anything but an edit: typing starts a new undo step.
-    if (!still) [self.sessionDoc noteSelection:self.selectedRanges];
+    if (!still && !_replacing && !_multi.editing) _typingRun = nil;
+    if (!still) [self.sessionDoc noteSelection:self.sessionSelectedRanges];
 }
 
 - (BOOL)shouldDrawInsertionPoint {

@@ -1494,7 +1494,7 @@ static MCSessionLinkRef *LinkForTab(MCTab *tab) {
 }
 
 - (Shared::Selection)selectionNow:(CodeTextView *)view {
-    if (view) return SelectionOf(view.selectedRanges);
+    if (view) return SelectionOf(view.sessionSelectedRanges);
     const NSRange r = _tab.selection;
     return {{r.location, NSMaxRange(r)}};
 }
@@ -1505,7 +1505,9 @@ static MCSessionLinkRef *LinkForTab(MCTab *tab) {
     if (_stepOpen || !_open) return;
     _explicit = _sealed = NO;
     Model::UndoHistory::StepInfo info{"Edit", false};
-    if (name) info = {name.UTF8String ?: "Edit", false};
+    // Typing at several carets comes named, through replaceRanges:, and
+    // joins its run as typing at one caret does.
+    if (name) info = {name.UTF8String ?: "Edit", [view typingAtSeveralCarets:name] == YES};
     else if (view.sessionTyping > 0) info = {"Typing", true};
     _view = view;
     [self client].openStep(_docId, info, [self selectionNow:view]);

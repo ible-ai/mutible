@@ -63,6 +63,15 @@ BOOL MCTextViewUndoing(NSTextView *tv);
 // The host's undo or redo is going into the text (as NSUndoManager's
 // isUndoing): what ends on an undo (a snippet's stops) ends.
 @property(nonatomic, assign) BOOL sessionUndoing;
+// The selection as an undo history keeps it: every caret while several
+// are in play (NSTextView holds only one empty selection), else the
+// view's own selected ranges.
+@property(nonatomic, readonly) NSArray<NSValue *> *sessionSelectedRanges;
+// An edit named `name` going in now is typing at several carets (a
+// character, Backspace, Return or Tab while two or more are in play, not
+// an undo): it joins the run of typing before it into one undo step, as
+// typing at one caret does (replaceRanges:withStrings:actionName:).
+- (BOOL)typingAtSeveralCarets:(NSString *)name;
 @property(nonatomic, copy) NSArray<MCDiagnosticMark *> *diagnostics;
 // Problems from a build rather than a language server (the LaTeX preview's
 // typeset): dots in the gutter only, kept on their text while it is edited
@@ -179,7 +188,10 @@ BOOL MCTextViewUndoing(NSTextView *tv);
 // first and never inside one beginEditing (which reported one edit from
 // the first range to the last: folds between opened, squiggles stretched,
 // the whole span was relexed), and one didChangeText. NO when the view
-// refuses the change.
+// refuses the change. Typing at several carets (typingAtSeveralCarets:)
+// joins the run before it: one undo takes back the whole run at every
+// caret, as at one caret, until the carets move, coalescing is broken or
+// anything else edits the text.
 - (BOOL)replaceRanges:(NSArray<NSValue *> *)ranges
           withStrings:(NSArray<NSString *> *)strings
            actionName:(NSString *)name;
