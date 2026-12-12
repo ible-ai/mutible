@@ -5,6 +5,7 @@
 // state behind auto-closing pairs (MCAutoClose, over AutoClose).
 #import <Cocoa/Cocoa.h>
 #include "AutoClose.h"
+#include "AutoIndent.h"
 #include <memory>
 #include <vector>
 
@@ -40,6 +41,13 @@
 // How many keystrokes' closers are still remembered (for tests).
 @property(nonatomic, readonly) NSUInteger rememberedActions;
 @end
+
+// One level of indentation in `text`, the text of `path` (a name is
+// enough; nil for none): the file's own (AutoIndent::detect, kept in tv's
+// scan cache when tv is given) as editor.tab-size, editor.insert-spaces and
+// editor.detect-indentation let it stand (AutoIndent::resolve). Everything
+// that indents asks this, so the settings apply as soon as they change.
+AutoIndent::Unit MCIndentUnit(NSTextView *tv, const std::u16string &text, NSString *path);
 
 // Return, Tab, Shift+Tab and Backspace (insertNewline:, insertTab:,
 // insertBacktab:, deleteBackward:) by the rules for `path`'s language, with

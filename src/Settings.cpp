@@ -879,6 +879,30 @@ bool boolValue(const std::string& value, bool& out, std::string& error) {
     error = "'" + value + "' is not true or false";
     return false;
 }
+// editor.tab-size, editor.insert-spaces or editor.detect-indentation
+// (`key`, without a language), into one layer of AutoIndent::Preference.
+bool indentValue(const std::string& key, const std::string& value,
+                 AutoIndent::Preference::Layer& layer, std::string& error) {
+    if (key == "editor.tab-size") {
+        int n = 0;
+        bool digits = !value.empty() && value.size() <= 2;
+        for (char c : value) {
+            if (c < '0' || c > '9') digits = false;
+            else n = n * 10 + (c - '0');
+        }
+        if (!digits || n < 1 || n > AutoIndent::kMaxTabSize) {
+            error = "'" + value + "' is not a tab size from 1 to " +
+                    std::to_string(AutoIndent::kMaxTabSize);
+            return false;
+        }
+        layer.tabSize = n;
+        return true;
+    }
+    bool on = true;
+    if (!boolValue(value, on, error)) return false;
+    (key == "editor.insert-spaces" ? layer.insertSpaces : layer.detect) = on ? 1 : 0;
+    return true;
+}
 bool colorValue(const std::string& value, std::optional<Rgba>& out, std::string& error) {
     Rgba color;
     if (!Settings::parseColor(value, color)) { error = colorError(value); return false; }
@@ -1087,6 +1111,12 @@ const std::vector<Settings::KeyRule>& Settings::keyTable() {
                    return false;
                }
                return true;),
+        MC_KEY("editor.tab-size", Word, false,
+               return indentValue("editor.tab-size", v, s.indent_, e);),
+        MC_KEY("editor.insert-spaces", Word, false,
+               return indentValue("editor.insert-spaces", v, s.indent_, e);),
+        MC_KEY("editor.detect-indentation", Word, false,
+               return indentValue("editor.detect-indentation", v, s.indent_, e);),
         MC_KEY("editor.auto-close", Word, false,
                const std::string w = lower(v);
                bool on = true;
@@ -1510,6 +1540,28 @@ bool Settings::apply(const std::string& key, const std::string& value,
         return true;
     }
 
+    // editor.tab-size.<language or extension> and its two neighbours: the
+    // indentation keys for one language's files (AutoIndent::settingNames).
+    for (const char* base : {"editor.tab-size.", "editor.insert-spaces.",
+                             "editor.detect-indentation."}) {
+        const std::string prefix = base;
+        if (key.size() <= prefix.size() || key.compare(0, prefix.size(), prefix) != 0) continue;
+        std::string language = key.substr(prefix.size());
+        while (!language.empty() && language[0] == '.') language.erase(0, 1);
+        bool named = !language.empty();
+        for (char c : language)
+            if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-' ||
+                  c == '+'))
+                named = false;
+        if (!named) {
+            error = "'" + key + "' is not " + prefix + "<language or extension> (such as " +
+                    prefix + "typescript or " + prefix + "py)";
+            return false;
+        }
+        return indentValue(prefix.substr(0, prefix.size() - 1), value, indentOf_[language],
+                           error);
+    }
+
     if (key.rfind("format.", 0) == 0) {
         std::string lang = key.substr(7);
         for (const std::string& known : formatLanguages())
@@ -1796,6 +1848,23 @@ std::string Settings::testTemplate(const std::string& language) const {
     return it == testCommands_.end() ? "" : it->second;
 }
 
+AutoIndent::Preference Settings::indentFor(const std::string& filename) const {
+    AutoIndent::Preference p;
+    p.all = indent_;
+    // Each value from the most specific name that sets it: editor.tab-size.tsx
+    // beats editor.tab-size.typescript, and a name with one key leaves the
+    // other two to the next name.
+    for (const std::string& name : AutoIndent::settingNames(filename)) {
+        auto it = indentOf_.find(name);
+        if (it == indentOf_.end()) continue;
+        const AutoIndent::Preference::Layer& l = it->second;
+        if (p.language.tabSize <= 0) p.language.tabSize = l.tabSize;
+        if (p.language.insertSpaces < 0) p.language.insertSpaces = l.insertSpaces;
+        if (p.language.detect < 0) p.language.detect = l.detect;
+    }
+    return p;
+}
+
 const std::vector<std::string>& Settings::formatLanguages() {
     // The same keys as Formatter::languages(), which a test checks; kept
     // here so the settings parser needs nothing else from the core.
@@ -1914,6 +1983,27 @@ const char* Settings::defaultFileText() {
 # (indent), or at the left edge (none). A line indented more than half the
 # pane's width goes on at the edge whatever this says.
 # editor.wrapping-indent = same
+# Indentation, as VS Code's editor.tabSize, insertSpaces and
+# detectIndentation: Tab, Return, Shift+Tab, Cmd+] and Cmd+[ indent by
+# tab-size spaces, or by a tab with insert-spaces = false. With
+# detect-indentation on, a file that is already indented keeps its own tabs
+# or spaces and its own step, and these lines decide for files with none
+# yet; off, they decide for every file.
+# editor.tab-size = 4
+# editor.insert-spaces = true
+# editor.detect-indentation = true
+# For one language's files, add its name or a file extension to any of the
+# three: a line reading editor.tab-size.typescript = 2 indents TypeScript by
+# 2 and leaves every other language alone. An extension (ts, py) beats its
+# language's name, and both beat the three lines above. Names, as VS Code's
+# language ids: python, typescript (.ts and .tsx; typescriptreact for .tsx
+# alone), javascript, c, cpp, go, rust, java, kotlin, swift, csharp, ruby,
+# php, lua, shellscript or shell, yaml, json, toml, markdown, html, css,
+# scss, xml, sql, latex, makefile, dockerfile, and cmake. YAML indents by 2
+# spaces and Go and Makefiles by tabs unless their own lines say otherwise,
+# as these two say already:
+# editor.tab-size.yaml = 2
+# editor.insert-spaces.go = false
 # Brackets and quotes close as you type them, as in VS Code (macOS): ( gives
 # (), typing the ) it put there steps over it, and Backspace between the two
 # deletes both. Quotes close only outside strings and comments and not

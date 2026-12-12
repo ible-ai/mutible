@@ -32,6 +32,7 @@
 #include <cstddef>
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace AutoIndent {
 
@@ -70,7 +71,11 @@ Lang languageFor(const std::string& filename);
 struct Unit {
     bool tabs = false;
     int width = 4;          // spaces per level; for tabs, the columns a tab takes
-    bool fromFile = false;  // the file showed it; false when it is the default
+    // The file showed it, or a key for the file's language chose tabs or
+    // spaces (resolve); false when it is the default, and then Tab in plain
+    // text types a tab character.
+    bool fromFile = false;
+    bool widthFromFile = false;   // the width is a step the file showed
     std::u16string text() const;   // "\t" or `width` spaces
 };
 
@@ -82,6 +87,42 @@ Unit detect(const std::u16string& text, const std::string& filename);
 // The same, kept in `cache` (nullptr for none) until an edit within the
 // lines it read.
 Unit detect(const std::u16string& text, const std::string& filename, ScanCache* cache);
+
+// What the settings ask of one file's indentation (Settings::indentFor):
+// editor.tab-size, editor.insert-spaces and editor.detect-indentation, for
+// every file and for the file's language. A value the settings leave alone
+// is 0 (tabSize) or -1.
+struct Preference {
+    struct Layer {
+        int tabSize = 0;        // spaces per level, and a tab's columns
+        int insertSpaces = -1;  // 1 spaces, 0 tabs
+        int detect = -1;        // 1: a file's own indentation wins where it shows one
+    };
+    Layer all;        // editor.tab-size and the rest
+    Layer language;   // editor.tab-size.<language or extension> and the rest
+};
+
+// The unit the editor uses, from detect's answer for the file and what the
+// settings ask, decided as VS Code does. The values, most binding first:
+// the keys for the file's language; the language's own defaults (YAML by 2
+// spaces, Go and Makefiles by tabs, as VS Code's language defaults); the
+// keys for every file; 4 spaces. With detection on (the default) a file
+// that shows its indentation keeps it, tabs or spaces as the file has them
+// and the step it shows; the tab size then sets only a tab's columns, or
+// the width of spaces whose step the file does not show. With detection
+// off, and in a file with no indentation yet, the settings decide. An
+// empty Preference gives `detected` back.
+Unit resolve(const Unit& detected, const std::string& filename, const Preference& pref);
+// The largest editor.tab-size.
+constexpr int kMaxTabSize = 16;
+
+// The names a file's per-language indentation keys may use, most specific
+// first: its extension ("tsx"), then its language's names
+// ("typescriptreact", "typescript": VS Code's language ids, and a short
+// name where people use one). A file without an extension goes by its name
+// (makefile, dockerfile). Lowercase; empty for a file of no known language
+// and no extension.
+std::vector<std::string> settingNames(const std::string& filename);
 
 // One replacement: [replaceStart, replaceStart + replaceLength) becomes
 // `replacement`, and the selection moves to [selStart, selEnd) in the new
