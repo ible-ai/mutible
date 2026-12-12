@@ -663,6 +663,13 @@ static const NSUInteger kMinDigits = 3;
     [tv setSelectedRange:NSMakeRange(start, end - start)];
 }
 
+// Acts on the first click into a window that is not key, as the text does
+// (CodeTextView's acceptsFirstMouse:).
+- (BOOL)acceptsFirstMouse:(NSEvent *)event {
+    (void)event;
+    return YES;
+}
+
 - (void)mouseDown:(NSEvent *)event {
     CodeTextView *tv = _tv;
     if (!tv) return;
