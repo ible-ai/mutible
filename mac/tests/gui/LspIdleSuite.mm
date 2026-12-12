@@ -19,6 +19,9 @@
 //     ones' place, never beside them.
 //   - A request still unanswered keeps it running past the idle time; it
 //     stops once the answer is in.
+//
+// The idle time is 0 (never) from the second use to the hover, so the
+// status line read once that request's flash ends is the running server's.
 #import "Harness.h"
 #import "EditorController.h"
 #import "EditorController+Private.h"   // closeTab:prompt:
@@ -149,6 +152,10 @@ MC_GUI_SUITE(lsp_idle) {
         MCGuiFakeLsp(@"idle", Script(@[Diag(0, 0, 7, 1, @"fresh problem")], 0), nil, nil);
         [Session(c) goToDefinition];
         GCHECK(Session(c).hasServer);   // started before the request was routed
+        // Never idle again until the hover below: this request's answer
+        // holds the status line for 3 seconds, past the idle time (1.8 s),
+        // and the line read once it ends must be the running server's.
+        MCGuiSetSettings(IdleSettings(cmd, @"0"));
     });
     MCGuiWait(@"running again, both tabs open on it, the fresh error in place of the kept", 30,
               ^BOOL {
@@ -170,11 +177,15 @@ MC_GUI_SUITE(lsp_idle) {
         GCHECK([Session(c).statusText hasSuffix:@": 1 error"]);
         GCHECK(![Session(c).statusText containsString:@"paused"]);
     });
-    MCGuiStep(@"a hover the server answers after 4 seconds", ^{
+    MCGuiStep(@"a hover the server answers after 4 seconds, idle again at 1.8 s", ^{
+        GCHECK(GoInfo(c).state == MCLspStateRunning);
         MCGuiFakeLsp(@"idle", Script(@[Diag(0, 0, 7, 1, @"fresh problem")], 4000), nil, nil);
         [Text(c) setSelectedRange:NSMakeRange(14, 0)];
         [Session(c) showHoverInfo];
         usedAt = MCGuiNowMs();
+        // After the hover, its use the window's last: the idle time counts
+        // from it, not from the request seconds ago.
+        MCGuiSetSettings(IdleSettings(cmd, @"0.03"));
     });
     // A negative check: past the idle time (1.8 s) with the hover still
     // unanswered, the server must not have stopped.
