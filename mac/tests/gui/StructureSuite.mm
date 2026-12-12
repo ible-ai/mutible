@@ -9,7 +9,8 @@
 //     and keys.conf moves them (F2 used to stay the tree's whatever
 //     keys.conf said).
 //   - Shift+Cmd+N is New Folder while the tree has the keyboard (a tree
-//     command, off its menu item) and VS Code's New Window everywhere else.
+//     command, off its menu item) and VS Code's New Window (an empty
+//     window) everywhere else.
 //   - `mutible install-skill` copies the skill into ~/.claude/skills.
 #import <objc/runtime.h>
 #import <Carbon/Carbon.h>
@@ -138,7 +139,11 @@ MC_GUI_SUITE(structure) {
         for (EditorController *o in MCGuiControllers())
             if (o != c && ![o.window isEqual:c.window]) opened = o;
         GCHECK(opened != nil);
-        GCHECK_EQ_STR(opened.rootPath, c.rootPath);
+        // An empty window, as VS Code's (new_window has the rest): no
+        // folder of its own, standing on home, the editor's keeping its own.
+        GCHECK(opened.hasNoFolder);
+        GCHECK_EQ_STR(opened.rootPath, NSHomeDirectory());
+        GCHECK(!c.hasNoFolder);
         [opened.window close];
     });
     MCGuiWait(@"the new window gone", 5, ^BOOL {
