@@ -283,6 +283,19 @@ found through that list.
   the page last; typing in the source clears it). A double-click in the
   pane is the block editor (`editMarkdownIn:atCharacter:point:`), its edit
   one `replaceRanges:` splice in the source (`applySidePreviewEdit:`).
+- **The mouse wheel on a page** (2026-12-12, round 13: "very slow" next to
+  VS Code's preview): NSScrollView moves a wheel's line (an event without
+  precise deltas) by its `verticalLineScroll`, 10 points, where WebKit and
+  Chromium move 40. A page now moves 40 (`MCPageWheelLineScroll`,
+  EditorPanes.h): `CodeTextView scrollWheel:` sets its scroll view's line
+  before each event, 40 while the view is read-only (the full preview, a
+  notebook, a message) and 10 for the source, as the one scroll view goes
+  between them; the side pane's scroll view has 40 from the start. A
+  trackpad's precise deltas are untouched, and a wheel event costs no more
+  (0.1 to 0.4 ms of CPU, the same as the source's). Offscreen, the
+  editor's scroll view did not move for a wheel event in the harness at
+  all (the references list's did), so markdown_preview checks the line
+  it would use after one.
 - **Editing from the preview**: a double-click (`onPreviewDoubleClick`) reads
   the line (and `kMarkdownTableCell`), `MarkdownEdit::blockAt` finds the block
   (heading text, list item with continuations, paragraph or quote, code between

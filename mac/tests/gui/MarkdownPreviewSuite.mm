@@ -905,6 +905,52 @@ MC_GUI_SUITE(markdown_preview) {
         GCHECK(!c.canExportMarkdownHtml && ![c validateMenuItem:item]);
     });
 
+    // ---------------------------------------------- the mouse wheel (round 13)
+    // A wheel's line moves the page as far as a web page's (40 points, as
+    // WebKit and Chromium move one), where NSScrollView's own 10 read as
+    // "very slow" next to VS Code's preview; the source keeps 10, and the
+    // page beside the source takes 40 too. NSScrollView moves a wheel
+    // event's lines times its verticalLineScroll (3 lines: 30 points at 10,
+    // 120 at 40, in a window of a plain AppKit program); here, offscreen,
+    // the editor's scroll view did not move for wheel events at all, even
+    // after a second, so the line it would use is what is checked, after a
+    // wheel event through the text view, the way
+    // a wheel over the page sends it.
+    for (NSString *kind in @[ @"md", @"py", @"md" ]) {
+        const BOOL page = [kind isEqualToString:@"md"];
+        const CGFloat perLine = page ? 40 : 10;
+        MCGuiStep([NSString stringWithFormat:@"a wheel over a %@ scrolls %g points a line",
+                                             page ? @"page" : @"source file", perLine], ^{
+            EditorController *c = MCGuiController();
+            NSMutableString *text = [NSMutableString string];
+            for (int k = 0; k < 300; k++)
+                [text appendFormat:page ? @"Para %d of a long page, with some words in it.\n\n"
+                                        : @"x%d = %d  # a line of code\n", k, k];
+            NSString *path = Fixture([@"wheel." stringByAppendingString:kind]);
+            MCGuiWriteFile(path, text);
+            GCHECK([c showFile:path]);
+            GCHECK(c.previewMode == page && Text(c).editable == !page);
+            CGEventRef cg = CGEventCreateScrollWheelEvent(NULL, kCGScrollEventUnitLine, 1, -3);
+            NSEvent *e = [NSEvent eventWithCGEvent:cg];
+            CFRelease(cg);
+            GCHECK(!e.hasPreciseScrollingDeltas && e.scrollingDeltaY == -3);
+            [Text(c) scrollWheel:e];
+            NSScrollView *s = Text(c).enclosingScrollView;
+            MCGuiNote(@"%@: line scroll %g", kind, s.verticalLineScroll);
+            GCHECK(s.verticalLineScroll == perLine);
+        });
+    }
+    MCGuiStep(@"the page beside the source scrolls a wheel's line as far", ^{
+        EditorController *c = MCGuiController();
+        GCHECK([c showFile:Fixture(@"wheel.md")]);
+        if (c.previewMode) [c togglePreview:nil];
+        if (![c sidePreviewShowing]) [c toggleSidePreview:nil];
+        MCMarkdownSidePreview *side = [c valueForKey:@"sidePreview"];
+        GCHECK([c sidePreviewShowing]);
+        GCHECK(side.scrollView.verticalLineScroll == 40);
+        [c closeSidePreview];
+    });
+
     if (NSString *tectonic = NSProcessInfo.processInfo.environment[@"MC_GUI_REAL_TECTONIC"]) {
         MCGuiStep(@"with a real tectonic, a formula is typeset", ^{
             MCSetEnv("MUTIBLE_TECTONIC", tectonic.fileSystemRepresentation);
