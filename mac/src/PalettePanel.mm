@@ -10,6 +10,7 @@
 #import "TreeDetails.h"   // MCAppDefaults
 #import "Keymap.h"
 #import "Browser.h"   // MCWebView
+#include "Commands.h"   // paletteWords
 #include "CommandPalette.h"
 #include "FolderPicker.h"
 
@@ -57,6 +58,7 @@ static NSString *PNS(const std::u16string &s) {
 @property(nonatomic, copy) NSString *label;   // "View > Toggle Terminal"
 @property(nonatomic, copy) NSString *title;   // "Toggle Terminal"
 @property(nonatomic, copy) NSString *keys;    // "⇧⌘T"
+@property(nonatomic, copy) NSString *commandId;   // the registry's, or nil
 @end
 @implementation MCPaletteCommand
 @end
@@ -100,9 +102,10 @@ static void PCollect(NSMenu *menu, NSString *path, NSMutableArray<MCPaletteComma
         c.item = it;
         c.title = it.title;
         c.label = [NSString stringWithFormat:@"%@ > %@", path, it.title];
+        c.commandId = MCKeymapCommandForMenuItem(it);
         // The command's first key in effect (keys.conf), which may be one
         // no menu can show (Cmd+keypad 0); the item's own for the rest.
-        c.keys = MCKeymapGlyphsForMenuItem(it)
+        c.keys = (c.commandId ? MCKeymapGlyphs(c.commandId) : nil)
                      ?: PNS(CommandPalette::keyLabel(PU16(it.keyEquivalent),
                                                      PMods(it.keyEquivalentModifierMask)));
         [out addObject:c];
@@ -121,7 +124,8 @@ static void PCollectUnmenued(NSMutableArray<MCPaletteCommand *> *out) {
         c.item = it;
         c.title = it.title;
         c.label = [NSString stringWithFormat:@"%@ > %@", it.representedObject, it.title];
-        c.keys = MCKeymapGlyphsForMenuItem(it) ?: @"";
+        c.commandId = MCKeymapCommandForMenuItem(it);
+        c.keys = (c.commandId ? MCKeymapGlyphs(c.commandId) : nil) ?: @"";
         [out addObject:c];
     }
 }
@@ -288,6 +292,10 @@ static void PNote(NSString *key, NSString *value, NSUInteger cap) {
         e.label = PU16(c.label);
         e.title = PU16(c.title);
         e.id = c.label.UTF8String;
+        // Other names it is found by ("keymap" for Keyboard Shortcuts…).
+        if (c.commandId)
+            for (const std::string &w : Commands::paletteWords(c.commandId.UTF8String))
+                e.words.push_back(PU16(@(w.c_str())));
         _entries.push_back(e);
     }
 

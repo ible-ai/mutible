@@ -152,6 +152,7 @@ std::vector<Match> rank(const std::vector<Entry>& entries, const std::u16string&
                  label.compare(label.size() - title.size(), title.size(), title) == 0)
                     ? label.size() - title.size()
                     : std::u16string::npos;
+            bool found = true;
             if (!title.empty() && titleAt != std::u16string::npos &&
                 title.compare(0, q.size(), q) == 0 && q.size() <= title.size()) {
                 mt.tier = Tier::Prefix;
@@ -164,9 +165,32 @@ std::vector<Match> rank(const std::vector<Entry>& entries, const std::u16string&
                 for (size_t k = 0; k < q.size(); k++)
                     if (q[k] != ' ') mt.positions.push_back(k);
             } else {
-                if (!match(q, e.label, &mt.score, &mt.positions)) continue;
-                mt.tier = tierOf(e.label, mt.positions);
+                found = match(q, e.label, &mt.score, &mt.positions);
+                if (found) mt.tier = tierOf(e.label, mt.positions);
             }
+            // The other names (Entry::words): a word's match counts when the
+            // label has none or a worse tier; never a scattered one.
+            for (const std::u16string& w : e.words) {
+                const std::u16string word = lowered(w);
+                Match wm;
+                if (word.compare(0, q.size(), q) == 0 && q.size() <= word.size()) {
+                    wm.tier = Tier::Prefix;
+                    wm.score = 1000 - int(word.size());
+                } else {
+                    std::vector<size_t> pos;
+                    if (!match(q, w, &wm.score, &pos)) continue;
+                    wm.tier = tierOf(w, pos);
+                    if (wm.tier == Tier::Scattered) continue;
+                }
+                if (!found || wm.tier < mt.tier ||
+                    (wm.tier == mt.tier && mt.positions.empty() && wm.score > mt.score)) {
+                    mt.tier = wm.tier;
+                    mt.score = wm.score;
+                    mt.positions.clear();
+                    found = true;
+                }
+            }
+            if (!found) continue;
         }
         out.push_back(mt);
         rec.push_back(recency(e.id));
