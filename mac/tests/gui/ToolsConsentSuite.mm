@@ -15,7 +15,9 @@
 //     a person would notice waits on the answer, and the popover offers
 //     Allow and Don't Allow with what the answer still changes; with
 //     pylsp, which does not, the bar asks, saying completions do not see
-//     the packages.
+//     the packages;
+//   - round 13: the popover is no taller than the room the screen has
+//     beside the status item, and a longer list scrolls to its end.
 #import "Harness.h"
 #import "EditorController.h"
 #import "EditorController+Private.h"
@@ -142,6 +144,40 @@ MC_GUI_SUITE(tools_consent) {
         GCHECK(ShowsText(popover, @"you allowed them"));
         GCHECK(ButtonTitled(popover, @"Ask Again") != nil);
         MCGuiSnapshot(popover, @"tools-consent-popover");
+    });
+    // Round 13 (lee): a tall popover ran off the top of the screen, the
+    // TypeScript card out of reach.
+    MCGuiStep(@"the popover fits the screen; a longer list scrolls to its end", ^{
+        NSView *full = MCLanguageServersView(Session(c), nil);
+        const CGFloat whole = NSHeight(full.frame);
+        MCGuiNote(@"the popover's whole height: %.0f", whole);
+        GCHECK(whole > 200);
+        NSView *v = MCLanguageServersViewFitting(Session(c), nil, 150);
+        NSScrollView *scroll = nil;
+        for (NSView *s in v.subviews)
+            if ([s isKindOfClass:NSScrollView.class]) scroll = (NSScrollView *)s;
+        GCHECK(scroll != nil);
+        if (!scroll) return;
+        NSView *page = scroll.documentView;
+        MCGuiNote(@"capped at 150: view %.0f, page %.0f", NSHeight(v.frame), NSHeight(page.frame));
+        GCHECK(fabs(NSHeight(v.frame) - 150) < 0.5 && fabs(NSHeight(scroll.frame) - 150) < 0.5);
+        GCHECK(fabs(NSHeight(page.frame) - whole) < 1 && scroll.hasVerticalScroller);
+        // The last of it, Open Settings, is reached by scrolling.
+        NSButton *last = ButtonTitled(v, @"Open Settings");
+        GCHECK(last != nil);
+        NSRect r = [last convertRect:last.bounds toView:scroll.contentView];
+        GCHECK(!NSContainsRect(scroll.contentView.bounds, r));
+        [page scrollPoint:NSMakePoint(0, NSHeight(page.frame))];
+        r = [last convertRect:last.bounds toView:scroll.contentView];
+        MCGuiNote(@"Open Settings %@ in %@", NSStringFromRect(r),
+                  NSStringFromRect(scroll.contentView.bounds));
+        GCHECK(NSContainsRect(NSInsetRect(scroll.contentView.bounds, -0.5, -0.5), r));
+        // The cap for the status item: inside the screen's visible frame.
+        NSView *item = [c valueForKey:@"lspLabel"];
+        const CGFloat cap = MCLanguageServersMaxHeight(item);
+        NSScreen *screen = item.window.screen ?: NSScreen.mainScreen;
+        MCGuiNote(@"cap %.0f on a visible frame %.0f high", cap, NSHeight(screen.visibleFrame));
+        GCHECK(cap >= 160 && cap < NSHeight(screen.visibleFrame));
     });
     MCGuiStep(@"Ask Again About This Folder's Tools, from the menu", ^{
         GCHECK([NSApp sendAction:item.action to:item.target from:item]);
