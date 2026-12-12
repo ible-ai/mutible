@@ -387,6 +387,18 @@ std::vector<Node> buildTree(std::vector<Proc> ps) {
         node.proc = ps[i];
         runningFirst(children[i]);
         for (size_t c : children[i]) node.children.push_back(make(c));
+        // The ports under it: each child's own (while it runs), then what
+        // is under that child, each port once and never one of its own.
+        std::set<int> seen;
+        for (const Listen& l : node.proc.ports) seen.insert(l.port);
+        auto take = [&](const std::vector<Listen>& ls) {
+            for (const Listen& l : ls)
+                if (seen.insert(l.port).second) node.portsBelow.push_back(l);
+        };
+        for (const Node& c : node.children) {
+            if (c.proc.alive) take(c.proc.ports);
+            take(c.portsBelow);
+        }
         return node;
     };
     runningFirst(top);
@@ -550,22 +562,88 @@ std::string displayName(const Proc& p) {
     return first.empty() ? p.name : first;
 }
 
-static std::string portWords(const Proc& p) {
-    const std::string ports = formatPorts(p.ports);
-    if (ports.empty()) return "";
-    return (ports.find(',') == std::string::npos ? "port " : "ports ") + ports;
+// `path` (absolute) relative to `folder` when inside it and not `/`:
+// "api/server.js", "." for the folder itself; "" when outside.
+static std::string relativeTo(const std::string& path, const std::string& folder) {
+    if (folder.empty() || folder == "/" || !isInside(path, folder)) return "";
+    if (path.size() <= folder.size() + 1) return ".";
+    return path.substr(folder.size() + 1);
 }
 
-std::string rowLabel(const Proc& p, bool orphan) {
+// The last component of an absolute path ("npm" for /opt/homebrew/bin/npm).
+static std::string lastComponent(std::string path) {
+    while (path.size() > 1 && path.back() == '/') path.pop_back();
+    const size_t slash = path.rfind('/');
+    const std::string last = slash == std::string::npos ? path : path.substr(slash + 1);
+    return last.empty() ? path : last;
+}
+
+static std::string shortPath(const std::string& path, const Proc& p, const std::string& folder) {
+    std::string out = relativeTo(path, p.cwd);
+    if (out.empty()) out = relativeTo(path, folder);
+    return out.empty() ? lastComponent(path) : out;
+}
+
+std::string shortArgs(const Proc& p, const std::string& folder) {
+    const std::string& c = p.command;
+    std::string out;
+    size_t i = c.find(' ');   // after the program
+    while (i != std::string::npos && i < c.size()) {
+        while (i < c.size() && c[i] == ' ') i++;
+        const size_t end = std::min(c.find(' ', i), c.size());
+        if (end > i) {
+            std::string word = c.substr(i, end - i);
+            // "--out=/x/y": the part after the "=" of an option.
+            const size_t eq = word[0] == '-' ? word.find('=') : std::string::npos;
+            const size_t at = eq == std::string::npos ? 0 : eq + 1;
+            if (word.size() > at + 1 && word[at] == '/')
+                word = word.substr(0, at) + shortPath(word.substr(at), p, folder);
+            if (!out.empty()) out += ' ';
+            out += word;
+        }
+        if (out.size() > kShortArgs) break;
+        i = end;
+    }
+    if (out.size() > kShortArgs) {
+        size_t cut = kShortArgs;
+        while (cut > 0 && ((unsigned char)out[cut] & 0xC0) == 0x80) cut--;   // a character's start
+        out = out.substr(0, cut) + "\u2026";
+    }
+    return out;
+}
+
+std::string shortCommand(const Proc& p, const std::string& folder) {
+    const std::string args = shortArgs(p, folder);
+    return args.empty() ? displayName(p) : displayName(p) + " " + args;
+}
+
+std::string shortPlace(const Proc& p, const std::string& folder) {
+    if (p.cwd.empty() || p.cwd == folder) return "";
+    const std::string rel = relativeTo(p.cwd, folder);
+    return rel.empty() ? lastComponent(p.cwd) : rel;
+}
+
+static std::string portWords(const std::vector<Listen>& ports) {
+    const std::string s = formatPorts(ports);
+    if (s.empty()) return "";
+    return (s.find(',') == std::string::npos ? "port " : "ports ") + s;
+}
+static std::string portWords(const Proc& p) { return portWords(p.ports); }
+
+std::string rowLabel(const Proc& p, bool orphan, const std::vector<Listen>& below,
+                     const std::string& place) {
     std::string s = displayName(p);
     if (p.alive) {
         const std::string ports = portWords(p);
         if (!ports.empty()) s += ", " + ports;
+        const std::string under = portWords(below);
+        if (!under.empty()) s += ", " + under + " under it";
         s += ", running, CPU " + formatCpu(p.cpu) + ", " + formatBytes(p.memory);
     } else {
         s += ", exited";
     }
     s += ", process " + std::to_string(p.key.pid);
+    if (!place.empty()) s += ", in " + place;
     if (p.origin == Origin::Outside)
         s += ", not started in mutible";
     else if (p.terminal)

@@ -174,6 +174,10 @@ private:
 struct Node {
     Proc proc;
     std::vector<Node> children;   // running ones first, then by start
+    // The ports live processes anywhere under it listen on, less its own,
+    // each once, in tree order: an `npm run dev` row shows its node
+    // server's port without being opened (round 13, item 8).
+    std::vector<Listen> portsBelow;
     // After foldExited: the exited helpers among the children, shown as one
     // "N exited" row after them (each keeps its own folded tree).
     std::vector<Node> exited;
@@ -225,11 +229,27 @@ std::string formatPorts(const std::vector<Listen>& ports);
 // What a row's first line shows: the program's name from its command line
 // (python3 for "/usr/bin/python3 -m http.server"), else the short name.
 std::string displayName(const Proc& p);
+// What a row shows after the name, so three orphaned `node server.js` rows
+// differ at a glance (round 13, item 8): the command line's arguments, each
+// absolute path made relative to the process's working folder when inside
+// it, else to `folder` (the window's) when inside that, else cut to its last
+// component; "--out=/x/y" likewise after its "=". At most kShortArgs bytes
+// (cut at a character, with "…").
+constexpr size_t kShortArgs = 80;
+std::string shortArgs(const Proc& p, const std::string& folder);
+// displayName and shortArgs: "node server.js --port 3001".
+std::string shortCommand(const Proc& p, const std::string& folder);
+// Where it runs, for a row: its working folder relative to `folder`
+// ("api", "services/api"), else the folder's last component; "" when it
+// runs in `folder` itself or its folder is unknown.
+std::string shortPlace(const Proc& p, const std::string& folder);
 // What a screen reader reads for a panel row (its accessibility label):
 // "python3, port 8123, running, CPU 0.4%, 34.2 MB, process 4242, not
 // started in mutible: /usr/bin/python3 -m http.server 8123". `orphan`: its
-// terminal was closed.
-std::string rowLabel(const Proc& p, bool orphan);
+// terminal was closed; `below`, the ports under it ("npm, port 3001 under
+// it, running, ..."); `place`, shortPlace (", in api" after the process).
+std::string rowLabel(const Proc& p, bool orphan, const std::vector<Listen>& below = {},
+                     const std::string& place = "");
 // The row's Stop button: "Stop python3 on port 8123", else "Stop sleep,
 // process 4242", so a screen reader, or a script, finds a server's by port.
 std::string stopLabel(const Proc& p);
