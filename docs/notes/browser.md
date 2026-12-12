@@ -122,6 +122,31 @@ found through that list.
   Folder footer, and has none now. The tree already hid every dot name
   until Show Hidden Files (Ctrl+Shift+.), and a save selects nothing in
   it.
+- **Pages follow their files** (2026-12-12, round 13 task 10, where both
+  mutible walkers reloaded an agent's dashboard by hand; `PageReload.{h,cpp}`,
+  `pagereload:*`, `BrowserReload.{h,mm}`, `make guitest
+  SUITES=browser_reload`): every live user tab's page is described by the
+  core from its address and its Resource Timing entries (read in the
+  client world once it loads and again on each change, so a file fetched
+  later counts). A file page follows its file, its file:// resources and
+  a stylesheet, script, data file or picture directly beside it (WebKit
+  may not list a file:// resource); a page on localhost, 127.0.0.1, [::1]
+  or a .localhost name follows any file under the window's folder whose
+  path ends with its address path or a same-origin resource's ("/" is
+  "/index.html"), outside .git and node_modules, since which folder the
+  server serves is not known. A page that loaded Vite's client,
+  webpack-dev-server, livereload or browser-sync is left to its server.
+  `MCBrowserReload` keeps one FSEvents stream (file events, 0.2 s) on the
+  merged folders, made only while a live page has any, and restarted when
+  they change (a commit, a finish, a tab let go). A reload is
+  `reloadFromOrigin` with `toolbarNavigation` off (never takes the
+  keyboard), the place read first and put back after the load with
+  `MCHtmlPage`'s retry loop (WebKit's own restore was lost there). The
+  agent page is not followed; `mutible browse` reloads it. Not the HTML
+  file viewer's mechanism: that one follows the open tab's file through
+  the editor's disk check, which knows nothing of the pane's pages. The
+  localhost rule can reload on an unrelated file of the same name (two
+  index.html files in the folder): a reload in place, so harmless.
 - **The address bar** (2026-11-15, `PageCheck::typedAddress`,
   `page:typed-address`, the `browser_tabs` suite): one line
   (`usesSingleLineMode`, not wrapping, truncated in the middle while not
