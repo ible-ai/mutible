@@ -141,6 +141,15 @@ BOOL CoversAscii(NSFont *font) {
     return width;
 }
 
+- (BOOL)hasGapAfterCharactersIn:(NSRange)range {
+    if (_gaps.empty() || _gapsHidden || range.length == 0) return NO;
+    auto it = std::lower_bound(_gaps.begin(), _gaps.end(), range.location + 1,
+                               [](const MCTextGap &g, NSUInteger o) { return g.offset < o; });
+    for (; it != _gaps.end() && it->offset <= NSMaxRange(range); ++it)
+        if (it->width > 0 && ![self paragraphStartsAt:it->offset]) return YES;
+    return NO;
+}
+
 - (NSUInteger)characterOfGapAt:(NSUInteger)offset lineStart:(BOOL *)lineStart {
     const BOOL start = offset <= _store.length && [self paragraphStartsAt:offset];
     if (lineStart) *lineStart = start;

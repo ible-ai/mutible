@@ -6,7 +6,7 @@
 //     foreground program's binary is called claude) puts the bar up once per
 //     launch, with Turn On…, Not Now and ×;
 //   - Turn On… asks first (Add the Hooks, Cancel) and Cancel writes nothing;
-//     Add the Hooks writes the four hooks into the settings file, says so,
+//     Add the Hooks writes the six hooks into the settings file, says so,
 //     and takes the bar away;
 //   - Not Now takes the bar away and keeps it away (the install bar's muted
 //     list, kept on disk) even in a later launch;
@@ -183,7 +183,7 @@ MC_GUI_SUITE(claude_hooks_offer) {
     MCGuiWait("it asks again", 10, [] { return questionWith("Add the Hooks"); });
     MCGuiStep("Add the Hooks", [] { answer("Add the Hooks"); });
     MCGuiWait("it says where it wrote", 10, [] { return questionWith("OK"); });
-    MCGuiStep("the four hooks are in the scratch settings file", [] {
+    MCGuiStep("the six hooks are in the scratch settings file", [] {
         const std::string text = MCGuiReadFile(gSettings);
         for (const std::string& e : ClaudeHooks::events()) GCHECK(text.find("\"" + e + "\"") != std::string::npos);
         GCHECK(text.find("notify --from-hook") != std::string::npos);

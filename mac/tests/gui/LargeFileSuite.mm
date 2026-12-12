@@ -4,7 +4,8 @@
 // with the status bar's note, and typing in it stays under the
 // keystroke suite's bounds; a 300,001-line file counts as large too, and the
 // note's click turns everything on for that tab; the setting turned off
-// opens it as any file; a file over 50 MB asks before it is read. Then the
+// opens it as any file; a file over 50 MB asks before it is read; lines
+// appended to a large log on show come into its tab at once. Then the
 // lexer's limits in an ordinary file: a 5,000,000-character line stays plain
 // and a keystroke in it is cheap, and a file with old Mac breaks colors as
 // its '\n' twin.
@@ -749,6 +750,106 @@ MC_GUI_SUITE(large_file) {
         [find close];
         GCHECK([c closeTab:Active(c) prompt:NO]);
         unlink(log100.fileSystemRepresentation);
+    });
+
+    // Two testers on 1.6.31: lines appended to a 34 MB log on show stayed
+    // out of the tab ("too large to follow live") until it was shown again.
+    // Now a file that only grew has the new bytes read from its old end and
+    // put at the end of the text (LargeFile.h's growth), from the window's
+    // FSEvents, with no call from here.
+    NSString *serverLog = [dir stringByAppendingPathComponent:@"server.log"];
+    NSString *threeLines = @"2026-12-10T10:00:00.000Z WARN  worker-01 appended one\n"
+                           @"2026-12-10T10:00:00.001Z INFO  worker-02 appended two\n"
+                           @"2026-12-10T10:00:00.002Z ERROR worker-03 APPENDED-3 last\n";
+    __block NSUInteger oldLength = 0, keptCaret = 0, keptTop = 0;
+    __block double appendCpu = 0, appendAt = 0, keptY = 0;
+    MCGuiStep(@"a large log on show at its end", ^{
+        WriteLog(serverLog, 22u << 20);
+        GCHECK([c showFile:serverLog]);
+        GCHECK(Active(c).largeFile && [(MCSourceStorage *)tv.textStorage holdsLargeText]);
+        NSString *s = tv.string;
+        oldLength = s.length;
+        // The caret at the start of the last line, the pane at the end.
+        keptCaret = [s lineRangeForRange:NSMakeRange(oldLength - 1, 0)].location;
+        tv.selectedRange = NSMakeRange(keptCaret, 0);
+        [tv scrollRangeToVisible:NSMakeRange(oldLength, 0)];
+    });
+    // A step of its own, so what the open left for the run loop (drawing
+    // the end) is not counted as the append's.
+    MCGuiStep(@"three lines appended to it outside", ^{
+        FILE *f = fopen(serverLog.fileSystemRepresentation, "a");   // as `echo ... >> server.log`
+        GCHECK(f != NULL);
+        if (f) {
+            fputs(threeLines.UTF8String, f);
+            fclose(f);
+        }
+        appendCpu = MCGuiThreadCpuMs();
+        appendAt = MCGuiNowMs();
+    });
+    MCGuiWait(@"the appended lines in the tab on show", 10, ^BOOL {
+        return [tv.string hasSuffix:@"APPENDED-3 last\n"];
+    });
+    MCGuiStep(@"put at the end: the caret kept, the view following the end", ^{
+        const double cpu = MCGuiThreadCpuMs() - appendCpu;
+        MCTab *t = Active(c);
+        NSTextField *status = [c valueForKey:@"settingsLabel"];
+        MCGuiNote(@"three lines appended to a 22 MB log: on show %.0f ms after the write (wall, "
+                  @"FSEvents' 0.3 s included), %.1f ms of main-thread CPU meanwhile; status \"%@\"",
+                  MCGuiNowMs() - appendAt, cpu, status.stringValue);
+        GCHECK([t.currentPath isEqualToString:serverLog]);
+        GCHECK(tv.string.length == oldLength + threeLines.length);
+        GCHECK(!t.dirty && !t.tooLargeToFollow);
+        GCHECK(![status.stringValue containsString:@"too large to follow"]);
+        // The text is still the bytes first read with one piece added: the
+        // file was not read whole again.
+        GCHECK([(MCSourceStorage *)tv.textStorage holdsLargeText]);
+        GCHECK([tv.string isKindOfClass:MCPieceString.class] &&
+               ((MCPieceString *)tv.string).pieceCount == 2);
+        GCHECK(NSEqualRanges(tv.selectedRange, NSMakeRange(keptCaret, 0)));
+        // The new last line on screen.
+        NSLayoutManager *lm = tv.layoutManager;
+        const NSUInteger last = [tv.string rangeOfString:@"APPENDED-3" options:NSBackwardsSearch].location;
+        const NSRange glyphs = [lm glyphRangeForCharacterRange:NSMakeRange(last, 1) actualCharacterRange:NULL];
+        const NSRect r = NSOffsetRect([lm boundingRectForGlyphRange:glyphs inTextContainer:tv.textContainer],
+                                      tv.textContainerOrigin.x, tv.textContainerOrigin.y);
+        MCGuiNote(@"the last line at y %.0f, the pane %@", NSMinY(r), NSStringFromRect(tv.visibleRect));
+        GCHECK(NSIntersectsRect(r, tv.visibleRect));
+        GCHECK_EQ_STR(tv.undoManager.undoActionName, @"Reload from Disk");
+        // Reading and diffing the whole 22 MB, as a reload does, costs far
+        // more; an append is a few milliseconds of it, the rest the run
+        // loop's other work after the change (the tree's FSEvents).
+        GCHECK_TIME(cpu, 250, @"three lines appended to a 22 MB log on show");
+    });
+    MCGuiStep(@"scrolled away from the end, another line appended", ^{
+        tv.selectedRange = NSMakeRange(1000, 0);
+        [tv scrollRangeToVisible:tv.selectedRange];
+        [tv.layoutManager ensureLayoutForCharacterRange:NSMakeRange(0, 4000)];
+        keptTop = TopCharacter(tv);
+        keptY = NSMinY(tv.visibleRect);
+        FILE *f = fopen(serverLog.fileSystemRepresentation, "a");
+        GCHECK(f != NULL);
+        if (f) {
+            fputs("2026-12-10T10:00:01.000Z INFO  worker-04 APPENDED-4 more\n", f);
+            fclose(f);
+        }
+    });
+    MCGuiWait(@"the fourth line in the tab", 10, ^BOOL {
+        return [tv.string hasSuffix:@"APPENDED-4 more\n"];
+    });
+    MCGuiStep(@"the view and the caret stay; undo takes the line back", ^{
+        MCGuiNote(@"the top %lu then %lu, at y %.0f then %.0f", (unsigned long)keptTop,
+                  (unsigned long)TopCharacter(tv), keptY, NSMinY(tv.visibleRect));
+        GCHECK(TopCharacter(tv) == keptTop && fabs(NSMinY(tv.visibleRect) - keptY) < 1);
+        GCHECK(NSEqualRanges(tv.selectedRange, NSMakeRange(1000, 0)));
+        GCHECK(!Active(c).dirty);
+        // One step: the line goes, and the text no longer matches the disk.
+        // No event came between the two appends, so this needs the group
+        // NSUndoManager left open closed by each (it undid both before).
+        [tv.undoManager undo];
+        GCHECK([tv.string hasSuffix:@"APPENDED-3 last\n"]);
+        GCHECK(Active(c).dirty);
+        GCHECK([c closeTab:Active(c) prompt:NO]);
+        unlink(serverLog.fileSystemRepresentation);
     });
     MCGuiStep(@"large files not in ASCII: UTF-8 and Windows-1252", ^{
         // Past the size read into pages of their own: UTF-8 with an accent

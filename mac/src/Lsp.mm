@@ -95,6 +95,9 @@ NSHashTable<LspSession *> *MCLspAllSessions(void) {
                name:NSWindowDidBecomeKeyNotification object:nil];
     [nc addObserver:self selector:@selector(terminalCommandFinished:)
                name:MCTerminalCommandDidFinishNotification object:nil];
+    // The login shell's PATH arrived (or changed): a server it has is found.
+    [nc addObserver:self selector:@selector(loginPathChanged:)
+               name:MCLoginPathDidChangeNotification object:nil];
     __weak LspSession *weakSelf = self;
     // The list and the signature hint belong to the caret: they go when the
     // keyboard leaves the editor (Cmd+2, a click in the tree) or the window.

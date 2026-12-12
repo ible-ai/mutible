@@ -702,6 +702,8 @@ static std::vector<HintsSearch::Field> MCHintsFields(const MCHintEntry &e) {
                     key2:[self hk:@"editor.action.triggerSuggest"] label2:@"Complete" state:nil];
     [self appendHintsRow:s key:[self hk:@"inlineChat.start"] label:@"Inline agent"
                     key2:[self hk:@"editor.action.showHover"] label2:@"Hover info" state:nil];
+    [self appendHintsRow:s key:[self hk:@"claude-code.insertAtMentioned"] label:@"@-mention in Claude Code"
+                    key2:nil label2:nil state:nil];
     [self appendHintsRow:s key:[self hk:@"editor.action.revealDefinition"] label:@"Go to definition"
                     key2:nil label2:nil state:nil];
     [self appendHintsRow:s key:[self hk:@"editor.action.goToReferences"] label:@"Find references"

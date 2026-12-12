@@ -77,6 +77,29 @@ typedef NS_ENUM(NSInteger, MCTextEncoding) {
 // Windows-1252 (FolderSearch::decodeFileText), the mark kept apart, stat'ed before
 // reading (FolderSearch::readFileStable). Safe off the main thread.
 MCDiskText *MCReadDiskText(NSString *path, unsigned long long maxBytes);
+
+// What a file in UTF-8 that grew since it was `oldSize` bytes holds past
+// its old end, read from near that end only (LargeFile.h's growthPlan and
+// growth): a clean tab on show following a log too large to read whole
+// on each change.
+@interface MCDiskGrowth : NSObject
+// The text appended: nil when the file did not only grow (another file
+// now, truncated, rewritten, not UTF-8 past the old end: read it whole).
+@property(nonatomic, copy) NSString *appended;
+// Only part of a character came: nothing to put in yet, and the file is
+// looked at again at its next change.
+@property(nonatomic, assign) BOOL partial;
+// The file as read, its size the old one plus the bytes taken (a character
+// cut short at the end is left for the next read).
+@property(nonatomic, strong) MCDiskStamp *stamp;
+@end
+// `textStart` and `textEnd`: the tab's text's two ends in UTF-8
+// (MCTextEndsUtf8). Safe off the main thread.
+MCDiskGrowth *MCReadDiskGrowth(NSString *path, uint64_t oldInode, uint64_t oldSize, BOOL bom,
+                               NSData *textStart, NSData *textEnd);
+// The first and the last characters of `text` as UTF-8, at least `bytes`
+// bytes of each when it has that many. NO for a lone surrogate there.
+BOOL MCTextEndsUtf8(NSString *text, NSUInteger bytes, NSData **start, NSData **end);
 #ifdef __cplusplus
 #include <string>
 // A tab's text as the bytes of its file, in its encoding with its mark

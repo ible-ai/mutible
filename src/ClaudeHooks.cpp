@@ -17,7 +17,7 @@ namespace ClaudeHooks {
 const char *const kCommand = "mutible notify --from-hook";
 
 Action actionFor(const std::string &e) {
-    if (e == "Notification") return Action::Waiting;
+    if (e == "Notification" || e == "PermissionRequest") return Action::Waiting;
     if (e == "Stop") return Action::Done;
     if (e == "UserPromptSubmit" || e == "PostToolUse") return Action::Clear;
     return Action::None;
@@ -49,7 +49,245 @@ bool parseHookInput(const std::string &text, HookInput &out) {
     out.transcriptPath = j["transcript_path"].asString();
     out.cwd = j["cwd"].asString();
     out.message = j["message"].asString();
+    out.tool = j["tool_name"].asString();
+    out.notificationType = j["notification_type"].asString();
+    if (out.tool == "AskUserQuestion") {
+        const Json &input = j["tool_input"];
+        const Json &qs = input["questions"];
+        if (qs.isArray() && qs.size() > 0) out.question = qs[0]["question"].asString();
+        if (out.question.empty()) out.question = input["question"].asString();
+    }
+    out.hasLastReply = j["last_assistant_message"].isString();
+    out.lastReply = j["last_assistant_message"].asString();
     return true;
+}
+
+const char *const kAskingTools = "AskUserQuestion|ExitPlanMode";
+
+bool isAskingTool(const std::string &tool) {
+    return tool == "AskUserQuestion" || tool == "ExitPlanMode";
+}
+
+Decision decide(const HookInput &in, const std::string &reply) {
+    Decision d;
+    const std::string &e = in.event;
+    if (e == "Notification") {
+        d.action = Action::Waiting;
+        d.message = in.message;
+    } else if (e == "PermissionRequest") {
+        d.action = Action::Waiting;
+        d.message = in.tool.empty() ? std::string("Claude needs your permission")
+                                    : "Claude needs your permission to use " + in.tool;
+    } else if (e == "PreToolUse") {
+        if (in.tool == "AskUserQuestion") {
+            d.action = Action::Waiting;
+            d.message = in.question.empty() ? std::string("Claude has a question for you")
+                                            : in.question;
+        } else if (in.tool == "ExitPlanMode") {
+            d.action = Action::Waiting;
+            d.message = "Claude has a plan for you to approve";
+        }
+    } else if (e == "Stop") {
+        d.message = questionAtEnd(reply);
+        d.action = d.message.empty() ? Action::Done : Action::Waiting;
+    } else if (e == "UserPromptSubmit" || e == "PostToolUse") {
+        d.action = Action::Clear;
+    }
+    return d;
+}
+
+namespace {
+
+bool isBlank(char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; }
+
+std::string trimmed(const std::string &s) {
+    size_t a = 0, b = s.size();
+    while (a < b && isBlank(s[a])) a++;
+    while (b > a && isBlank(s[b - 1])) b--;
+    return s.substr(a, b - a);
+}
+
+bool startsWith(const std::string &s, const char *p) { return s.compare(0, strlen(p), p) == 0; }
+
+bool endsWith(const std::string &s, const char *end) {
+    const size_t n = strlen(end);
+    return s.size() >= n && s.compare(s.size() - n, n, end) == 0;
+}
+
+bool isFence(const std::string &line) {
+    const std::string t = trimmed(line);
+    return startsWith(t, "```") || startsWith(t, "~~~");
+}
+
+// A list item: "- ", "* ", "+ ", "1. ", "2) ", indented or not.
+bool isListItem(const std::string &line) {
+    const std::string t = trimmed(line);
+    if (t.size() >= 2 && (t[0] == '-' || t[0] == '*' || t[0] == '+') && t[1] == ' ') return true;
+    size_t i = 0;
+    while (i < t.size() && i < 3 && t[i] >= '0' && t[i] <= '9') i++;
+    return i > 0 && i + 1 < t.size() && (t[i] == '.' || t[i] == ')') && t[i + 1] == ' ';
+}
+
+// Does this text end with a question mark, past closing emphasis, quotes
+// and brackets?
+bool endsWithQuestionMark(std::string t) {
+    t = trimmed(t);
+    static const char *const closers[] = {"\xE2\x80\x9D", "\xE2\x80\x99", "\xC2\xBB",
+                                          "\xEF\xBC\x89", "*", "_", "`", ")", "]", "\"", "'"};
+    for (bool more = true; more && !t.empty();) {
+        more = false;
+        for (const char *c : closers)
+            if (endsWith(t, c)) {
+                t.erase(t.size() - strlen(c));
+                more = true;
+            }
+        t = trimmed(t);
+    }
+    return endsWith(t, "?") || endsWith(t, "\xEF\xBC\x9F");   // or U+FF1F
+}
+
+// The paragraph as one line, emphasis marks taken out, its end kept when
+// long: from a sentence's start where one is near, else a word's, after "…".
+std::string tooltipText(const std::vector<std::string> &lines) {
+    std::string s;
+    for (const std::string &l : lines) {
+        std::string t = trimmed(l);
+        if (t.empty()) continue;
+        if (!s.empty()) s += ' ';
+        s += t;
+    }
+    std::string out;
+    for (size_t i = 0; i < s.size(); i++) {
+        if ((s[i] == '*' || s[i] == '_') && i + 1 < s.size() && s[i + 1] == s[i]) {
+            i++;
+            continue;
+        }
+        out += s[i];
+    }
+    const size_t kMax = 200;
+    if (out.size() <= kMax) return out;
+    size_t from = out.size() - kMax;
+    // The first sentence that starts within the last kMax bytes.
+    for (size_t i = from; i + 1 < out.size(); i++)
+        if (i > 0 && out[i] == ' ' &&
+            (out[i - 1] == '.' || out[i - 1] == '!' || out[i - 1] == '?' || out[i - 1] == ':'))
+            return trimmed(out.substr(i + 1));
+    while (from < out.size() && out[from] != ' ') from++;
+    return "\xE2\x80\xA6" + trimmed(out.substr(from));
+}
+
+}  // namespace
+
+std::string questionAtEnd(const std::string &reply) {
+    // Paragraphs, split at blank lines; a fenced block is one paragraph of
+    // code, whatever blank lines it holds.
+    struct Para {
+        std::vector<std::string> lines;
+        bool code = false;
+    };
+    std::vector<Para> paras;
+    bool inFence = false, open = false;
+    for (size_t start = 0; start <= reply.size();) {
+        size_t nl = reply.find('\n', start);
+        if (nl == std::string::npos) nl = reply.size();
+        const std::string line = reply.substr(start, nl - start);
+        start = nl + 1;
+        if (isFence(line)) {
+            if (!inFence) {
+                paras.push_back(Para());
+                paras.back().code = true;
+            }
+            paras.back().lines.push_back(line);
+            inFence = !inFence;
+            open = false;
+            continue;
+        }
+        if (inFence) {
+            paras.back().lines.push_back(line);
+            continue;
+        }
+        if (trimmed(line).empty()) {
+            open = false;
+            continue;
+        }
+        if (!open) paras.push_back(Para());
+        open = true;
+        paras.back().lines.push_back(line);
+    }
+    // The last paragraph; a list of choices after a question gives way to
+    // the lines before it, in its own paragraph or the one before.
+    for (size_t k = paras.size(), tries = 0; k > 0 && tries < 2; k--, tries++) {
+        const Para &p = paras[k - 1];
+        if (p.code) return "";
+        std::vector<std::string> lines = p.lines;
+        size_t listLines = 0;
+        while (!lines.empty() && isListItem(lines.back())) {
+            lines.pop_back();
+            listLines++;
+        }
+        // A list whose last item asks (open questions, one to a line).
+        if (listLines && endsWithQuestionMark(p.lines.back())) return tooltipText(p.lines);
+        if (lines.empty()) continue;   // all choices: the question is the paragraph before
+        if (!endsWithQuestionMark(lines.back())) return "";
+        return tooltipText(lines);
+    }
+    return "";
+}
+
+std::string lastReplyInTranscript(const std::string &tail) {
+    size_t end = tail.size();
+    while (end > 0) {
+        const size_t nl = tail.rfind('\n', end - 1);
+        const size_t begin = nl == std::string::npos ? 0 : nl + 1;
+        const std::string line = tail.substr(begin, end - begin);
+        end = nl == std::string::npos ? 0 : nl;
+        Json j;
+        if (line.empty() || !Json::parse(line, j) || !j.isObject()) continue;
+        const std::string type = j["type"].asString();
+        if (j["isSidechain"].isBool() && j["isSidechain"].asBool()) continue;
+        if (type == "user") return "";
+        if (type != "assistant") continue;
+        const Json &content = j["message"]["content"];
+        if (content.isString()) return content.asString();
+        std::string text;
+        bool tool = false;
+        for (size_t i = 0; i < content.size(); i++) {
+            const std::string bt = content[i]["type"].asString();
+            if (bt == "text") {
+                if (!text.empty()) text += "\n\n";
+                text += content[i]["text"].asString();
+            } else if (bt == "tool_use" || bt == "server_tool_use") {
+                tool = true;
+            }
+        }
+        if (tool) return "";
+        if (!text.empty()) return text;
+        // Only thinking: the text, when there is any, is in a line before.
+    }
+    return "";
+}
+
+std::string readTail(const std::string &path, size_t maxBytes) {
+    if (path.empty()) return "";
+    int fd = open(path.c_str(), O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return "";
+    std::string out;
+    struct stat st;
+    if (fstat(fd, &st) == 0 && S_ISREG(st.st_mode)) {
+        const off_t size = st.st_size;
+        const off_t from = size > (off_t)maxBytes ? size - (off_t)maxBytes : 0;
+        out.resize((size_t)(size - from));
+        size_t got = 0;
+        while (got < out.size()) {
+            const ssize_t n = pread(fd, &out[got], out.size() - got, from + (off_t)got);
+            if (n < 0 && errno == EINTR) continue;
+            if (n <= 0) break;
+            got += (size_t)n;
+        }
+        out.resize(got);
+    }
+    close(fd);
+    return out;
 }
 
 int parsePositive(const char *text) {
@@ -70,12 +308,19 @@ bool notifyArgsFromHook(const std::string &stdinText, const char *terminalVar,
     if (!pid || !terminal) return false;
     HookInput in;
     if (!parseHookInput(stdinText, in)) return false;
-    const Action a = actionFor(in.event);
-    if (a == Action::None) return false;
+    std::string reply;
+    if (in.event == "Stop")
+        reply = in.hasLastReply ? in.lastReply
+                                : lastReplyInTranscript(readTail(in.transcriptPath, 256 * 1024));
+    const Decision d = decide(in, reply);
+    if (d.action == Action::None) return false;
     args.set("terminal", terminal);
-    args.set("state", actionName(a));
+    args.set("state", actionName(d.action));
     args.set("event", in.event);
-    if (!in.message.empty()) args.set("message", ControlChannel::cleanNoteText(in.message));
+    if (!d.message.empty()) args.set("message", ControlChannel::cleanNoteText(d.message));
+    if (!in.tool.empty() && (in.event == "PreToolUse" || in.event == "PermissionRequest" ||
+                             in.event == "PostToolUse"))
+        args.set("tool", in.tool);
     if (!in.sessionId.empty()) args.set("session_id", in.sessionId);
     if (!in.transcriptPath.empty()) args.set("transcript_path", in.transcriptPath);
     if (!in.cwd.empty()) args.set("cwd", in.cwd);
@@ -85,19 +330,21 @@ bool notifyArgsFromHook(const std::string &stdinText, const char *terminalVar,
 // ------------------------------------------------------- the configuration
 const std::vector<std::string> &events() {
     static const std::vector<std::string> e = {"Notification", "Stop", "UserPromptSubmit",
-                                               "PostToolUse"};
+                                               "PostToolUse", "PreToolUse", "PermissionRequest"};
     return e;
 }
 
 namespace {
 
-Json entry(const std::string &command) {
+Json entry(const std::string &command, const std::string &event) {
     Json hook = Json::object();
     hook.set("type", "command");
     hook.set("command", command);
     Json list = Json::array();
     list.push(hook);
     Json e = Json::object();
+    // PreToolUse runs for every tool call: only the asking tools need it.
+    if (event == "PreToolUse") e.set("matcher", kAskingTools);
     e.set("hooks", list);
     return e;
 }
@@ -132,7 +379,7 @@ Json configuration(const std::string &command, const std::vector<std::string> &o
         for (const std::string &o : only) wanted = wanted || o == ev;
         if (!wanted) continue;
         Json list = Json::array();
-        list.push(entry(command));
+        list.push(entry(command, ev));
         hooks.set(ev, list);
     }
     Json root = Json::object();
@@ -161,6 +408,11 @@ std::string commandFor(const std::string &launcher) {
 bool installed(const std::string &text) {
     MergeResult r = merge(text);
     return r.ok && !r.changed;
+}
+
+bool partlyInstalled(const std::string &text) {
+    MergeResult r = merge(text);
+    return r.ok && r.changed && r.added.size() < events().size();
 }
 
 std::string eventList(const std::vector<std::string> &ev) {
@@ -222,14 +474,14 @@ MergeResult merge(const std::string &text, const std::string &command) {
         }
         Json list = Json::array();
         for (size_t i = 0; i < kv.second.size(); i++) list.push(kv.second[i]);
-        list.push(entry(command));
+        list.push(entry(command, kv.first));
         hooks.set(kv.first, list);
         r.added.push_back(kv.first);
     }
     for (const std::string &ev : events()) {
         if (oldHooks.has(ev)) continue;
         Json list = Json::array();
-        list.push(entry(command));
+        list.push(entry(command, ev));
         hooks.set(ev, list);
         r.added.push_back(ev);
     }

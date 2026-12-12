@@ -13,8 +13,9 @@
 //     when that one was also coalescing typing of the same name, nothing
 //     broke coalescing since (breakCoalescing, as breakUndoCoalescing; a
 //     selection moved by anything but an edit; an undo or redo), it starts
-//     at the selection the step before left, and it is one replacement
-//     touching that caret.
+//     at the selection the step before left, every caret of which is
+//     empty, and it is one replacement touching each caret, in order
+//     (typing at several carets joins as typing at one does).
 //   - Reload from Disk is an ordinary named step: the steps before it stay.
 //   - An undo first checks that every range still holds what the step put
 //     there (a redo, what it took away). If one does not, nothing is
@@ -94,6 +95,19 @@ public:
     // Everything forgotten (the text was set whole, as a file read anew).
     void clear();
 
+    // Typing joined by the rule above for a port whose undo stack is not
+    // an UndoHistory (the Mac's NSUndoManager while the session's host is
+    // off): `step` is the coalescing step on top, replacements ascending
+    // and apart in the text before it (as add() takes them), and `carets`
+    // the selection it left, which nothing but an edit has moved since
+    // (the port drops the step otherwise); `next` is the edit now, at
+    // those carets, ascending and apart in the text after `step`. True,
+    // with `step` now the two as one step in the same shape (empty when
+    // they cancel out), when `next` joins it; false, `step` unchanged,
+    // when it is a step of its own.
+    static bool joinTyping(std::vector<Change>& step, const Selection& carets,
+                           const std::vector<Change>& next, Unit unit);
+
     // ---- undo and redo
     bool canUndo() const { return !undo_.empty(); }
     bool canRedo() const { return !redo_.empty(); }
@@ -165,7 +179,11 @@ private:
     std::u16string sub(const std::u16string& s, std::size_t from, std::size_t length) const;
     Piece piece(std::size_t start, std::u16string removed, std::u16string inserted) const;
     std::vector<Piece> normalize(const std::vector<Change>& raw) const;
-    void compose(std::vector<Piece>& pieces, const Change& c) const;
+    // Returns the index of the first piece at or after the edit, before
+    // which nothing changed; the search for it starts at `from`, with the
+    // shift of the pieces before it (`fromDelta`).
+    std::size_t compose(std::vector<Piece>& pieces, const Change& c, std::size_t from = 0,
+                        long fromDelta = 0) const;
     static void mergeTouching(std::vector<Piece>& pieces);
     static void dropNoOps(std::vector<Piece>& pieces);
     void commit(Step step);

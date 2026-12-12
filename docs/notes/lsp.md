@@ -122,8 +122,30 @@ click elsewhere in the window cancels. Checked by `lsp_popups`.
   under 2 (`lsp_watch`).
 - **Lookup** (`MCFindProgram`): PATH plus Homebrew, Cargo, Go, ~/.local/bin,
   npm's prefixes, nvm and fnm (newest first), volta, pnpm, bun, pip --user,
-  pyenv, MacPorts, /usr/bin and keg-only llvm, since a Finder-launched app has
-  a short PATH. `/usr/bin/clangd` and `/usr/bin/git` are xcrun shims that pop
+  pyenv, keg-only rustup (`/opt/homebrew/opt/rustup/bin`,
+  `/usr/local/opt/rustup/bin`), MacPorts, /usr/bin and keg-only llvm, since a
+  Finder-launched app has a short PATH; then, last, the login shell's PATH
+  (2026-12-10, round 13: rust-analyzer from `brew install rustup`, on PATH
+  only through ~/.zshrc, was "not installed" from the Dock, even after the
+  banner's `rustup component add` and a relaunch; two blind testers set
+  `lsp.rust` to the full path, and C45 in round 12 was likely the same).
+  `MCLoginPathStart` (main.mm, applicationWillFinishLaunching) asks
+  `$SHELL -l -i -c 'echo M; /usr/bin/printenv PATH; echo M'` once, off the
+  main thread (core `LoginShell`, tests `login-shell:*`): its own session
+  (POSIX_SPAWN_SETSID, so `make run`'s terminal is not taken), stdin
+  /dev/null, stderr dropped, `MUTIBLE_RESOLVING_ENVIRONMENT=1`, 10 s, then
+  its process group is killed; the closing marker ends the read, not EOF (a
+  profile's background job keeps the pipe open). Its folders come after
+  the fixed list (nothing found before changes), and reach every child
+  whose PATH is built from `MCSearchDirs` (servers, formatters, git, mmdc,
+  the inline agent). A change posts `MCLoginPathDidChangeNotification`;
+  each LspSession then `lookAgainForMissingServer`. After a terminal
+  command (the install bar's runs there) with the file's server still not
+  installed, `MCLoginPathAskAgain(NO)` asks again, at most every 10 s, so
+  a profile edited meanwhile counts without a restart. No answer keeps the
+  last one. GUI check: `login_path` (a stand-in `$SHELL` through
+  `MCSetEnv`). The GTK port does not ask yet (`LspSearchDirs`).
+  `/usr/bin/clangd` and `/usr/bin/git` are xcrun shims that pop
   the install dialog: never run them; `MCDeveloperTool` finds the real binary
   through /var/db/xcode_select_link. The child's PATH puts the server's own
   folder first (an nvm script's `#!/usr/bin/env node` then gets nvm's node;
@@ -619,6 +641,7 @@ text is in place in its section.
 - Shared servers: never `stop` a shared server from one window's failure path; leave it (`leaveShared:`). `failedToStart:` used to stop it, and the next window's `initializeFailed` was skipped as "stopping", so a window that had joined while it started read "starting" for good on a process that was gone. Keep a failed shared server in `Running()` (closed) until its windows have left, or `leaveShared:` cannot find it.
 - Shared servers: a worktree's key has no TypeScript until its node_modules exists (round 13: an agent linked it seconds after the window showed its .ts file), so that window starts its own server, which may refuse `initialize`; a failed entry must be retried when what it starts with changes (`startSignature`), or the window has no server for the session.
 - Idle windows: never count `serverFor:` as use: the editor asks the servers by itself (completion on an edit, semantic tokens, inlay hints, folding) after a clean tab takes an agent's write from disk, which would keep every agent's window awake.
+- Lookup: never ask the login shell on the main thread or without a timeout (a profile that starts tmux, or `exec fish`, never ends), nor read its whole output to EOF (a background job the profile starts holds the pipe); a shell that answers nothing keeps the last answer rather than emptying the list.
 - Over SSH: a pid of this Mac's sent as initialize's processId names nothing on the other machine, and a server that watches its parent ends; a remote server gets null.
 - Over SSH: the session's host copy of the text (`hostText`) settles with a round trip on every flush; a remote window's servers follow the storage instead.
 - Over SSH: the stand-in's folder is this Mac's, so a server started here on that path would pass remote_ssh; it checks the server's parent is not the app, and that the URIs and the definition's file came through the host.

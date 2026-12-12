@@ -112,6 +112,12 @@ extern NSNotificationName const MCTerminalClaudeDidStartNotification;
 // characters but tabs are left out; bracketed, it goes as one paste. NO,
 // sending nothing, while the shell itself has the terminal.
 - (BOOL)sendToProgram:(NSString *)text bracketed:(BOOL)bracketed;
+// Claude Code holds the terminal: the command running is `claude`
+// (ClaudeHooks::startsClaude), or the foreground process is its binary.
+@property(nonatomic, readonly) BOOL runsClaudeCode;
+// When the user last typed or pasted into it (MCTerminalUserDidType), in
+// NSDate's reference seconds; 0 when never.
+@property(nonatomic, readonly) NSTimeInterval lastTypedAt;
 // The id `mutible state` reports for this terminal, fixed for its life and
 // never reused in this process. Its shell, and everything run from it, has
 // it as MUTIBLE_TERMINAL_ID, with MUTIBLE_PID (this process), so a Claude

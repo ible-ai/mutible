@@ -16,7 +16,8 @@
 //     grouping by event made them, named by the first name given
 //     (replaceRanges:withStrings:actionName:, setActionName:), else
 //     "Typing" (joining the step before while the caret stays put) for
-//     what is typed and "Edit" for the rest;
+//     what is typed and "Edit" for the rest; typing at several carets is
+//     named "Typing" by replaceRanges: and joins its run the same way;
 //   - undo and redo ask the host (the tab's undo manager, MCTabUndoManager
 //     in EditorTab.mm, and CodeTextView undo:, redo:), whose answer comes
 //     back as an edit put into the storage through

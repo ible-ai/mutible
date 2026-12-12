@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <set>
 
 namespace MarkdownHtml {
@@ -220,7 +221,9 @@ std::string alertIcon(int alert) {
 
 class Writer {
 public:
-    explicit Writer(const std::vector<MdRun>& runs) : runs_(runs) {}
+    Writer(const std::vector<MdRun>& runs, const MathPictures& math) : runs_(runs), math_(math) {}
+
+    const MathCount& mathCount() const { return mathCount_; }
 
     std::string body() {
         size_t i = 0;
@@ -285,6 +288,8 @@ public:
 
 private:
     const std::vector<MdRun>& runs_;
+    const MathPictures& math_;
+    MathCount mathCount_;
     std::string out_;
     std::vector<Box> open_;
     bool inNotes_ = false;
@@ -467,7 +472,7 @@ private:
             return;
         }
         if (r.math == 2 && to == from + 1) {   // display math on a line of its own
-            out_ += "<div class=\"math display\">\\[" + escape(r.text) + "\\]</div>\n";
+            out_ += formula(r, "div") + "\n";
             return;
         }
         out_ += "<p>";
@@ -536,10 +541,8 @@ private:
                     size("width", r.width) + size("height", r.height) + ">";
             else
                 s = escape(r.text.empty() ? r.src : r.text);
-        } else if (r.math == 1) {
-            s = "<span class=\"math inline\">\\(" + escape(r.text) + "\\)</span>";
-        } else if (r.math == 2) {   // in a heading or a cell, which stay one line
-            s = "<span class=\"math display\">\\[" + escape(r.text) + "\\]</span>";
+        } else if (r.math == 1 || r.math == 2) {   // display math here is in a heading or a cell
+            s = formula(r, "span");
         } else if (r.code) {
             s = "<code>" + escape(r.text) + "</code>";
         } else {
@@ -549,6 +552,37 @@ private:
         if (r.italic) s = "<em>" + s + "</em>";
         if (r.bold && !(r.table && r.tableRow == 0)) s = "<strong>" + s + "</strong>";
         return s;
+    }
+
+    // A formula in a `tag` (div or span) of class "math inline" or "math
+    // display": its picture when math_ has one, set on the baseline at its
+    // size, its side margins let overlap what is beside it as the preview
+    // draws them, with the TeX as its alt text and, between its delimiters,
+    // in a span the stylesheet hides from the eye but not from a copy of
+    // the page's text. Otherwise the TeX between its delimiters, as before
+    // there were pictures.
+    std::string formula(const MdRun& r, const char* tag) {
+        const bool display = r.math == 2;
+        const std::string tex =
+            (display ? "\\[" : "\\(") + escape(r.text) + (display ? "\\]" : "\\)");
+        std::string inner = tex;
+        MathPicture pic;
+        if (math_ && math_(r.text, display, pic) && pic.width > 0 && pic.src.size() > 11 &&
+            pictureAllowed(pic.src)) {
+            std::string head = pic.src.substr(0, 11);
+            for (char& ch : head) ch = (char)std::tolower((unsigned char)ch);
+            if (head == "data:image/") {
+                inner = "<img class=\"math-picture\" src=\"" + escape(pic.src) + "\" alt=\"" +
+                        escape(r.text) + "\" style=\"width: " + decimal(pic.width) +
+                        "em; vertical-align: " + decimal(-pic.depth) + "em";
+                if (pic.side > 0) inner += "; margin: 0 " + decimal(-pic.side) + "em";
+                inner += "\"><span class=\"math-tex\" aria-hidden=\"true\">" + tex + "</span>";
+            }
+        }
+        if (inner == tex) mathCount_.tex++;
+        else mathCount_.pictures++;
+        return std::string("<") + tag + " class=\"math " + (display ? "display" : "inline") + "\">" +
+               inner + "</" + tag + ">";
     }
 
     void code(size_t from, size_t to) {
@@ -627,6 +661,8 @@ const char* const kStyle =
     ".task-list-item input { margin: 0 .3em .25em -1.4em; vertical-align: middle; }\n"
     ".footnotes { font-size: 85%; color: #59636e; }\n"
     ".math.display { display: block; text-align: center; margin: 0 0 16px; }\n"
+    ".math-tex { position: absolute; width: 1px; height: 1px; overflow: hidden;"
+    " clip-path: inset(50%); white-space: nowrap; }\n"
     ".markdown-alert { margin: 0 0 16px; padding: .5em 1em; border-left: .25em solid #d1d9e0; }\n"
     ".markdown-alert > :last-child { margin-bottom: 0; }\n"
     ".markdown-alert-title { display: flex; align-items: center; gap: .5em; font-weight: 500;"
@@ -651,6 +687,7 @@ const char* const kStyle =
     "  pre, th { background: #151b23; }\n"
     "  blockquote { color: #9198a1; border-left-color: #3d444d; }\n"
     "  .footnotes { color: #9198a1; }\n"
+    "  img.math-picture { filter: invert(1); }\n"
     "  .markdown-alert-note { border-left-color: #4493f8; }\n"
     "  .markdown-alert-note .markdown-alert-title { color: #4493f8; }\n"
     "  .markdown-alert-tip { border-left-color: #3fb950; }\n"
@@ -687,7 +724,35 @@ std::string titleFor(const std::vector<MdRun>& runs, const std::string& fallback
     return fallback;
 }
 
-std::string render(const std::vector<MdRun>& runs, const std::string& title) {
+std::string decimal(double v) {
+    if (!(v == v) || v > 1e12 || v < -1e12) return "0";   // NaN and the absurd
+    long long m = std::llround(v * 1000);
+    std::string out = m < 0 ? "-" : "";
+    if (m < 0) m = -m;
+    out += std::to_string(m / 1000);
+    int frac = (int)(m % 1000);
+    if (frac) {
+        std::string f = std::to_string(frac);
+        f.insert(0, 3 - f.size(), '0');
+        while (f.back() == '0') f.pop_back();
+        out += "." + f;
+    }
+    return out == "-0" ? "0" : out;
+}
+
+std::vector<std::pair<std::string, bool>> formulas(const std::vector<MdRun>& runs) {
+    std::vector<std::pair<std::string, bool>> out;
+    std::set<std::pair<std::string, bool>> seen;
+    for (const MdRun& r : runs) {
+        if (r.math != 1 && r.math != 2) continue;
+        std::pair<std::string, bool> f(r.text, r.math == 2);
+        if (seen.insert(f).second) out.push_back(std::move(f));
+    }
+    return out;
+}
+
+std::string render(const std::vector<MdRun>& runs, const std::string& title,
+                   const MathPictures& math, MathCount* count) {
     std::string out =
         "<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n"
         "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n"
@@ -696,14 +761,17 @@ std::string render(const std::vector<MdRun>& runs, const std::string& title) {
     out += "</title>\n<style>\n";
     out += kStyle;
     out += "</style>\n</head>\n<body>\n<article class=\"markdown-body\">\n";
-    out += Writer(runs).body();
+    Writer writer(runs, math);
+    out += writer.body();
     out += "</article>\n</body>\n</html>\n";
+    if (count) *count = writer.mathCount();
     return out;
 }
 
-std::string page(const std::string& markdown, const std::string& title) {
+std::string page(const std::string& markdown, const std::string& title, const MathPictures& math,
+                 MathCount* count) {
     const std::vector<MdRun> runs = MarkdownParser::parse(markdown);
-    return render(runs, titleFor(runs, title));
+    return render(runs, titleFor(runs, title), math, count);
 }
 
 }  // namespace MarkdownHtml

@@ -61,7 +61,12 @@ before the setting changed keeps the way it was opened until it closes.
   `insertText:` or a delete or insert command (`CodeTextView
   sessionTyping`), which joins the step before while the caret stays put,
   else "Edit". `breakUndoCoalescing` and a selection set by anything but an
-  edit (`noteSelection:`) start the next typing step anew.
+  edit (`noteSelection:`) start the next typing step anew. Typing at
+  several carets comes named "Typing" through `replaceRanges:`, which
+  then opens a coalescing step (`typingAtSeveralCarets:`) and leaves the
+  host's coalescing unbroken, and the host's selections are every caret
+  (`CodeTextView sessionSelectedRanges`), so the run joins by the core's
+  rule (one replacement touching each caret; `undo:typing-several-carets`).
 - **The language server sync** (`Lsp+Sync.mm`, `hostText`): the document
   on show is watched through the client (`Client::watch`, a copy of the
   host's text kept from the host's own edits), settled before each flush,

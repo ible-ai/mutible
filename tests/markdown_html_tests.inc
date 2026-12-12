@@ -157,6 +157,77 @@ static void testMarkdownHtml() {
               "<p>Inline <span class=\"math inline\">\\(a&lt;b\\)</span> here.</p>\n");
         CHECK(has(body("$$\nx^2\n$$\n"), "<div class=\"math display\">\\[x^2\\]</div>"));
 
+        // Math typeset: a picture where the lookup has one, its TeX as the
+        // alt text and hidden after it; the TeX alone where it has none.
+        {
+            const std::string md = "Inline $a<b$ and $c$.\n\n$$\nT = \\sum x\n$$\n\n# Head $h$\n";
+            std::vector<std::pair<std::string, bool>> asked;
+            const MathPictures pics = [&](const std::string &tex, bool display, MathPicture &out) {
+                asked.emplace_back(tex, display);
+                if (tex == "c") return false;   // as when TeX could not typeset it
+                out.src = "data:image/png;base64,QUJD";
+                out.width = display ? 4.5 : 1.25;
+                out.depth = 0.2;
+                out.side = 0.1;
+                return true;
+            };
+            MathCount count;
+            const std::string p = page(md, "t", pics, &count);
+            CHECK(count.pictures == 3 && count.tex == 1);
+            CHECK(asked.size() == 4 && asked[0] == std::make_pair(std::string("a<b"), false) &&
+                  asked[2] == std::make_pair(std::string("T = \\sum x"), true));
+            CHECK(has(p, "<span class=\"math inline\"><img class=\"math-picture\" "
+                         "src=\"data:image/png;base64,QUJD\" alt=\"a&lt;b\" style=\"width: 1.25em; "
+                         "vertical-align: -0.2em; margin: 0 -0.1em\"><span class=\"math-tex\" "
+                         "aria-hidden=\"true\">\\(a&lt;b\\)</span></span>"));
+            CHECK(has(p, "<span class=\"math inline\">\\(c\\)</span>"));   // no picture: the TeX
+            CHECK(has(p, "<div class=\"math display\"><img class=\"math-picture\" "
+                         "src=\"data:image/png;base64,QUJD\" alt=\"T = \\sum x\" style=\"width: 4.5em;"));
+            CHECK(has(p, "aria-hidden=\"true\">\\[T = \\sum x\\]</span></div>\n"));
+            CHECK(has(p, "<h1 id=\"head-h\">Head <span class=\"math inline\"><img"));
+            // The stylesheet hides the copy of the TeX and inverts the
+            // black ink for a dark page; nothing is fetched.
+            CHECK(has(p, ".math-tex { position: absolute;"));
+            CHECK(has(p, "  img.math-picture { filter: invert(1); }"));
+            CHECK(!has(p, "<script") && !has(p, "<link "));
+            CHECK(balanced(p));
+
+            // Without a lookup, or with one that has nothing: today's TeX,
+            // the same page byte for byte.
+            MathCount none;
+            const std::string plain = page(md, "t", nullptr, &none);
+            CHECK(none.pictures == 0 && none.tex == 4);
+            CHECK(page(md, "t", [](const std::string &, bool, MathPicture &) { return false; }) ==
+                  plain);
+            CHECK(has(plain, "<span class=\"math inline\">\\(a&lt;b\\)</span>"));
+            CHECK(!has(plain, "<img"));
+            // A picture that is not a data:image address, or has no width,
+            // keeps the TeX: the page fetches nothing.
+            for (const char *src : {"https://example.com/x.png", "javascript:alert(1)",
+                                    "data:text/html,<b>", "file:///tmp/x.png", ""}) {
+                const std::string q = page("$x$\n", "t", [&](const std::string &, bool, MathPicture &o) {
+                    o.src = src;
+                    o.width = 1;
+                    return true;
+                });
+                CHECK(!has(q, "<img") && has(q, "\\(x\\)"));
+            }
+            CHECK(!has(page("$x$\n", "t", [](const std::string &, bool, MathPicture &o) {
+                           o.src = "data:image/png;base64,QUJD";
+                           return true;
+                       }),
+                       "<img"));
+
+            // The formulas a page asks for, each once, in order.
+            const auto fs = formulas(MarkdownParser::parse("$a$ $b$ $a$\n\n$$\na\n$$\n"));
+            CHECK(fs.size() == 3 && fs[0].first == "a" && !fs[0].second && fs[1].first == "b" &&
+                  fs[2].first == "a" && fs[2].second);
+
+            CHECK(decimal(1.25) == "1.25" && decimal(-0.5) == "-0.5" && decimal(3) == "3");
+            CHECK(decimal(0.0004) == "0" && decimal(-0.0004) == "0" && decimal(2.0005) == "2.001");
+            CHECK(decimal(0.05) == "0.05" && decimal(1.0 / 3) == "0.333");
+        }
+
         // Footnotes: a raised link each way, the notes in a section of their own.
         const std::string notes = body("A[^n] and B[^n].\n\n[^n]: The note.\n\n    ```sh\n    make\n    ```\n");
         CHECK(has(notes, "<sup class=\"footnote-ref\"><a href=\"#fn-1\" id=\"fnref-1\">1</a></sup>"));

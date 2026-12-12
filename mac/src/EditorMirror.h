@@ -52,6 +52,10 @@
 - (void)scrollToCharacter:(NSUInteger)character offset:(CGFloat)offset;
 // A character's box in window coordinates (NSZeroRect when out of range).
 - (NSRect)windowRectOfCharacter:(NSUInteger)character;
+// Each line number its gutter draws beside `rect` (in the text view): the
+// line, from 0, and the baseline the number sits on, in the text view. For
+// checks.
+- (void)eachLineNumberIn:(NSRect)rect do:(void (^)(NSUInteger line, CGFloat baseline))block;
 
 // The editor's look: its background, the gutter's numbers (font, colors,
 // and whether line numbers show), and the width of the editor gutter's

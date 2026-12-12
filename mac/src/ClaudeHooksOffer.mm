@@ -51,6 +51,11 @@ BOOL MCClaudeHooksInstalled(void) {
     return ReadSettings(text, nil) && ClaudeHooks::installed(text);
 }
 
+BOOL MCClaudeHooksPartlyInstalled(void) {
+    std::string text;
+    return ReadSettings(text, nil) && ClaudeHooks::partlyInstalled(text);
+}
+
 NSString *MCClaudeHooksPreview(void) {
     std::string text;
     if (!ReadSettings(text, nil)) return nil;
@@ -204,13 +209,23 @@ BOOL MCOfferClaudeHooksForTerminal(TerminalView *terminal) {
     if (MCInstallBarMuted(MCClaudeHooksOfferKey) || MCClaudeHooksInstalled()) return NO;
     if (!MCInstallBarTakeOffer(MCClaudeHooksOfferKey)) return NO;
     MCInstallBar *bar = [[MCInstallBar alloc] initWithFrame:NSMakeRect(0, 0, 400, kMCInstallBarHeight)];
-    [bar showMessage:@"mutible can show which Claude Code session is waiting on you."
-                 tip:@"Claude Code's hooks then put an orange dot on a terminal's tab while its "
-                      "session waits for you and a green one when it has finished. Turn On shows "
-                      "what goes into Claude Code's settings before anything is written. Not Now "
-                      "stops this offer; mutible > Install Claude Code Hooks… and the Agents "
-                      "panel keep it."
-              button:@"Turn On…"
+    // Hooks from an older mutible: the two that show a question at once.
+    const BOOL update = MCClaudeHooksPartlyInstalled();
+    [bar showMessage:update ? @"mutible can show the moment a Claude Code session asks you something."
+                            : @"mutible can show which Claude Code session is waiting on you."
+                 tip:update
+                     ? @"Two more hooks, PreToolUse for AskUserQuestion and ExitPlanMode, and "
+                        "PermissionRequest, put the orange dot on a terminal's tab as soon as its "
+                        "session asks a question or for permission, not a minute later. Turn On "
+                        "shows what goes into Claude Code's settings before anything is written. "
+                        "Not Now stops this offer; mutible > Install Claude Code Hooks… and the "
+                        "Agents panel keep it."
+                     : @"Claude Code's hooks then put an orange dot on a terminal's tab while its "
+                        "session waits for you and a green one when it has finished. Turn On shows "
+                        "what goes into Claude Code's settings before anything is written. Not Now "
+                        "stops this offer; mutible > Install Claude Code Hooks… and the Agents "
+                        "panel keep it."
+              button:update ? @"Update…" : @"Turn On…"
                 mute:@"Not Now"
                close:@"Close (it stays closed until mutible starts again)"];
     ColorBar(bar);

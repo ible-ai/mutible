@@ -157,7 +157,7 @@ goes here first, with tests; the GUI only displays it.
   first, sixteen bytes at a time: the find bar's large files and Find in
   Folder's needle), `Regex` (its linear-time engine), `Formatter` (Format Document's
   plan), `InstallHints`, `LargeFile.h` (VS Code's large-file thresholds,
-  header only), `WrapIndent.h` (where a wrapped line goes on,
+  and whether a large file on disk only grew, header only), `WrapIndent.h` (where a wrapped line goes on,
   editor.wrapping-indent, header only), `SpellCheck` (which words of a file are prose for the
   spell checker).
 - Language servers: `LspClient.h` over ten files (see "LSP": protocol,
@@ -198,6 +198,10 @@ goes here first, with tests; the GUI only displays it.
 - `ProcessEnv` (the environment as an immutable snapshot and a child's
   explicit envp, so threads that start programs never read `environ`;
   docs/notes/build.md).
+- `LoginShell` (the PATH the user's login shell has: the command that
+  asks `$SHELL -l -i -c` for it between markers, the parsing, and the
+  asking itself, in a session of its own with a timeout;
+  docs/notes/lsp.md, "Lookup").
 - `Rename.h` (header only): every name from before the rename to mutible
   (1.6.0) that is still read (MINICODE_* variables, `minicode.*` command <!-- rename-mutible: keep -->
   ids, an old copy's socket folder, the old hook command and ideName), and
@@ -257,6 +261,10 @@ goes here first, with tests; the GUI only displays it.
   hints in the storage's gaps), `ProblemsPanel`, `InstallPanel`.
 - `Environment` (`MCEnvironment`, `MCEnv`, `MCSetEnv` over the core's
   `ProcessEnv`: every child's environment, on any thread).
+- `LoginPath` (`MCLoginPathFolders`: the login shell's PATH, asked once
+  at launch off the main thread through the core's `LoginShell`, again
+  after a terminal command while a server is missing; `MCSearchDirs`
+  searches it after its fixed list).
 - `Migration` (the first launch since the rename: copies Application
   Support, ~/.config, WebKit's data and the defaults domain from
   minicode's names, once, by `Rename.h`'s rules). <!-- rename-mutible: keep -->
@@ -303,6 +311,7 @@ goes here first, with tests; the GUI only displays it.
   row of panel icons, workbench.sidebar-icons).
 - Agents: `AgentPanel` (Cmd+I), `ChangePanel` (Request a Change),
   `ControlServer`, `ControlCommands`, `IdeLinkServer` (Claude Code's /ide),
+  `AtMention` (Insert @-Mention in Claude Code, Option+K),
   `ClaudeHooksOffer` (the waiting dots' hooks, offered in the app),
   `StatusLineOffer` and `UsageView` (the plan usage forecast in the
   Agents panel, and its status line log's install and undo),

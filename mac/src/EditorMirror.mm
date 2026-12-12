@@ -88,6 +88,7 @@ static const NSUInteger kMirrorMinDigits = 3;
 @property(nonatomic, strong) NSColor *numberColor;
 @property(nonatomic, assign) CGFloat laneWidth;
 - (void)storageChanged;
+- (void)eachLabelIn:(NSRect)inView do:(void (^)(NSUInteger line, CGFloat baseline))block;
 @end
 
 @implementation MCMirrorGutter {
@@ -120,6 +121,13 @@ static const NSUInteger kMirrorMinDigits = 3;
         [[NSNotificationCenter defaultCenter]
             addObserver:self selector:@selector(redraw:)
                    name:NSViewBoundsDidChangeNotification object:scroll.contentView];
+        // The text laid out again at another width (the groups' bar
+        // dragged, the sidebar, the window): without this the rows moved
+        // under numbers that stayed where they were. The editor's gutter
+        // watches its text view the same way.
+        [[NSNotificationCenter defaultCenter]
+            addObserver:self selector:@selector(redraw:)
+                   name:NSViewFrameDidChangeNotification object:tv];
         [self storageChanged];
     }
     return self;
@@ -158,6 +166,7 @@ static const NSUInteger kMirrorMinDigits = 3;
 
 - (void)storageEdited:(NSNotification *)note {
     NSTextStorage *ts = note.object;
+    self.needsDisplay = YES;   // attributes too: a new font moves every row
     if (!(ts.editedMask & NSTextStorageEditedCharacters)) return;
     const NSRange er = ts.editedRange;
     const NSInteger delta = ts.changeInLength;
@@ -205,46 +214,60 @@ static const NSUInteger kMirrorMinDigits = 3;
 
 - (void)drawHashMarksAndLabelsInRect:(NSRect)rect {}
 
-- (void)drawRect:(NSRect)dirty {
+// Each line number beside `inView` (a rect of the text view): the line,
+// from 0, and the baseline its number sits on, in the text view. A line's
+// number is on its first row, on the baseline its text has there. An empty
+// line's only glyph is its break, whose place is no baseline (TextKit puts
+// it at the foot of the row, which drew an empty line's number 5 points
+// low at the editor's size, nearly on the next number: reported on
+// 1.6.31), so it takes the baseline of the line of text before it, as the
+// editor's gutter does (Gutter.mm).
+- (void)eachLabelIn:(NSRect)inView do:(void (^)(NSUInteger line, CGFloat baseline))block {
     NSTextView *tv = _tv;
     NSLayoutManager *lm = tv.layoutManager;
     NSTextContainer *tc = tv.textContainer;
-    if (!tv || !lm || !_font) return;
+    if (!tv || !lm || !tc) return;
     if (_index.length() != tv.textStorage.length) [self reindex];
     const NSPoint origin = tv.textContainerOrigin;
-    const NSRect inView = [self convertRect:dirty toView:tv];
     const NSRect inContainer = NSMakeRect(0, NSMinY(inView) - origin.y, tc.size.width,
                                           NSHeight(inView));
     const NSRange glyphs = [lm glyphRangeForBoundingRect:inContainer inTextContainer:tc];
-    NSDictionary *attrs = @{NSFontAttributeName: _font,
-                            NSForegroundColorAttributeName: _numberColor ?: NSColor.grayColor};
-    const CGFloat right = NSWidth(self.bounds) - kMirrorFoldLane;
-    const NSUInteger n = tv.textStorage.length;
-    NSUInteger g = glyphs.location;
-    while (g < NSMaxRange(glyphs)) {
-        NSRange lineGlyphs;
-        const NSRect frag = [lm lineFragmentRectForGlyphAtIndex:g effectiveRange:&lineGlyphs];
-        if (lineGlyphs.length == 0) break;
-        const NSUInteger c = [lm characterIndexForGlyphAtIndex:lineGlyphs.location];
-        if (c <= n && _index.isLineStart(c)) {
-            NSString *label = [NSString stringWithFormat:@"%zu", _index.lineOf(c) + 1];
-            const CGFloat baseline = NSMinY(frag) + origin.y +
-                                     [lm locationForGlyphAtIndex:lineGlyphs.location].y;
-            const CGFloat y = [self convertPoint:NSMakePoint(0, baseline) fromView:tv].y;
-            const CGFloat w = [label sizeWithAttributes:attrs].width;
-            [label drawAtPoint:NSMakePoint(right - w, y - _font.ascender) withAttributes:attrs];
-        }
-        g = NSMaxRange(lineGlyphs);
-    }
+    NSString *text = tv.textStorage.string;
+    const NSUInteger n = text.length;
+    __block CGFloat textBaseline =
+        [lm defaultBaselineOffsetForFont:_font ?: [NSFont userFixedPitchFontOfSize:0]];
+    LineIndex &index = _index;
+    [lm enumerateLineFragmentsForGlyphRange:glyphs
+                                 usingBlock:^(NSRect rect, NSRect used, NSTextContainer *c,
+                                              NSRange range, BOOL *stop) {
+        (void)used; (void)c; (void)stop;
+        const NSUInteger ch = [lm characterIndexForGlyphAtIndex:range.location];
+        if (ch > n || !index.isLineStart(ch)) return;   // a wrapped line's continuation
+        const unichar first = ch < n ? [text characterAtIndex:ch] : '\n';
+        if (first != '\n' && first != '\r' && first != 0x2029)
+            textBaseline = [lm locationForGlyphAtIndex:range.location].y;
+        block(index.lineOf(ch), origin.y + NSMinY(rect) + textBaseline);
+    }];
     // The empty last line after a final break.
     const NSRect extra = lm.extraLineFragmentRect;
-    if (!NSIsEmptyRect(extra) && lm.extraLineFragmentTextContainer == tc) {
-        NSString *label = [NSString stringWithFormat:@"%zu", _index.lineCount()];
-        const CGFloat baseline = NSMinY(extra) + origin.y + _font.ascender;
+    if (NSHeight(extra) > 0 && lm.extraLineFragmentTextContainer == tc &&
+        NSMinY(extra) + origin.y < NSMaxY(inView) && NSMaxY(extra) + origin.y > NSMinY(inView))
+        block(index.lineCount() - 1, origin.y + NSMinY(extra) + textBaseline);
+}
+
+- (void)drawRect:(NSRect)dirty {
+    NSTextView *tv = _tv;
+    NSFont *font = _font;
+    if (!tv || !font) return;
+    NSDictionary *attrs = @{NSFontAttributeName: font,
+                            NSForegroundColorAttributeName: _numberColor ?: NSColor.grayColor};
+    const CGFloat right = NSWidth(self.bounds) - kMirrorFoldLane;
+    [self eachLabelIn:[self convertRect:dirty toView:tv] do:^(NSUInteger line, CGFloat baseline) {
+        NSString *label = [NSString stringWithFormat:@"%lu", (unsigned long)line + 1];
         const CGFloat y = [self convertPoint:NSMakePoint(0, baseline) fromView:tv].y;
         const CGFloat w = [label sizeWithAttributes:attrs].width;
-        [label drawAtPoint:NSMakePoint(right - w, y - _font.ascender) withAttributes:attrs];
-    }
+        [label drawAtPoint:NSMakePoint(right - w, y - font.ascender) withAttributes:attrs];
+    }];
 }
 @end
 
@@ -331,10 +354,14 @@ static const NSUInteger kMirrorMinDigits = 3;
 }
 
 // What it shows as text is always source (the editor's storage, or a
-// tab's own text), so wrapped lines go on under their indentation.
+// tab's own text), so wrapped lines go on under their indentation and end
+// where code breaks, as in the editor.
 - (void)setWraps:(BOOL)wraps {
-    if ([_box isKindOfClass:MCWrapIndentContainer.class])
+    if ([_box isKindOfClass:MCWrapIndentContainer.class]) {
         ((MCWrapIndentContainer *)_box).mode = [AppSettings shared].settings.wrappingIndent();
+        ((MCWrapIndentContainer *)_box).codeBreaks = YES;
+    }
+    _gutter.needsDisplay = YES;
     if (wraps) {
         _tv.horizontallyResizable = NO;
         _box.widthTracksTextView = YES;
@@ -454,6 +481,10 @@ static const NSUInteger kMirrorMinDigits = 3;
     const NSRect r = [self rectOfCharacter:c];
     [_tv scrollPoint:NSMakePoint(0, MAX(0, NSMinY(r) - offset))];
     _gutter.needsDisplay = YES;
+}
+
+- (void)eachLineNumberIn:(NSRect)rect do:(void (^)(NSUInteger line, CGFloat baseline))block {
+    [_gutter eachLabelIn:rect do:block];
 }
 
 - (NSRect)windowRectOfCharacter:(NSUInteger)c {

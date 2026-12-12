@@ -387,6 +387,50 @@ static void testIdeLink() {
               resolvePath("./a.py", "/root/") == "/root/a.py" &&
               resolvePath("/abs", "/root") == "/abs" && resolvePath("a", "") == "a");
     }
+
+    GROUP("ide:mention");
+    {
+        // The caret's line when nothing is selected.
+        MentionLines m = mentionLines(42, 7, 42, 7);
+        CHECK(m.any() && m.start == 42 && m.end == 42);
+        // A selection within a line, and across lines.
+        m = mentionLines(40, 3, 45, 9);
+        CHECK(m.start == 40 && m.end == 45);
+        // Whole lines selected end at the next line's start: not that line.
+        m = mentionLines(40, 1, 46, 1);
+        CHECK(m.start == 40 && m.end == 45);
+        m = mentionLines(40, 5, 41, 1);
+        CHECK(m.start == 40 && m.end == 40);
+        // Ends given the other way round.
+        m = mentionLines(45, 9, 40, 3);
+        CHECK(m.start == 40 && m.end == 45);
+        CHECK(!mentionLines(0, 0, 0, 0).any());
+
+        // at_mentioned: 0-based lines, none without them.
+        Json j = atMentionedJson("/p/src/a.ts", mentionLines(40, 1, 45, 3));
+        CHECK(j["filePath"].asString() == "/p/src/a.ts" && j["lineStart"].asInt(-1) == 39 &&
+              j["lineEnd"].asInt(-1) == 44);
+        j = atMentionedJson("/p/src/a.ts", mentionLines(42, 1, 42, 1));
+        CHECK(j["lineStart"].asInt(-1) == 41 && j["lineEnd"].asInt(-1) == 41);
+        j = atMentionedJson("/p/README.md", MentionLines());
+        CHECK(j["filePath"].asString() == "/p/README.md" && !j.has("lineStart") && !j.has("lineEnd"));
+
+        // Relative to Claude Code's folder when inside it, else absolute.
+        CHECK(pathFrom("/p/src/a.ts", "/p") == "src/a.ts" && pathFrom("/p/src/a.ts", "/p/") == "src/a.ts");
+        CHECK(pathFrom("/p2/a.ts", "/p") == "/p2/a.ts" && pathFrom("/p", "/p") == "/p");
+        CHECK(pathFrom("/p/a.ts", "") == "/p/a.ts");
+        CHECK(mentionText("/p/src/routes/orders.ts", "/p", mentionLines(42, 5, 42, 5)) ==
+              "@src/routes/orders.ts#L42");
+        CHECK(mentionText("/p/src/routes/orders.ts", "/p", mentionLines(40, 1, 46, 1)) ==
+              "@src/routes/orders.ts#L40-45");
+        CHECK(mentionText("/p/README.md", "/p", MentionLines()) == "@README.md");
+        CHECK(mentionText("/elsewhere/a.py", "/p", mentionLines(3, 1, 3, 1)) == "@/elsewhere/a.py#L3");
+        CHECK(mentionText("/p/my notes/a.md", "/p", mentionLines(3, 1, 3, 1)) == "@\"my notes/a.md#L3\"");
+        // A path Claude Code would read as another mention: none.
+        CHECK(mentionText("/p/c#/a.cs", "/p", mentionLines(1, 1, 1, 1)).empty());
+        CHECK(mentionText("/p/say \"hi\".txt", "/p", MentionLines()).empty());
+        CHECK(mentionText("", "/p", MentionLines()).empty());
+    }
 }
 
 static void testIdeLinkSettings() {

@@ -204,7 +204,24 @@ found through that list.
   not ask first on a gone file. **A clean tab follows the disk**: from FSEvents
   (`followCleanTabInBackground:`) the file is read and diffed off the main
   thread, generation-counted, and a file over 8 MB is only noted and read on
-  show or focus; on show or focus (`reloadCleanTab:`) on the main thread. The
+  show or focus, unless it is on show as UTF-8 text and only grew
+  (2026-12-10, a 34 MB log on show kept its old last line: two testers on
+  1.6.31): then `MCReadDiskGrowth` reads the bytes past the old end and
+  4 KB at each end of the old text, `LargeFile::growthPlan` and `growth`
+  decide (same inode, longer, both ends unchanged, the new bytes UTF-8
+  without NUL; a character cut short waits for the next change; the
+  `large-file:growth` group), and `appendDiskGrowth:toCleanTab:` puts the
+  text at the end as one "Reload from Disk" step, the caret kept, the view
+  following the end when it showed the last line. `savedText` is set to a
+  piece string over the old one before the edit, so `noteEdited` sees no
+  change (a preview tab stays a preview) and nothing is copied whole
+  (large_file checks it from FSEvents alone). Trap: an edit made from a
+  main-queue block, in no event, leaves NSUndoManager's event group open
+  until the next event ends, so two appends while idle, or an append and
+  the next keystroke, were one undo step (2026-12-11, PR #411's nightly
+  run); `appendDiskGrowth:` closes the open group before and after its
+  edit. On show or focus
+  (`reloadCleanTab:`) the file is read on the main thread. The
   new text goes in as one undo step, "Reload from Disk", keeping caret, top
   line and the steps before it (`replaceSourceWithText:`, or for a tab not on
   show as text an undo action of its own, `registerReloadUndoForTab:`; an
@@ -372,7 +389,15 @@ found through that list.
   clip, and the other group's views are made at the first split, over the
   first strip and a terminal opened before: each ruler sets
   `clipsToBounds` (macOS 14+), or the left group's numbers drew over the
-  strip and the terminal (2026-12-04, split_editor).
+  strip and the terminal (2026-12-04, split_editor). The other group's
+  numbers (`MCMirrorGutter`, reported on 1.6.31 with a wrapped Rust file)
+  follow the editor gutter's rules: an empty line's number sits on the
+  baseline of the line of text before it, never where TextKit puts its
+  break's glyph (the foot of the row: 5 points low at the editor's size,
+  nearly on the next number), and they are drawn again when the text view's
+  frame changes (the bar between the groups, the sidebar) and on any edit,
+  attributes too; before, a new width laid the rows out again under
+  numbers that stayed (2026-12-10, split_editor, `eachLineNumberIn:`).
   Left out: squiggles, inlay labels, folds and carets in the mirror; a find
   bar per group; dragging tabs between strips; a third group or a split
   down. Cmd+2 was Focus Terminal (a Command-only key, so it yields).
@@ -505,6 +530,7 @@ Each trap's first sentence, in the order it appears above; the whole
 text is in place in its section.
 
 - Tabs, sessions and the disk (Mac): **Traps**: never move the mirror's layout manager with `replaceTextStorage:`, which carries every layout manager of the storage, the editor's too (`removeLayoutManager:` then `addLayoutManager:`); the mirror must let go of the editor's storage before its whole text is replaced (`MCSourceStorage willReplaceAll`, and `editorWillShowTab:` ...
+- Tabs, sessions and the disk (Mac): Trap: an edit made from a main-queue block, in no event, leaves NSUndoManager's event group open until the next event ends, so two appends while idle, or an append and the next keystroke, were one undo step.
 - Backups, hot exit and auto-save (Mac): Trap: the focus-change save and the delay's debounce shared a selector and `updateTitle` cancelled the save after a tab switch; nothing may cancel `autoSaveNow`.
 - Backups by window (round 10's item 1): `plan` kept the newest backup of a file and listed the rest to delete, and the first window back on a folder planned for the whole folder, so after hot exit one of two windows' unsaved text in one file was deleted unseen, and the first window took the other's other files. A backup is deleted only once its text is back or saved; a planner never lists any to delete, and a window takes only its own and those of no window still to come back. GTK had the same until linux/HANDOFF.md item 124, and there a document held by the session's host also removed a backup of its file unread; it now goes only when its text is the held document's.
 - Encodings (round 10's item 2): "not valid UTF-8" is not "not UTF-8". One stray byte made `readsAsWindows1252` read a whole UTF-8 file as Windows-1252, and the first character Windows-1252 lacks saved it as UTF-8, every character encoded twice. A new decoding rule must keep both directions byte for byte (`encoding:*` round-trips random bytes through `decodeFileText` and `encodeFileText`).

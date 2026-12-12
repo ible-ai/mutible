@@ -17,6 +17,8 @@
 // stops and the interval after them). The Mac's editor sets a continuation
 // line's line fragment in by the answer (WrapIndentContainer.h); nothing in
 // the text, its attributes or its carets changes.
+//
+// Where a wrapped row ends, in code: rowEnd, below.
 #pragma once
 #include <cstddef>
 #include <string>
@@ -98,6 +100,77 @@ inline double continuationIndent(double leading, Mode mode, double level, double
     const double indent = mode == Mode::Indent ? leading + level : leading;
     if (indent <= 0 || indent > room / 2) return 0;
     return indent;
+}
+
+// ---- Where a wrapped row ends (the Mac's editor, 2026-12-10)
+//
+// Code breaks as VS Code breaks it (its wordWrapBreakAfterCharacters and
+// wordWrapBreakBeforeCharacters, the ASCII ones): a row may end after a
+// blank or one of })]?|/&.,; unless another of them follows, and before
+// one of ([{+ unless another of them comes first; never before a blank,
+// which stays at the end of the row it follows. A row with no such place
+// ends where a word (letters, digits, '_', '$') meets anything else, so a
+// name that fits a row is never cut. TextKit alone breaks only at Unicode's
+// line breaks, which never fall inside "self.accounts.insert(id,": a
+// narrow row cut it wherever its room ran out ("self.account", then "s"),
+// and a line whose indentation was followed by such a run left a row of
+// nothing but its indentation.
+
+inline bool isBlank(char16_t c) { return c == u' ' || c == u'\t'; }
+inline bool isParagraphEnd(char16_t c) { return c == u'\n' || c == u'\r' || c == 0x2029; }
+inline bool breaksAfter(char16_t c) {
+    switch (c) {
+    case u' ': case u'\t': case u'}': case u')': case u']': case u'?': case u'|':
+    case u'/': case u'&': case u'.': case u',': case u';':
+        return true;
+    default:
+        return false;
+    }
+}
+inline bool breaksBefore(char16_t c) {
+    return c == u'(' || c == u'[' || c == u'{' || c == u'+';
+}
+inline bool isWordChar(char16_t c) {
+    return (c >= u'a' && c <= u'z') || (c >= u'A' && c <= u'Z') || (c >= u'0' && c <= u'9') ||
+           c == u'_' || c == u'$';
+}
+// Whether a row may end between `prev` and `next`.
+inline bool canBreak(char16_t prev, char16_t next) {
+    if (isBlank(next)) return false;
+    return (breaksAfter(prev) && !breaksAfter(next)) || (breaksBefore(next) && !breaksBefore(prev));
+}
+
+// rowEnd's answer when the row holds the rest of its paragraph.
+constexpr size_t kWholeRow = (size_t)-1;
+
+// Where a row ends. `s` is the text from the row's first character, `n`
+// of it read (to a little past the room, or to the end of the text, which
+// `textEnds` says), and its first `fit` characters fit the row's room.
+// kWholeRow when the rest of the paragraph fits: a paragraph break comes
+// within the room, or only blanks, which hang past it as TextKit lets
+// them, come before one. Otherwise the row's length: blanks running past
+// the room end it after them; else the last place at or before `fit`
+// where canBreak allows, with something other than blanks before it; else
+// the last place there where a word meets anything else. 0 when there is
+// no such place (a word longer than the row is cut where the room ends) or
+// too little was read to tell.
+inline size_t rowEnd(const char16_t *s, size_t n, size_t fit, bool textEnds) {
+    for (size_t i = 0; i < n && i <= fit; i++)
+        if (isParagraphEnd(s[i])) return kWholeRow;
+    if (n <= fit) return textEnds ? kWholeRow : 0;
+    size_t j = fit;
+    while (j < n && isBlank(s[j])) j++;
+    if (j == n) return textEnds ? kWholeRow : 0;
+    if (isParagraphEnd(s[j])) return kWholeRow;
+    size_t first = 0;
+    while (first < fit && isBlank(s[first])) first++;
+    if (first >= fit) return 0;   // the room holds blanks only
+    if (j > fit) return j;
+    for (size_t p = fit; p > first; p--)
+        if (canBreak(s[p - 1], s[p])) return p;
+    for (size_t p = fit; p > first; p--)
+        if (isWordChar(s[p - 1]) != isWordChar(s[p]) && !isBlank(s[p])) return p;
+    return 0;
 }
 
 }  // namespace WrapIndent

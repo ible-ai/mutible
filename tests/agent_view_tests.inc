@@ -53,6 +53,25 @@ static void testAgentView() {
     CHECK(detailLine(true, "5 min", "worktree-agent-a1", 3, 12) ==
           "running \xC2\xB7 5 min \xC2\xB7 worktree-agent-a1 \xC2\xB7 3 files, 12 commands");
     CHECK(detailLine(false, "", "", 0, 0) == "finished \xC2\xB7 no files or commands");
+
+    GROUP("agentview:row-state");
+    // The terminal's mark (the tab's dot) wins over the transcript's age.
+    CHECK(rowState(true, 0, 0) == RowState::Running && rowState(false, 0, 0) == RowState::Finished);
+    CHECK(rowState(true, 1, 0) == RowState::Waiting && rowState(false, 1, 0) == RowState::Waiting);
+    CHECK(rowState(true, 2, 0) == RowState::Done && rowState(false, 2, 0) == RowState::Done);
+    // A subagent's row: the mark is its parent's.
+    CHECK(rowState(true, 1, 1) == RowState::Running && rowState(false, 2, 2) == RowState::Finished);
+    CHECK(detailLine(RowState::Waiting, "1 min", "main", 0, 3) ==
+          "waiting for you \xC2\xB7 1 min \xC2\xB7 main \xC2\xB7 no files, 3 commands");
+    CHECK(detailLine(RowState::Done, "", "", 1, 0) == "done \xC2\xB7 1 file, no commands");
+    CHECK(detailLine(RowState::Running, "", "", 0, 0) == detailLine(true, "", "", 0, 0));
+    CHECK(std::string(stateWord(RowState::Waiting)) == "waiting" &&
+          std::string(stateWord(RowState::Done)) == "done" &&
+          std::string(stateWord(RowState::Running)) == "running" &&
+          std::string(stateWord(RowState::Finished)) == "finished");
+    CHECK(summaryLine(1, 1, 2) == "1 waiting \xC2\xB7 1 running \xC2\xB7 2 sessions");
+    CHECK(summaryLine(0, 2, 3) == "2 running \xC2\xB7 3 sessions");
+    CHECK(summaryLine(0, 0, 1) == "1 session" && summaryLine(0, 0, 0).empty());
     CHECK(emptyText(false, false, "/h/.claude/projects").find("Reading") == 0);
     CHECK(emptyText(true, true, "/h/.claude/projects").find("/h/.claude/projects does not exist") !=
           std::string::npos);

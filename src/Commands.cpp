@@ -466,6 +466,11 @@ const std::vector<Command>& all() {
         // beside Shift+Cmd+A's Agents panel, where the task is listed.
         {"mutible.agent.newTask", "New Agent Task…", "Edit", "alt+shift+cmd+a", A,
          "newAgentTask:", 0, 0, nullptr},
+        // The Claude Code extension's: Option+K is its Insert @-Mention
+        // Reference (the panel), Option+Cmd+K its Insert At-Mentioned (the
+        // terminal, over the IDE link), the command this one is (AtMention.h).
+        {"claude-code.insertAtMentioned", "Insert @-Mention in Claude Code", "Edit",
+         "alt+k alt+cmd+k", E, "insertAtMention:", 0, 0, nullptr},
         {"editor.action.commentLine", "Toggle Comment", "Edit", "cmd+/", E, "toggleComment:", 0,
          0, nullptr},
         // Option+C is markdown-all-in-one's key (in Markdown only, so it

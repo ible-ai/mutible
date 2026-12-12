@@ -25,6 +25,9 @@
 @property(nonatomic, readonly) CGFloat descent;
 // Draws the page scaled into `rect`, every mark in `color`.
 - (void)drawInRect:(NSRect)rect color:(NSColor *)color flipped:(BOOL)flipped;
+// The page as a PNG, black ink on a clear ground, `pixels` pixels to the
+// PDF point: what Export as HTML puts in the page. nil when it failed.
+- (NSData *)pngDataAtScale:(CGFloat)pixels;
 @end
 
 // A formula's key: a hash of its TeX, whether it is display math, and the
@@ -46,6 +49,26 @@ BOOL MCMathIsReady(NSString *key);
 // Formulas already typeset, failed or under way are not asked for twice.
 // MCMathTypesetNotification follows. Main thread only.
 void MCMathTypeset(NSArray<NSArray *> *formulas);
+
+// Asks for the formulas (each an @[tex, @(display)]) that are neither
+// typeset nor failed yet, and calls `done` on the main thread once every
+// one is, or after `limit` seconds, whichever is first. Returns how many it
+// asked for; with none, `done` has been called before it returns. Main
+// thread only.
+NSUInteger MCMathWhenSettled(NSArray<NSArray *> *formulas, NSTimeInterval limit,
+                             void (^done)(void));
+
+#ifdef __cplusplus
+#include "MarkdownHtml.h"
+// The pictures File > Export as HTML puts in its page: each formula
+// already typeset (MCMathLookup, nothing asked for) as a PNG data address,
+// sized at `emPerPoint` ems of the text around it to the PDF point, as the
+// preview sizes it (MCMathScaleFor(1)). A formula without one keeps its
+// TeX, and why goes into `reasons` (tectonic's or TeX's complaint, or that
+// it is not typeset), once per formula. Main thread only, used at once.
+MarkdownHtml::MathPictures MCMathExportPictures(CGFloat emPerPoint,
+                                                NSMutableArray<NSString *> *reasons);
+#endif
 
 // Posted on the main thread when a run ends. userInfo: MCMathKeysKey, an
 // NSSet of the keys it settled (typeset or failed), and MCMathErrorKey when

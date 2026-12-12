@@ -138,6 +138,17 @@ static NSString *StateText(MCLspState state) {
 - (void)terminalCommandFinished:(NSNotification *)note {
     (void)note;
     [self lookAgainForMissingServer];
+    // Still missing: the command may have changed the login shell's PATH
+    // (a line added to ~/.zshrc, an installer that edits the profile), so
+    // the shell is asked again (at most every ten seconds); a new folder
+    // brings loginPathChanged:.
+    MCLspEntry *e = _langKey ? _entries[_langKey] : nil;
+    if (e.state == MCLspStateNotInstalled && ![self isRemote]) MCLoginPathAskAgain(NO);
+}
+
+- (void)loginPathChanged:(NSNotification *)note {
+    (void)note;
+    [self lookAgainForMissingServer];
 }
 
 // ---- servers
