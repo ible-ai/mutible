@@ -378,6 +378,7 @@ void WrappedOrphan(MCProcsState *s) {
         s.panel.onOpenURL = real;
         [s.panel.outline selectRowIndexes:[NSIndexSet indexSetWithIndex:(NSUInteger)r]
                      byExtendingSelection:NO];
+        [s.panel.outline scrollRowToVisible:r];
         MCGuiSnapshot(s.panel, @"processes-orphan-ports");
     });
     MCGuiStep(@"opened, the server's row says its own port and arguments", ^{
