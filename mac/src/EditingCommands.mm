@@ -1,6 +1,7 @@
 // EditingCommands.mm — see EditingCommands.h.
 #import "EditingCommands.h"
 #import <objc/runtime.h>
+#import "AppSettings.h"
 #import "Lsp.h"
 #include "AutoIndent.h"
 #include "KeepSorted.h"
@@ -64,6 +65,13 @@ std::string FileName(NSString *path) {
     return c ? c : "";
 }
 
+// The file's unit as the settings let it stand, kept in the storage's
+// cache when there is one.
+AutoIndent::Unit UnitFor(NSTextView *tv, const std::u16string &text, const std::string &name) {
+    const AutoIndent::Unit detected = AutoIndent::detect(text, name, tv ? CacheFor(tv) : nullptr);
+    return AutoIndent::resolve(detected, name, [AppSettings shared].settings.indentFor(name));
+}
+
 // Set while Apply edits, so its own replacement never counts as typing.
 bool gApplying = false;
 
@@ -109,6 +117,10 @@ NSString *ApplyKeepSorted(NSTextView *tv, const KeepSorted::Edit &e, NSString *a
 // Return in a 260 MB log. Return then just breaks the line.
 static const NSUInteger kIndentTextLimit = 16u << 20;
 
+AutoIndent::Unit MCIndentUnit(NSTextView *tv, const std::u16string &text, NSString *path) {
+    return UnitFor(tv, text, FileName(path));
+}
+
 BOOL MCIndentCommand(NSTextView *tv, SEL command, NSString *path, BOOL markdown) {
     if (!tv.editable || tv.hasMarkedText || tv.string.length > kIndentTextLimit) return NO;
     const std::string name = FileName(path);
@@ -128,18 +140,16 @@ BOOL MCIndentCommand(NSTextView *tv, SEL command, NSString *path, BOOL markdown)
         }
         AutoIndent::ScanCache *cache = CacheFor(tv);
         AutoIndent::Edit e =
-            AutoIndent::newline(text, a, b, name, AutoIndent::detect(text, name, cache), cache);
+            AutoIndent::newline(text, a, b, name, UnitFor(tv, text, name), cache);
         if (!e.changed) return NO;
         Apply(tv, e.replaceStart, e.replaceLength, e.replacement, e.selStart, e.selEnd, @"Typing");
         return YES;
     }
     AutoIndent::Edit e;
     NSString *action = @"Typing";
-    // The file's indentation unit, kept until an edit within the lines
-    // detect reads.
-    auto unit = [&](const std::u16string &text) {
-        return AutoIndent::detect(text, name, CacheFor(tv));
-    };
+    // The file's indentation unit (detect's answer kept until an edit within
+    // the lines it reads), as the settings let it stand.
+    auto unit = [&](const std::u16string &text) { return UnitFor(tv, text, name); };
     if (command == @selector(insertTab:)) {
         const std::u16string text = U16(tv.string);
         e = AutoIndent::tab(text, a, b, name, unit(text));
@@ -199,8 +209,7 @@ void MCIndentDidChange(NSTextView *tv, NSString *path) {
     const std::string name = FileName(path);
     const std::u16string text = U16(s);
     AutoIndent::ScanCache *cache = CacheFor(tv);
-    AutoIndent::Edit e =
-        AutoIndent::typed(text, caret, name, AutoIndent::detect(text, name, cache), cache);
+    AutoIndent::Edit e = AutoIndent::typed(text, caret, name, UnitFor(tv, text, name), cache);
     if (!e.changed) return;
     Apply(tv, e.replaceStart, e.replaceLength, e.replacement, e.selStart, e.selEnd, @"Indent");
 }
@@ -264,7 +273,7 @@ BOOL MCIndentLines(NSTextView *tv, NSString *path, BOOL outdent) {
     const std::string name = FileName(path);
     const NSRange sel = tv.selectedRange;
     const std::u16string text = U16(tv.string);
-    const AutoIndent::Unit unit = AutoIndent::detect(text, name, CacheFor(tv));
+    const AutoIndent::Unit unit = UnitFor(tv, text, name);
     AutoIndent::Edit e =
         outdent ? AutoIndent::backtab(text, sel.location, NSMaxRange(sel), name, unit)
                 : AutoIndent::indentLines(text, sel.location, NSMaxRange(sel), name, unit);

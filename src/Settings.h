@@ -12,6 +12,7 @@
 // (falling back to window.opacity), while text keeps its own alpha, so text
 // stays solid over a see-through panel.
 #pragma once
+#include "AutoIndent.h"          // Preference
 #include "SyntaxHighlighter.h"   // TokenStyle
 #include "WrapIndent.h"
 #include <cstdint>
@@ -387,6 +388,13 @@ public:
     // (WrapIndent.h): same (the default, as VS Code's editor.wrappingIndent),
     // indent, or none.
     WrapIndent::Mode wrappingIndent() const { return wrappingIndent_; }
+    // editor.tab-size (1 to 16), editor.insert-spaces and
+    // editor.detect-indentation, each also for one language's files as
+    // editor.tab-size.<language or extension> (typescript, py; the names
+    // are AutoIndent::settingNames): what they ask of `filename`'s
+    // indentation, for AutoIndent::resolve. Nothing set gives detect's
+    // answer back.
+    AutoIndent::Preference indentFor(const std::string& filename) const;
     // editor.auto-close: brackets and quotes close as they are typed, are
     // typed over and deleted in pairs, by VS Code's rules for the file's
     // language (AutoClose; on, the default, as VS Code's
@@ -703,6 +711,8 @@ private:
     LineNumbers lineNumbers_ = LineNumbers::On;
     bool wordWrap_ = true;
     WrapIndent::Mode wrappingIndent_ = WrapIndent::Mode::Same;
+    AutoIndent::Preference::Layer indent_;
+    std::map<std::string, AutoIndent::Preference::Layer> indentOf_;   // by language or extension
     bool autoClose_ = true;
     SessionHostMode sessionHostMode_ = SessionHostMode::Off;
     double sessionWebIdleMinutes_ = 60;

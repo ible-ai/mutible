@@ -709,9 +709,165 @@ void testAutoIndentDemoScenes() {
           mainCpp + "\n    double d = p.lengthSquared();\n    |\n}");
 }
 
+// editor.tab-size, editor.insert-spaces and editor.detect-indentation, for
+// every file and per language (Settings::indentFor), and what they make of
+// detect's answer (AutoIndent::resolve).
+void testAutoIndentSettings() {
+    using AutoIndent::Unit;
+    GROUP("indent:setting-names");
+    auto names = [](const std::string &f) {
+        std::string s;
+        for (const std::string &n : AutoIndent::settingNames(f)) s += (s.empty() ? "" : " ") + n;
+        return s;
+    };
+    AI_EQ(names("/p/app.ts"), "ts typescript");
+    AI_EQ(names("App.TSX"), "tsx typescriptreact typescript");
+    AI_EQ(names("a.py"), "py python");
+    AI_EQ(names("run.sh"), "sh shellscript shell");
+    AI_EQ(names("Makefile"), "makefile");
+    AI_EQ(names("x.go"), "go");
+    AI_EQ(names("notes.weird"), "weird");
+    AI_EQ(names("README"), "");
+    AI_EQ(names(""), "");
+
+    GROUP("indent:resolve");
+    auto unit = [](const std::string &file, const std::string &text, const std::string &conf) {
+        const AutoIndent::Unit d = AutoIndent::detect(toU16(text), file);
+        return AutoIndent::resolve(d, file, parseSettings(conf).indentFor(file));
+    };
+    auto same = [](const Unit &a, const Unit &b) {
+        return a.tabs == b.tabs && a.width == b.width && a.fromFile == b.fromFile &&
+               a.widthFromFile == b.widthFromFile;
+    };
+    // No setting gives detect's answer back, for every kind of answer.
+    for (const char *file : {"a.py", "a.yaml", "a.go", "Makefile", "a.c", "a.txt", "a.ts"})
+        for (const char *text : {"", "x\n", "if x:\n  y\n", "f() {\n\ta;\n}\n", "    x\n",
+                                 "a {\n        b;\n}\n"}) {
+            const Unit d = AutoIndent::detect(toU16(text), file);
+            CHECK(same(AutoIndent::resolve(d, file, AutoIndent::Preference{}), d));
+            CHECK(same(unit(file, text, ""), d));
+        }
+    // The round 13 task: 2 for TypeScript only.
+    const std::string ts2 = "editor.tab-size.typescript = 2\n";
+    Unit u = unit("a.ts", "", ts2);
+    CHECK(!u.tabs && u.width == 2 && u.text() == u"  ");
+    u = unit("a.tsx", "", ts2);
+    CHECK(!u.tabs && u.width == 2);
+    u = unit("a.py", "", ts2);
+    CHECK(!u.tabs && u.width == 4);
+    u = unit("a.js", "", ts2);
+    CHECK(u.width == 4);
+    // Return in an empty TypeScript file indents by the setting.
+    {
+        AiText p = aiParse("function f() {|");
+        AI_EQ(aiShow(p.text, AutoIndent::newline(p.text, p.a, p.b, "a.ts", unit("a.ts", "", ts2))),
+              "function f() {\n  |");
+    }
+    // Detection on: a file that shows its step keeps it; off, the setting wins.
+    const std::string py4 = "def f():\n    if x:\n        y\n";
+    u = unit("a.ts", py4, ts2);
+    CHECK(!u.tabs && u.width == 4 && u.fromFile);
+    u = unit("a.ts", py4, ts2 + "editor.detect-indentation = false\n");
+    CHECK(!u.tabs && u.width == 2);
+    u = unit("a.ts", py4, ts2 + "editor.detect-indentation.typescript = off\n");
+    CHECK(!u.tabs && u.width == 2);
+    // A language's own key beats the one for every file, either way round.
+    u = unit("a.ts", py4, "editor.detect-indentation = false\n"
+                          "editor.detect-indentation.ts = true\n");
+    CHECK(u.width == 4);
+    // Spaces whose step the file does not show take the setting's width.
+    u = unit("a.py", "    x\n    y\n", "editor.tab-size = 2\n");
+    CHECK(!u.tabs && u.width == 2 && u.fromFile && !u.widthFromFile);
+    // Tabs in the file stay tabs; the size sets their columns.
+    u = unit("a.c", "f() {\n\ta;\n}\n", "editor.tab-size = 8\neditor.insert-spaces = true\n");
+    CHECK(u.tabs && u.width == 8);
+    // Every file: tabs, 3 wide.
+    u = unit("a.c", "", "editor.insert-spaces = false\neditor.tab-size = 3\n");
+    CHECK(u.tabs && u.width == 3);
+    u = unit("a.py", "", "editor.tab-size = 3\n");
+    CHECK(!u.tabs && u.width == 3 && u.text() == u"   ");
+    // The languages' own defaults beat the keys for every file, as VS Code's
+    // [yaml], [go] and [makefile] defaults do, and yield to their own keys.
+    u = unit("a.yaml", "", "editor.tab-size = 4\neditor.insert-spaces = false\n");
+    CHECK(!u.tabs && u.width == 2);
+    u = unit("a.yaml", "", "editor.tab-size.yaml = 4\n");
+    CHECK(!u.tabs && u.width == 4);
+    u = unit("a.go", "", "editor.insert-spaces = true\n");
+    CHECK(u.tabs);
+    u = unit("a.go", "", "editor.insert-spaces.go = true\neditor.tab-size.go = 2\n");
+    CHECK(!u.tabs && u.width == 2);
+    u = unit("Makefile", "", "editor.insert-spaces.makefile = yes\n");
+    CHECK(!u.tabs);
+    // An extension beats its language's name, value by value.
+    u = unit("a.tsx", "", "editor.tab-size.typescript = 2\neditor.tab-size.tsx = 8\n"
+                          "editor.insert-spaces.typescript = false\n");
+    CHECK(u.tabs && u.width == 8);
+    u = unit("a.ts", "", "editor.tab-size.typescript = 2\neditor.tab-size.tsx = 8\n");
+    CHECK(u.width == 2);
+    // Plain text keeps Tab a tab character unless its own key says spaces.
+    {
+        AiText p = aiParse("a|");
+        CHECK(!AutoIndent::tab(p.text, p.a, p.b, "a.txt", unit("a.txt", "", "editor.tab-size = 2\n"))
+                   .changed);
+        AI_EQ(aiShow(p.text, AutoIndent::tab(p.text, p.a, p.b, "a.txt",
+                                             unit("a.txt", "", "editor.insert-spaces.txt = true\n"
+                                                               "editor.tab-size.txt = 2\n"))),
+              "a |");
+    }
+
+    GROUP("indent:settings-file");
+    std::vector<SettingsError> errs;
+    Settings s = parseSettings("editor.tab-size = 2\n"
+                               "editor.insert-spaces = off\n"
+                               "editor.detect-indentation = no  # mine\n"
+                               "editor.tab-size.Python = 8\n"
+                               "editor.insert-spaces.py = true\n",
+                               &errs);
+    CHECK(errs.empty());
+    AutoIndent::Preference p = s.indentFor("a.py");
+    CHECK(p.all.tabSize == 2 && p.all.insertSpaces == 0 && p.all.detect == 0);
+    CHECK(p.language.tabSize == 8 && p.language.insertSpaces == 1 && p.language.detect == -1);
+    p = s.indentFor("a.rs");
+    CHECK(p.all.tabSize == 2 && p.language.tabSize == 0 && p.language.insertSpaces == -1);
+    p = parseSettings("").indentFor("a.ts");
+    CHECK(p.all.tabSize == 0 && p.all.insertSpaces == -1 && p.all.detect == -1);
+    CHECK(p.language.tabSize == 0 && p.language.insertSpaces == -1 && p.language.detect == -1);
+    // Bad values and names are errors that leave the default.
+    for (const char *bad : {"editor.tab-size = 0\n", "editor.tab-size = 17\n",
+                            "editor.tab-size = two\n", "editor.tab-size = -2\n",
+                            "editor.tab-size = 2.5\n", "editor.insert-spaces = maybe\n",
+                            "editor.detect-indentation.ts = sometimes\n",
+                            "editor.tab-size.type$cript = 2\n", "editor.tab-size. = 2\n"}) {
+        errs.clear();
+        Settings b = parseSettings(bad, &errs);
+        CHECK(errs.size() == 1);
+        if (errs.size() != 1) std::printf("      no single error for %s", bad);
+        CHECK(b.indentFor("a.ts").all.tabSize == 0 && b.indentFor("a.ts").language.tabSize == 0);
+    }
+    errs.clear();
+    parseSettings("editor.tab-size = 16\neditor.tab-size.typescript = 1\n", &errs);
+    CHECK(errs.empty());
+    errs.clear();
+    parseSettings("editor.tab-size.typescript = 2 4\n", &errs);
+    CHECK(errs.size() == 1 && errs[0].message.find("unexpected text") != std::string::npos);
+    // The default file's documented lines, uncommented, indent every kind of
+    // file as no lines do.
+    const Settings documented = parseSettings(uncommentKeys(Settings::defaultFileText()));
+    for (const char *file : {"a.py", "a.yaml", "a.go", "Makefile", "a.c", "a.txt", "a.ts"})
+        for (const char *text : {"", "if x:\n  y\n", "f() {\n\ta;\n}\n", "    x\n"}) {
+            const Unit d = AutoIndent::detect(toU16(text), file);
+            const Unit r = AutoIndent::resolve(d, file, documented.indentFor(file));
+            CHECK(r.tabs == d.tabs && r.width == d.width);
+            if (r.tabs != d.tabs || r.width != d.width)
+                std::printf("      %s %s: tabs %d width %d, not %d %d\n", file, text, r.tabs,
+                            r.width, d.tabs, d.width);
+        }
+}
+
 void testAutoIndent() {
     testAutoIndentLanguages();
     testAutoIndentDetect();
+    testAutoIndentSettings();
     testAutoIndentPython();
     testAutoIndentElectricPython();
     testAutoIndentBraces();

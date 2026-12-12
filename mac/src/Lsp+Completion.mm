@@ -6,6 +6,7 @@
 // routed from the text view while a list or popup shows, and the
 // signature hint.
 #import "Lsp+Private.h"
+#import "EditingCommands.h"
 #import "SessionLink.h"
 #import "Lsp+CompletionIvars.h"
 #import "SnippetSession.h"
@@ -556,7 +557,7 @@ static const NSTimeInterval kResolveAfterAccept = 1.0;
             if (text[i] != u' ' && text[i] != u'\t') break;
             ctx.indent += text[i];
         }
-        ctx.unit = AutoIndent::detect(text, ctx.filePath).text();
+        ctx.unit = MCIndentUnit(nil, text, _path).text();
     }
     const size_t nl = text.find(u'\n');
     if (nl != std::u16string::npos) ctx.eol = nl > 0 && text[nl - 1] == u'\r' ? u"\r\n" : u"\n";
