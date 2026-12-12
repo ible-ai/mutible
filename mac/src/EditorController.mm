@@ -5,6 +5,7 @@
 #import "EditorController+AgentsIvars.h"
 #import "EditorController+EditCommandsIvars.h"
 #import "EditorController+EditorViewIvars.h"
+#import "EditorController+EmptyWindowIvars.h"
 #import "EditorController+FormatIvars.h"
 #import "EditorController+GitIvars.h"
 #import "EditorController+GroupsIvars.h"
@@ -41,7 +42,18 @@ static Model::Session &MCTabWindows() {
 // window over SSH lists through its host once it has its link:
 // useRemoteSessionLink:, never this Mac's disk at that path).
 - (instancetype)initWithRootPath:(NSString *)path listTree:(BOOL)list {
+    return [self initWithRootPath:path listTree:list noFolder:NO];
+}
+
+// New Window's: on the home folder, unlisted, marked as having no folder
+// before anything notes the folder (EditorController+EmptyWindow.mm).
+- (instancetype)initWithoutFolder {
+    return [self initWithRootPath:NSHomeDirectory() listTree:NO noFolder:YES];
+}
+
+- (instancetype)initWithRootPath:(NSString *)path listTree:(BOOL)list noFolder:(BOOL)noFolder {
     if ((self = [super init])) {
+        _noFolder = noFolder;
         _root = [FileItem new];
         _root.path = path; _root.isDir = YES;
         if (list) [_root loadChildren];

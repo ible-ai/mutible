@@ -36,7 +36,8 @@ found through that list.
   mutible's own list, so the Dock lists them with mutible closed too (a
   folder URL is taken because Info.plist claims public.folder; checked in
   the real bundle). A pick arrives as an odoc at `application:openURLs:`.
-  `applicationDockMenu:` adds New Window and Open Folder…
+  `applicationDockMenu:` adds New Window (an empty window, docs/notes/sessions.md)
+  and Open Folder…
   (`openFolderInNewWindow:`, mutible's folder picker over the window in
   front, then `openURLs:`; the window in front keeps its folder; see "The
   palette, symbols and Go Back"). The first launch seeds the Dock's list from

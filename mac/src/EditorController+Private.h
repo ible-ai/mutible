@@ -416,6 +416,13 @@ typedef NS_ENUM(NSInteger, MCPane) { MCPaneNone, MCPaneEditor, MCPaneBrowser, MC
 - (void)showProcessesForTerminal:(TerminalView *)t job:(pid_t)job;
 @end
 
+// EditorController+EmptyWindow.mm: what the window without a folder shows
+// and how it takes one.
+@interface EditorController (EmptyWindowPrivate)
+- (NSString *)emptyEditorText;        // the editor slot's line with no tab open
+- (void)emptyWindowTakesFolder;       // changeRootTo:, before it moves
+@end
+
 // EditorController+SidebarIcons.mm: the sidebar's row of panel icons
 // (SidebarIcons.h). Layout makes the host; the panels' toggles show what
 // they put in the sidebar through sidebarShowPanelView: and call

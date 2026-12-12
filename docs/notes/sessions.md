@@ -169,7 +169,8 @@ found through that list.
   Problems list with the keyboard; a repeat
   (`isARepeat`) is ignored, so a held Cmd+W closes one thing. Shift+Cmd+W
   closes the window. Cmd+N New File (with no window, opens one), Shift+Cmd+N
-  (outside the tree) and Option+Cmd+N New Window. Reopen Closed Tab (Option+Shift+Cmd+T): the newest of the
+  (outside the tree) and Option+Cmd+N New Window, which opens an empty
+  window (see "New Window is empty" below). Reopen Closed Tab (Option+Shift+Cmd+T): the newest of the
   window's last 50 (`Model::Window`'s closed tabs, each with
   `closedPlaceOf:`'s place, selection, scroll, mode and side page),
   skipping files gone.
@@ -277,6 +278,27 @@ found through that list.
   lists the saving window's files then the others'. Agent preview tabs are left
   out (they were saved until 2026-11-08); the user's preview tab is saved as
   `preview` and comes back as one unless a backup made it dirty.
+- **New Window is empty** (2026-12-12, round 13's W: Shift+Cmd+N opened
+  a second window on the front window's folder, its tabs and all, and the
+  walker opening a window per worktree moved each copy away;
+  `EditorController+EmptyWindow.mm`, `initWithoutFolder`, the
+  `new_window` suite): as VS Code's, a window with no folder. It stands
+  on the home folder (`rootPath`, so a terminal starts there and Open
+  Folder's picker starts there) but `hasNoFolder` keeps everything else
+  off it: the tree lists nothing (`treeTopRows`), the editor's slot says
+  "No folder open. Press ⌘O to open one, or ⌃R for a recent one." (keys
+  from keys.conf), the title is "mutible", Quick Open lists no files, and
+  nothing of it is kept: no folder session (saveSession, restoreSession,
+  the browser's page and the session host's held documents are skipped),
+  no window record (`openWindowsFrontFirst`, `noteWindowClosing`, the
+  restart's list), no recent folder (`rootChanged`), no IDE link folder,
+  and no watcher. AppDelegate's lookups by folder (`controllerRootedAt:`,
+  `controllerContaining:`, Open Recent, the backups' windows) skip it, so
+  opening the home folder or a file in it never lands there by its
+  folder. Open Folder, Open Recent and `mutible -r` move it to a folder
+  through `switchToFolder:`, whose `changeRootTo:` clears the flag
+  (`emptyWindowTakesFolder`) before anything notes the folder. The GTK
+  port's New Window still opens on the same folder.
 - **Every window comes back** (2026-11-16, W1; VS Code's
   window.restoreWindows "all"; `TabSessions::Window`, `tab-sessions:windows`,
   `make guitest SUITES=window_restore`): a launch with no path argument
@@ -328,7 +350,7 @@ found through that list.
   come back into its next ones), and restores it whole: frame, tabs with
   their places and pages, terminal dock with fresh shells, panels, tree.
   None: the folder's session alone, as before. A second window on a
-  folder already open (New Window) takes no record. The Mac's selection offsets are UTF-16 and GTK's code
+  folder already open takes no record. The Mac's selection offsets are UTF-16 and GTK's code
   points: each reads only what it wrote, which stage 3 must settle.
 - **One record on both ports** (2026-11-16, stage 3b): GTK's sessions.json
   keeps the same `TabSessions::Window` list under the key `"windows"`,
