@@ -235,8 +235,9 @@ MC_TAB_PROPERTY(BOOL, diffIsCommit, setDiffIsCommit)
     if (item.action == @selector(openBookmarkAsText:)) return self.canOpenBookmarkAsText;
     if (item.action == @selector(showLineInPDF:)) return self.canShowLineInPDF;
     if (item.action == @selector(toggleSidePreview:)) {
-        item.state = [self sidePreviewShowing] || [self pageSideShowing] ? NSControlStateValueOn
-                                                                          : NSControlStateValueOff;
+        item.state = [self sidePreviewShowing] || [self sidePreviewHeld] || [self pageSideShowing] ||
+                             [self pageSideHeld]
+                         ? NSControlStateValueOn : NSControlStateValueOff;
         return self.canToggleSidePreview;
     }
     if (item.action == @selector(togglePlayback:)) return self.canTogglePlayback;

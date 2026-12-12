@@ -6,7 +6,10 @@
 // the page ticks the source in one undo step; the pane steps aside for
 // another file and for Shift+Cmd+V and comes back with the tab; the bar
 // resizes it and closes it at the right edge; the key closes it from the
-// pane, the keyboard going back to the source; the session remembers it;
+// pane, the keyboard going back to the source; a diff or the review of
+// the changes opened over the source keeps the page beside it (round 13),
+// a box ticked there bringing the source back, and the key closing it from
+// there; another file lets it go; the session remembers it;
 // and closing the tab closes it. Then the owner's report (2026-11-16): a
 // settings file and a Markdown page in one window, switched between many
 // times and at different turns, always show the active tab's text, with
@@ -312,6 +315,92 @@ MC_GUI_SUITE(markdown_side) {
         GCHECK(NSWidth(SourceScroll(c).frame) > 400);   // the source has the slot again
         MCGuiSendKeyToApp(c.window, kKeyV, kCtrlCmd, @"v", @"v");
         GCHECK([c sidePreviewShowing]);
+    });
+
+    // Round 13 (kai): Review Changes opened after the summary took its page
+    // away. A diff, a review or a commit opened over the source keeps the
+    // page beside it, as VS Code's preview stays in its group.
+    MCGuiStep(@"a diff opened over the source: the page stays beside it", ^{
+        MCTab *mdTab = Active(c);
+        NSString *before = [Page(c) copy], *source = [Source(c).string copy];
+        GCHECK([c sidePreviewShowing] && before.length > 0);
+        NSString *diff = @"diff --git a/side.md b/side.md\n--- a/side.md\n+++ b/side.md\n"
+                         @"@@ -1 +1 @@\n-# Old heading\n+# Side heading\n";
+        [c showDiffNamed:@"side.md" path:md data:[diff dataUsingEncoding:NSUTF8StringEncoding]];
+        NSScrollView *diffView = c.diffScroll;
+        MCGuiNote(@"diff %@, pane %@ (shown %d)", NSStringFromRect(diffView.frame),
+                  NSStringFromRect(Side(c).scrollView.frame), Side(c).shown);
+        GCHECK(c.isDiff && Active(c) != mdTab);
+        GCHECK([c sidePreviewHeld] && ![c sidePreviewShowing]);
+        GCHECK(Side(c).shown && !Side(c).scrollView.hidden && !Side(c).divider.hidden);
+        GCHECK([Page(c) isEqualToString:before]);   // the page as it was
+        GCHECK(!diffView.hidden && NSWidth(diffView.frame) > 100 &&
+               NSMaxX(diffView.frame) <= NSMinX(Side(c).scrollView.frame) + 0.5);
+        GCHECK(SourceScroll(c).hidden);
+        // The menu item is on and checked: the key closes it from here.
+        NSMenuItem *item = nil;
+        for (NSMenuItem *top in NSApp.mainMenu.itemArray)
+            for (NSMenuItem *i in top.submenu.itemArray)
+                if (i.action == @selector(toggleSidePreview:)) item = i;
+        GCHECK([c validateMenuItem:item] && item.state == NSControlStateValueOn);
+        GCHECK([(id<NSMenuItemValidation>)NSApp.delegate validateMenuItem:item]);
+        // A box ticked on the held page ticks nothing: its tab comes back.
+        NSTextView *page = Side(c).textView;
+        const NSUInteger box = LinkAt(page, @"mutible-task:4");
+        GCHECK(box != NSNotFound);
+        if (box != NSNotFound)
+            GCHECK([page.delegate textView:page clickedOnLink:@"mutible-task:4" atIndex:box]);
+        GCHECK(Active(c) == mdTab && [c sidePreviewShowing] && SideBySide(c));
+        GCHECK([Source(c).string isEqualToString:source] && !mdTab.dirty);
+        GCHECK([Page(c) containsString:@"Side heading"]);
+    });
+
+    MCGuiStep(@"the review of the changes too; the key closes the page from there", ^{
+        MCTab *mdTab = Active(c);
+        [c showChangeReviewAt:nil staged:NO preview:NO];
+        MCTab *review = Active(c);
+        NSView *pageView = review.page.pageView;
+        MCGuiNote(@"review %@, pane %@", NSStringFromRect(pageView.frame),
+                  NSStringFromRect(Side(c).scrollView.frame));
+        GCHECK(review != mdTab && review.page != nil);
+        GCHECK([c sidePreviewHeld] && Side(c).shown && !Side(c).scrollView.hidden);
+        GCHECK(!pageView.hidden && NSWidth(pageView.frame) > 100 &&
+               NSMaxX(pageView.frame) <= NSMinX(Side(c).scrollView.frame) + 0.5);
+        // From one page to another it stays: the diff, then the review.
+        for (MCTab *t in [c groupTabs])
+            if (t.isDiff && !t.page) [c activateTab:t];
+        GCHECK(Active(c) != review && c.isDiff && [c sidePreviewHeld] && Side(c).shown);
+        [c activateTab:review];
+        GCHECK(Active(c) == review && [c sidePreviewHeld] && Side(c).shown);
+        // Control+Command+V closes it beside the review, which takes the slot.
+        const CGFloat narrow = NSWidth(pageView.frame);
+        [c toggleSidePreview:nil];
+        MCGuiNote(@"review after the close %@", NSStringFromRect(pageView.frame));
+        GCHECK(![c sidePreviewHeld] && Side(c).scrollView.hidden && !mdTab.sidePreview);
+        GCHECK(!pageView.hidden && NSWidth(pageView.frame) > narrow + 100);
+        // Back on the source: no page, as closed; the key brings it back.
+        [c activateTab:mdTab];
+        GCHECK(![c sidePreviewShowing] && Side(c).scrollView.hidden);
+        [c toggleSidePreview:nil];
+        GCHECK([c sidePreviewShowing] && SideBySide(c));
+    });
+
+    MCGuiStep(@"another file after the diff: the page goes", ^{
+        MCTab *mdTab = Active(c);
+        for (MCTab *t in [c groupTabs])
+            if (t.isDiff && !t.page) [c activateTab:t];   // the diff tab
+        GCHECK(c.isDiff && [c sidePreviewHeld]);
+        GCHECK([c showFile:other]);
+        GCHECK(![c sidePreviewHeld] && ![c sidePreviewShowing] && Side(c).scrollView.hidden);
+        GCHECK(Page(c).length == 0);
+        // The diff again: nothing beside it now.
+        for (MCTab *t in [c groupTabs])
+            if (t.isDiff && !t.page) [c activateTab:t];
+        GCHECK(c.isDiff && ![c sidePreviewHeld] && Side(c).scrollView.hidden);
+        for (MCTab *t in [[c groupTabs] copy])
+            if (t.isDiff) [c closeTab:t prompt:NO];
+        GCHECK([c showFile:md]);
+        GCHECK(Active(c) == mdTab && [c sidePreviewShowing] && SideBySide(c));
     });
 
     MCGuiStep(@"the session remembers it", ^{
