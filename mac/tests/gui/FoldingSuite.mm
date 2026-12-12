@@ -103,33 +103,14 @@ MC_GUI_SUITE(folding) {
     MCGuiWait(@"regions for fold.py", 5, ^BOOL { return [folds lineStartsRegion:2]; });
 
     MCGuiStep(@"menu keys: every one once, folding on Control+Command", ^{
-        NSMutableDictionary<NSString *, NSMutableArray *> *keys = [NSMutableDictionary dictionary];
-        __block void (^walk)(NSMenu *);
-        __block __weak void (^weakWalk)(NSMenu *);
-        weakWalk = walk = ^(NSMenu *menu) {
-            for (NSMenuItem *it in menu.itemArray) {
-                if (it.submenu) weakWalk(it.submenu);
-                if (!it.keyEquivalent.length) continue;
-                NSEventModifierFlags m = it.keyEquivalentModifierMask &
-                    (NSEventModifierFlagCommand | NSEventModifierFlagShift |
-                     NSEventModifierFlagOption | NSEventModifierFlagControl);
-                NSString *k = [NSString stringWithFormat:@"%lu:%@", (unsigned long)m,
-                                                         it.keyEquivalent.lowercaseString];
-                if (!keys[k]) keys[k] = [NSMutableArray array];
-                [keys[k] addObject:it.title];
-            }
-        };
-        walk(NSApp.mainMenu);
-        NSUInteger clashes = 0;
+        NSDictionary<NSString *, NSArray<NSString *> *> *keys = MCGuiMenuKeys();
         for (NSString *k in keys)
             if (keys[k].count > 1) {
-                // Hidden second keys share an action and a title, not a clash.
-                NSSet *titles = [NSSet setWithArray:keys[k]];
-                if (titles.count > 1) { clashes++; MCGuiNote(@"clash %@: %@", k, keys[k]); }
+                MCGuiNote(@"clash %@: %@", k, keys[k]);
+                GCHECK(keys[k].count == 1);
             }
-        GCHECK(clashes == 0);
         NSString *(^title)(NSEventModifierFlags, NSString *) = ^NSString *(NSEventModifierFlags m, NSString *k) {
-            return keys[[NSString stringWithFormat:@"%lu:%@", (unsigned long)m, k]].firstObject;
+            return keys[MCGuiMenuKeyName(m, k)].firstObject;
         };
         const NSEventModifierFlags cc = NSEventModifierFlagControl | NSEventModifierFlagCommand;
         const NSEventModifierFlags oc = NSEventModifierFlagOption | NSEventModifierFlagCommand;

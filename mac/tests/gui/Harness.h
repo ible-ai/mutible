@@ -224,6 +224,24 @@ void MCGuiUndoGroup(NSUndoManager *undo, void (^block)(void));
 // `match` takes; nil when none does. The menus keep their keyboard
 // commands in submenus (main.mm), so a check looks through them all.
 NSMenuItem *MCGuiMenuItemWhere(BOOL (^match)(NSMenuItem *item));
+// Every item of the menu bar with a key equivalent mutible gave it, its
+// submenus included, in the order the menus are searched: no alternates,
+// and none of the items AppKit adds itself, which are not mutible's keys to
+// clash: Emoji & Symbols and Start Dictation in the Edit menu (shown in
+// their Globe-key form once a Control+Command key has reached the menu,
+// beside a hidden twin), and the window tiling items macOS 15 and later
+// put in the Window menu on the Globe key with Control (Fill, Center,
+// Return to Previous Size on Fn+Ctrl+R, which is not Open Recent's
+// Ctrl+R). mutible puts no key on the Globe key, and in the Window menu
+// only items whose action is a registry command's count (2026-12-12).
+NSArray<NSMenuItem *> *MCGuiMenuKeyItems(void);
+// A key as MCGuiMenuKeys spells it, "mask:key": the Command, Shift, Option
+// and Control bits of the mask, and an upper-case key as Shift and the
+// lower-case key ("S" is Shift+S).
+NSString *MCGuiMenuKeyName(NSEventModifierFlags mask, NSString *key);
+// Each of those items' keys to the titles of the items on it, one title an
+// item, so two items on a key (a hidden second key included) are two titles.
+NSDictionary<NSString *, NSArray<NSString *> *> *MCGuiMenuKeys(void);
 
 // ---- text geometry
 // Where the text of the line holding character `index` is drawn, in the

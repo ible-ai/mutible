@@ -24,6 +24,7 @@
 #import "Terminal.h"
 #import "TerminalPanel.h"
 #import "Keymap.h"
+#include "Commands.h"
 #include "../../../tests/GuiRetry.h"
 
 // The panel's close without the question (TerminalPanel.mm), for the
@@ -798,6 +799,50 @@ static NSMenuItem *MenuItemWhere(NSMenu *menu, BOOL (^match)(NSMenuItem *)) {
 
 NSMenuItem *MCGuiMenuItemWhere(BOOL (^match)(NSMenuItem *item)) {
     return MenuItemWhere(NSApp.mainMenu, match);
+}
+
+static void MenuKeyItems(NSMenu *menu, BOOL windowMenu, NSMutableArray<NSMenuItem *> *out) {
+    windowMenu = windowMenu || menu == NSApp.windowsMenu;
+    for (NSMenuItem *it in menu.itemArray) {
+        if (it.submenu) MenuKeyItems(it.submenu, windowMenu, out);
+        if (!it.keyEquivalent.length || it.isAlternate) continue;
+        if (it.action == NSSelectorFromString(@"orderFrontCharacterPalette:") ||
+            it.action == NSSelectorFromString(@"startDictation:"))
+            continue;
+        if (it.keyEquivalentModifierMask & NSEventModifierFlagFunction) continue;   // tiling
+        // In the Window menu, only the registry's rows (Minimize, Zoom, Bring
+        // All to Front) are mutible's: AppKit fills in the rest.
+        if (windowMenu && (!it.action || !Commands::findBySelector(
+                                             NSStringFromSelector(it.action).UTF8String, (int)it.tag)))
+            continue;
+        [out addObject:it];
+    }
+}
+
+NSArray<NSMenuItem *> *MCGuiMenuKeyItems(void) {
+    NSMutableArray<NSMenuItem *> *items = [NSMutableArray array];
+    MenuKeyItems(NSApp.mainMenu, NO, items);
+    return items;
+}
+
+NSString *MCGuiMenuKeyName(NSEventModifierFlags mask, NSString *key) {
+    NSEventModifierFlags m = mask & (NSEventModifierFlagCommand | NSEventModifierFlagShift |
+                                     NSEventModifierFlagOption | NSEventModifierFlagControl);
+    if (![key.lowercaseString isEqualToString:key]) {
+        m |= NSEventModifierFlagShift;
+        key = key.lowercaseString;
+    }
+    return [NSString stringWithFormat:@"%lu:%@", (unsigned long)m, key];
+}
+
+NSDictionary<NSString *, NSArray<NSString *> *> *MCGuiMenuKeys(void) {
+    NSMutableDictionary<NSString *, NSMutableArray<NSString *> *> *keys = [NSMutableDictionary dictionary];
+    for (NSMenuItem *it in MCGuiMenuKeyItems()) {
+        NSString *k = MCGuiMenuKeyName(it.keyEquivalentModifierMask, it.keyEquivalent);
+        if (!keys[k]) keys[k] = [NSMutableArray array];
+        [keys[k] addObject:it.title];
+    }
+    return keys;
 }
 
 // ------------------------------------------------------------ processes

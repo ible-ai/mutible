@@ -155,9 +155,11 @@ container (PanelHost, laid out by hand in layoutContainer)
   Minimize's Cmd+M breaks "Plain keys first" (main.mm) after Problems'
   Shift+Cmd+M; the keymap suite exempts it, as nothing synthesizes Cmd+M.
   On macOS 15 and later AppKit adds its tiling items there (Fill, Center,
-  Return to Previous Size) on the Globe key with Control; the keymap
-  suite leaves out items with the Function modifier (Fn+Ctrl+R is not
-  Open Recent's Ctrl+R). While the terminal or the
+  Return to Previous Size) on the Globe key with Control; the GUI
+  checks that look for two items on one key read the menus through the
+  harness's `MCGuiMenuKeys`, which leaves out items with the Function
+  modifier (Fn+Ctrl+R is not Open Recent's Ctrl+R) and, in the Window
+  menu, any item whose action is not a registry command's. While the terminal or the
   browser has the keyboard, its title (the active terminal's `title`, the
   page's `pageTitle`) instead; any other pane (the tree, the git panel,
   problems) keeps the document's. It is set by `updateTitle`, by KVO on

@@ -64,24 +64,6 @@ BOOL CtrlShiftMinus(EditorController *c) {
                                nil, nil);
 }
 
-void CollectKeys(NSMenu *menu, NSMutableDictionary<NSString *, NSMutableArray *> *out) {
-    for (NSMenuItem *item in menu.itemArray) {
-        if (item.submenu) CollectKeys(item.submenu, out);
-        if (!item.keyEquivalent.length || item.isAlternate) continue;
-        NSEventModifierFlags m = item.keyEquivalentModifierMask &
-            (NSEventModifierFlagCommand | NSEventModifierFlagShift | NSEventModifierFlagOption |
-             NSEventModifierFlagControl);
-        NSString *key = item.keyEquivalent;
-        if (![key.lowercaseString isEqualToString:key]) {
-            m |= NSEventModifierFlagShift;
-            key = key.lowercaseString;
-        }
-        NSString *k = [NSString stringWithFormat:@"%lu:%@", (unsigned long)m, key];
-        if (!out[k]) out[k] = [NSMutableArray array];
-        if (![out[k] containsObject:item.title]) [out[k] addObject:item.title];
-    }
-}
-
 NSString *const kShapes =
     @"\"\"\"Shapes.\"\"\"\n"                        // 1
     @"import math\n"                                // 2
@@ -150,8 +132,7 @@ MC_GUI_SUITE(symbols) {
     });
 
     MCGuiStep(@"every key is claimed once, and the new ones are free of clashes", ^{
-        NSMutableDictionary<NSString *, NSMutableArray *> *keys = [NSMutableDictionary dictionary];
-        CollectKeys(NSApp.mainMenu, keys);
+        NSDictionary<NSString *, NSArray<NSString *> *> *keys = MCGuiMenuKeys();
         for (NSString *k in keys) {
             NSArray *titles = keys[k];
             if (titles.count > 1) MCGuiNote(@"key %@ is on %@", k, titles);
