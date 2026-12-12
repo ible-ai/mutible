@@ -8,6 +8,7 @@
 #import "LayoutCatchUp.h"
 #import "SpellMarks.h"
 #import "SessionLink.h"
+#import "EditorPanes.h"
 #include "UndoHistory.h"
 #include <os/log.h>
 
@@ -635,6 +636,13 @@ static BOOL MCIsSpellingMenu(NSMenu *submenu) {
 
 - (void)scrollWheel:(NSEvent *)event {
     if (self.onScrolled) self.onScrolled();
+    // A read-only view is a page (the Markdown preview, a notebook, a
+    // message): a mouse wheel's line moves it as far as a web page's
+    // (MCPageWheelLineScroll, 4 times NSScrollView's); the source keeps
+    // NSScrollView's. Set per event: the view goes between the two.
+    NSScrollView *sv = self.enclosingScrollView;
+    const CGFloat line = self.editable ? MCDefaultWheelLineScroll : MCPageWheelLineScroll;
+    if (sv && sv.verticalLineScroll != line) sv.verticalLineScroll = line;
     [super scrollWheel:event];
 }
 

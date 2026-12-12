@@ -84,6 +84,9 @@
 }
 @end
 
+const CGFloat MCPageWheelLineScroll = 40;
+const CGFloat MCDefaultWheelLineScroll = 10;
+
 @implementation PanelScrollView {
     NSView *_backdrop;
 }
