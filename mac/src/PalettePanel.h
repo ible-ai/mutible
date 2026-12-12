@@ -131,4 +131,9 @@ NSInteger MCCommandPaletteSelection(NSView *palette);
 // For tests: the pointer moved over a row (index into the labels), as a
 // mouseMoved: over the list delivers it.
 void MCCommandPaletteHoverRow(NSView *palette, NSInteger row);
+// Listed: the folder read since the palette opened. Shows files: a list
+// on show, the last listing of the folder while it is read again.
 BOOL MCCommandPaletteFilesListed(NSView *palette);
+BOOL MCCommandPaletteShowsFiles(NSView *palette);
+// Test hook: seconds each Quick Open walk of the folder waits first.
+extern double MCPaletteListingDelay;
