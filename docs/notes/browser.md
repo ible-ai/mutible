@@ -122,6 +122,14 @@ found through that list.
   Folder footer, and has none now. The tree already hid every dot name
   until Show Hidden Files (Ctrl+Shift+.), and a save selects nothing in
   it.
+- **A fresh pane opens empty** (2026-12-12, round 13): Toggle Browser
+  (and Cmd+3, which calls it) makes the pane with an empty tab, the
+  keyboard in its address bar, as New Browser Tab, a session's restore,
+  a bookmark and an agent's page already did; it loaded DuckDuckGo
+  before, and a walker waited for a search page to type over. There is
+  no home page setting. Linux still loads DuckDuckGo
+  (`MUTIBLE_BROWSER_HOME` in `linux/src/main.cpp`). Checked in
+  `browser_tabs`' first steps.
 - **The address bar** (2026-11-15, `PageCheck::typedAddress`,
   `page:typed-address`, the `browser_tabs` suite): one line
   (`usesSingleLineMode`, not wrapping, truncated in the middle while not
