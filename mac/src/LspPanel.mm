@@ -123,8 +123,18 @@ static NSTextField *Label(NSString *text, NSFont *font, NSColor *color, BOOL wra
 static NSFont *Mono(void) { return MCMonoFont(11, NSFontWeightRegular); }
 static NSFont *Small(void) { return [NSFont systemFontOfSize:11]; }
 
+// The cards' page, top down, in the popover's scroll view.
+@interface MCServersPage : NSView
+@end
+@implementation MCServersPage
+- (BOOL)isFlipped { return YES; }
+@end
+
 @interface MCServersController : NSViewController
 - (instancetype)initWithSession:(LspSession *)session;
+// The tallest the popover may be (MCLanguageServersMaxHeight); 0 for no
+// limit. Taller cards scroll.
+@property(nonatomic) CGFloat maxHeight;
 @property(nonatomic, copy) void (^onChooseInterpreter)(void);
 @property(nonatomic, copy) void (^onRunInTerminal)(NSString *command);
 @end
@@ -291,6 +301,12 @@ static NSFont *Small(void) { return [NSFont systemFontOfSize:11]; }
 
 - (void)rebuild {
     LspSession *session = _session;
+    // Rebuilt on every change of a server (progress too): the list stays
+    // where it was scrolled.
+    NSScrollView *old = nil;
+    for (NSView *v in self.view.subviews)
+        if ([v isKindOfClass:NSScrollView.class]) old = (NSScrollView *)v;
+    const NSPoint scrolled = old ? old.contentView.bounds.origin : NSZeroPoint;
     for (NSView *v in [self.view.subviews copy]) [v removeFromSuperview];
     NSStackView *stack = [NSStackView new];
     stack.orientation = NSUserInterfaceLayoutOrientationVertical;
@@ -385,17 +401,35 @@ static NSFont *Small(void) { return [NSFont systemFontOfSize:11]; }
     [stack addArrangedSubview:note];
     [stack addArrangedSubview:settings];
 
-    [self.view addSubview:stack];
+    // The cards in a page that scrolls, so a long list (round 13: a
+    // TypeScript card past the top of the screen) stays within the
+    // screen: the popover is as tall as the page, up to maxHeight.
+    MCServersPage *page = [[MCServersPage alloc] initWithFrame:NSZeroRect];
+    [page addSubview:stack];
     [NSLayoutConstraint activateConstraints:@[
-        [stack.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
-        [stack.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
-        [stack.topAnchor constraintEqualToAnchor:self.view.topAnchor],
+        [stack.leadingAnchor constraintEqualToAnchor:page.leadingAnchor],
+        [stack.topAnchor constraintEqualToAnchor:page.topAnchor],
         [stack.widthAnchor constraintEqualToConstant:kPanelWidth],
     ]];
     NSSize size = stack.fittingSize;
     size.width = kPanelWidth;
-    [self.view setFrameSize:size];
-    self.preferredContentSize = size;
+    page.frame = NSMakeRect(0, 0, size.width, size.height);
+    [page layoutSubtreeIfNeeded];
+    const CGFloat shown = self.maxHeight > 0 ? MIN(size.height, floor(self.maxHeight))
+                                             : size.height;
+    NSScrollView *scroll =
+        [[NSScrollView alloc] initWithFrame:NSMakeRect(0, 0, kPanelWidth, shown)];
+    scroll.drawsBackground = NO;
+    scroll.borderType = NSNoBorder;
+    scroll.hasVerticalScroller = size.height > shown;
+    scroll.scrollerStyle = NSScrollerStyleOverlay;   // the cards keep their width
+    scroll.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    scroll.documentView = page;
+    [self.view setFrameSize:NSMakeSize(kPanelWidth, shown)];
+    [self.view addSubview:scroll];
+    if (scrolled.y > 0)
+        [page scrollPoint:NSMakePoint(0, MIN(scrolled.y, MAX(0, size.height - shown)))];
+    self.preferredContentSize = NSMakeSize(kPanelWidth, shown);
 }
 
 - (void)restart:(NSButton *)sender { [_session restartServer:sender.identifier]; }
@@ -429,12 +463,34 @@ static NSFont *Small(void) { return [NSFont systemFontOfSize:11]; }
 static NSPopover *gServersPopover;
 
 NSView *MCLanguageServersView(LspSession *session, void (^runInTerminal)(NSString *)) {
+    return MCLanguageServersViewFitting(session, runInTerminal, 0);
+}
+
+NSView *MCLanguageServersViewFitting(LspSession *session, void (^runInTerminal)(NSString *),
+                                     CGFloat maxHeight) {
     static MCServersController *keep;
     keep = [[MCServersController alloc] initWithSession:session];
     keep.onRunInTerminal = runInTerminal;
+    keep.maxHeight = maxHeight;
     NSView *v = keep.view;
     v.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
     return v;
+}
+
+// The room on the screen above or below `anchor` (the status item), the
+// side with more, less the popover's arrow and a margin: the popover goes
+// on that side and its list scrolls beyond it.
+CGFloat MCLanguageServersMaxHeight(NSView *anchor) {
+    NSWindow *w = anchor.window;
+    NSScreen *screen = w.screen ?: NSScreen.mainScreen;
+    if (!w || !screen) return 0;
+    const NSRect at = [w convertRectToScreen:[anchor convertRect:anchor.bounds toView:nil]];
+    const NSRect room = screen.visibleFrame;
+    const CGFloat margin = 30;   // the arrow, and a gap from the menu bar or the Dock
+    const CGFloat above = NSMaxY(room) - NSMaxY(at) - margin;
+    const CGFloat below = NSMinY(at) - NSMinY(room) - margin;
+    // A window partly off the screen still gets a popover that fits it.
+    return MIN(MAX(MAX(above, below), 160), NSHeight(room) - 2 * margin);
 }
 
 void MCShowLanguageServers(LspSession *session, NSView *view,
@@ -459,6 +515,7 @@ void MCShowLanguageServers(LspSession *session, NSView *view,
             [gServersPopover close];
             runInTerminal(command);
         };
+    vc.maxHeight = MCLanguageServersMaxHeight(view);
     gServersPopover = [NSPopover new];
     gServersPopover.behavior = NSPopoverBehaviorTransient;
     gServersPopover.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
