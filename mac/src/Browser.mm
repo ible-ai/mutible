@@ -6,6 +6,7 @@
 #import "Appearance.h"
 #import "Bookmarks.h"
 #import "BrowserPages.h"
+#import "BrowserReload.h"
 #import "Keymap.h"
 #import "PageZoom.h"
 #import "TabStrip.h"
@@ -176,6 +177,7 @@ static const NSUInteger kMaxBrowserStates = 4 * 1024 * 1024;
 @property(nonatomic, strong) NSButton    *closeAgent;
 @property(nonatomic, strong) NSTextField *zoomLabel;
 @property(nonatomic) NSUInteger zoomLabelGeneration;
+@property(nonatomic, strong, readwrite) MCBrowserReload *pageReload;
 @end
 
 static void *kTitleContext = &kTitleContext;
@@ -349,6 +351,14 @@ static id MCRecordFromData(NSData *data, BOOL archived) {
         [[NSNotificationCenter defaultCenter]
             addObserver:self selector:@selector(applySettings)
                    name:MCSettingsDidChangeNotification object:nil];
+        // The user's live pages follow their files (BrowserReload.h).
+        __weak BrowserView *weakSelf = self;
+        _pageReload = [[MCBrowserReload alloc]
+            initWithPages:^NSArray<WKWebView *> *{ return [weakSelf liveUserPages]; }
+                     root:^NSString *{
+                         BrowserView *s = weakSelf;
+                         return s.folderForAddresses ? s.folderForAddresses() : nil;
+                     }];
         [_tabs addObject:[self makeTab]];
         [self selectTab:0];
         [self navigateToString:url];
@@ -356,8 +366,16 @@ static id MCRecordFromData(NSData *data, BOOL archived) {
     return self;
 }
 
+- (NSArray<WKWebView *> *)liveUserPages {
+    NSMutableArray *out = [NSMutableArray array];
+    for (MCBrowserTab *t in _tabs)
+        if (t.web) [out addObject:t.web];
+    return out;
+}
+
 - (void)dealloc {
     [[NSNotificationCenter defaultCenter] removeObserver:self];
+    [_pageReload stop];
     for (MCBrowserTab *t in _tabs) [self suspendWebOf:t keepRecord:NO];
     [self.agentProbe detach];
 }
@@ -660,6 +678,7 @@ static const CGFloat kBrowserBarHeight = 36;
     [web removeFromSuperview];
     t.web = nil;
     t.probe.webView = nil;
+    [_pageReload pagesChanged];   // its folders are no longer watched
 }
 
 - (void)discardTab:(MCBrowserTab *)t { [self suspendWebOf:t keepRecord:NO]; }
@@ -1514,6 +1533,7 @@ static BOOL MCCommandHeld(void) {
         const CGFloat z = [self rememberedZoomFor:wv.URL];
         if (fabs(wv.pageZoom - z) > 0.001) wv.pageZoom = z;
         [self reloadStrip];
+        [_pageReload pagesChanged];   // the page's own folder, until it loads
     }
     if (wv == self.shownWeb) {
         [self updateToolbar];
@@ -1606,6 +1626,7 @@ static NSString *MCZoomSite(NSURL *u) {
 
 - (void)webView:(WKWebView *)wv didFinishNavigation:(WKNavigation *)nav {
     [[self probeFor:wv] noteFinish:nav];
+    if ([self tabFor:wv]) [_pageReload pageFinished:wv];
     if (wv == self.shownWeb) [self updateToolbar];
 }
 

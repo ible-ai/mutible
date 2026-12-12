@@ -194,7 +194,9 @@ goes here first, with tests; the GUI only displays it.
   (symbols without a server), `NavHistory` (Back and Forward), `InlineAgent`,
   `ChangeRequest`, `ControlProtocol` (the control channel and the command
   line's parsing), `SideBySide` (diff rows), `PageCheck` (agents checking
-  pages: addresses, the origin limit, the console record).
+  pages: addresses, the origin limit, the console record), `PageReload`
+  (which changes on disk reload a browser page: a file page's files, a
+  local server's page by its address paths).
 - `ProcessEnv` (the environment as an immutable snapshot and a child's
   explicit envp, so threads that start programs never read `environ`;
   docs/notes/build.md).
@@ -281,7 +283,9 @@ goes here first, with tests; the GUI only displays it.
   its source), `PageSidePane` (the split for a LaTeX or HTML page beside
   its source).
 - `EditorMirror` (the split editor's group without the keyboard).
-- `Browser` (with `MCKeyboardWindow`), `Bookmarks` (the bookmark folder,
+- `Browser` (with `MCKeyboardWindow`), `BrowserReload` (the pane's pages
+  reloading when their files change: an FSEvents stream with file events
+  on the folders `PageReload` names, the place kept), `Bookmarks` (the bookmark folder,
   reading and writing bookmark files), `TabStrip`, `Search` (Find in Folder and
   TODOs window), `GitPanel`, `ChangeReviewPage` (every uncommitted change in
   one tab), `GitGutter` (change bars), `StatusBranchItem` (the status

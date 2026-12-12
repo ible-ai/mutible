@@ -26,6 +26,7 @@
 #include "TerminalLayout.h"
 #include "RightAreaLayout.h"
 #include "BrowserTabs.h"
+#include "PageReload.h"
 #include "WebBookmark.h"
 #include "Formatter.h"
 #include "InstallHints.h"
@@ -11981,6 +11982,7 @@ static void testMultiCaretOccurrences() {
 #include "terminal_exit_tests.inc"
 #include "right_area_tests.inc"
 #include "browser_tabs_tests.inc"
+#include "page_reload_tests.inc"
 #include "bookmark_tests.inc"
 #include "snippet_tests.inc"
 #include "terminal_vt_tests.inc"
@@ -12070,6 +12072,7 @@ int main() {
     testGettingAround();
     testAdjustSettings();
     testBrowserTabs();
+    testPageReload();
     testMultiSelect();
     testWebBookmarks();
     testSnippets();

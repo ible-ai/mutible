@@ -122,6 +122,35 @@ found through that list.
   Folder footer, and has none now. The tree already hid every dot name
   until Show Hidden Files (Ctrl+Shift+.), and a save selects nothing in
   it.
+- **Pages follow their files** (2026-12-12, round 13 task 10, where both
+  mutible walkers reloaded an agent's dashboard by hand; `PageReload.{h,cpp}`,
+  `pagereload:*`, `BrowserReload.{h,mm}`, `make guitest
+  SUITES=browser_reload`): every live user tab's page is described by the
+  core from its address and its Resource Timing entries (read in the
+  client world once it loads and again on each change, so a file fetched
+  later counts). A file page follows its file, its file:// resources and
+  a stylesheet, script, data file or picture directly beside it (WebKit
+  may not list a file:// resource); a page on localhost, 127.0.0.1, [::1]
+  or a .localhost name follows any file under the window's folder whose
+  path ends with its address path or a same-origin resource's ("/" is
+  "/index.html"), outside .git and node_modules, since which folder the
+  server serves is not known. A page that loaded Vite's client,
+  webpack-dev-server, livereload or browser-sync is left to its server.
+  `MCBrowserReload` keeps one FSEvents stream (file events, 0.2 s) on the
+  merged folders, made only while a live page has any, and restarted when
+  they change (a commit, a finish, a tab let go). A reload is
+  `reloadFromOrigin` with `toolbarNavigation` off (never takes the
+  keyboard), the place read first and put back after the load with
+  `MCHtmlPage`'s retry loop (WebKit's own restore was lost there). The
+  agent page is not followed; `mutible browse` reloads it. Not the HTML
+  file viewer's mechanism: that one follows the open tab's file through
+  the editor's disk check, which knows nothing of the pane's pages. The
+  localhost rule can reload on an unrelated file of the same name (two
+  index.html files in the folder): a reload in place, so harmless. A
+  page still loading is never reloaded: during a provisional navigation
+  `URL` is already the new page's while the old document answers the
+  resource read, and a reload then cancelled the navigation the user had
+  asked for (a file written just as they opened another page).
 - **The address bar** (2026-11-15, `PageCheck::typedAddress`,
   `page:typed-address`, the `browser_tabs` suite): one line
   (`usesSingleLineMode`, not wrapping, truncated in the middle while not
@@ -151,5 +180,6 @@ Each trap's first sentence, in the order it appears above; the whole
 text is in place in its section.
 
 - The browser pane: sessions, tabs, bookmarks, the address bar, find: Harness traps: a Command key in a focused web view goes to the page and comes back to the menus a moment later (wait for it);
+- Pages follow their files: never reload a page that is loading; its `URL` is already the next page's, and the reload cancels that navigation.
 - Bookmarks per workspace: `revealPath:andOpen:NO` widens the tree's focus and, for a hidden `.mutible` path, selects the folder where the way ends; a saved bookmark is revealed only when the tree shows it, with `widen:NO`.
 - Bookmarks per workspace (Linux): GtkPopoverMenu names a submenu's page by its label and opens the first of two alike, so Shared > Reading > Move to This Workspace showed Shared's own list: a label met again in one menu gets zero-width spaces after it.
