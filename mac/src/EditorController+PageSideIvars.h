@@ -15,5 +15,7 @@
     // An HTML file's page beside its source, showing the buffer as typed:
     // the window's one, as the editor's text view is.
     MCHtmlPage *_sideHtml;
+    __weak MCTab *_sideHtmlTab;   // whose buffer it shows, nil for none
+    BOOL _pageSideBesidePage;     // laid out beside a diff (pageSideHeld)
 }
 @end

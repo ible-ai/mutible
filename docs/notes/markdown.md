@@ -257,6 +257,23 @@ found through that list.
   a page older than the buffer (`renderedSource`) renders first and acts on
   nothing (`catchUpSidePage`). `lastRenderCpuMilliseconds` is what the
   suite bounds (under 10 ms at 1,200 lines, 30 at 20,000).
+  **Beside a diff** (2026-12-12, round 13's kai: Review Changes opened
+  after the summary took its page away): a tab with no source of its own
+  (`isDiff`: the review page, a git diff, a commit, a comparison) shown
+  in the group holding the tab whose page was beside its source keeps
+  that page at its right (`sidePreviewHeld`; relayoutRightArea calls
+  `layoutSidePreviewBesidePageIn:` before the pages take `editorRect`).
+  The page is the one rendered when its tab left (`sidePreviewTabWillLeave:`
+  no longer drops it; the next layout does, unless held): it follows no
+  source, nothing re-renders it (every render path asks
+  `sidePreviewShowing`, which wants the tab active), and a task box or a
+  `<details>` click, or a double-click, brings its tab back
+  (`bringBackHeldSidePreviewTab`) instead of editing a source not on
+  show. Control+Command+V, the bar, and the pane's Close act on the held
+  tab. HTML's page does the same (`pageSideHeld`, `_sideHtmlTab`,
+  EditorController+PageSide.mm; the page is emptied by the layout that
+  lets it go, so a video stops); a LaTeX page is its tab's own preview
+  and goes with it. `markdown_side` checks it.
   The pane steps aside while its tab shows the full preview, so the two
   pages never show at once and share the per-render state (`_awaitedMath`,
   `_awaitedWebImages`, the Mermaid page); arrivals go through
