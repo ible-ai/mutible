@@ -47,6 +47,7 @@ BOOL MCPathAtOrBelow(NSString *path, FileItem *folder) {
 }
 
 - (NSArray<FileItem *> *)treeTopRows {
+    if (self.hasNoFolder) return @[];   // New Window's: nothing listed until Open Folder
     if (_treeFocusItems.count > 1) return _treeFocusItems;
     return [self childrenOf:[self treeTop]];
 }

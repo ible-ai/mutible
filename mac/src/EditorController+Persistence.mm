@@ -78,7 +78,7 @@ static std::vector<std::string> MCTreeFocusList(NSArray<NSString *> *folders) {
 }
 
 - (void)saveSession {
-    if (![self sessionsEnabled] || !_root.path) return;
+    if (![self sessionsEnabled] || !_root.path || self.hasNoFolder) return;
     // The file on show, or with a diff on show the file shown last.
     // An agent's preview tab is left out, so it is never the one on show.
     MCTab *shown = _activeTab.currentPath && !_activeTab.agentPreview ? _activeTab : nil;
@@ -477,7 +477,9 @@ static NSDictionary *MCGroupsState(const EditorTabs::GroupsSession &g) {
                                                                   : nil;
     NSMutableArray<EditorController *> *open = [NSMutableArray array];
     for (EditorController *c in all.reverseObjectEnumerator)
-        if ([c isKindOfClass:EditorController.class] && !c->_closing && c.window && c.rootPath)
+        // A window with no folder (New Window) is not brought back.
+        if ([c isKindOfClass:EditorController.class] && !c->_closing && c.window && c.rootPath &&
+            !c.hasNoFolder)
             [open addObject:c];
     NSArray<NSWindow *> *stack = NSApp.orderedWindows;
     NSWindow *key = NSApp.keyWindow ?: NSApp.mainWindow;
@@ -513,6 +515,15 @@ static void MCWriteOpenWindows(const std::vector<TabSessions::Window> &list) {
     [NSObject cancelPreviousPerformRequestsWithTarget:EditorController.class
                                              selector:@selector(saveOpenWindows) object:nil];
     NSMutableArray<EditorController *> *open = [[EditorController openWindowsFrontFirst] mutableCopy];
+    // A window with no folder leaves no record: the others are written as
+    // they are (none: the record stays as it was).
+    if (self.hasNoFolder) {
+        std::vector<TabSessions::Window> others;
+        for (EditorController *c in open)
+            if (c != self) others.push_back([c windowRecordNow]);
+        MCWriteOpenWindows(others);
+        return;
+    }
     if (![open containsObject:self]) [open insertObject:self atIndex:0];
     std::vector<TabSessions::Window> list;
     size_t mine = 0;

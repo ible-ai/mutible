@@ -238,7 +238,7 @@ static NSUInteger MCCloseOfferedDiffs(EditorController *c, NSString *name);
 // Code compares without resolving links.
 - (NSArray<NSString *> *)workspaceFolders {
     NSString *root = self.controller.rootPath;
-    if (!root.length) return @[];
+    if (!root.length || self.controller.hasNoFolder) return @[];   // New Window's has none
     NSString *real = root.stringByResolvingSymlinksInPath;
     char buf[PATH_MAX];
     NSString *rp = realpath(root.fileSystemRepresentation, buf) ? [NSString stringWithUTF8String:buf] : nil;
