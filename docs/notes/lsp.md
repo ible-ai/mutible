@@ -488,7 +488,10 @@ click elsewhere in the window cancels. Checked by `lsp_popups`.
 - **Hover**: 0.4 s on a non-blank character (`characterIndexUnderPoint:` checks
   the character's own box) shows `MCHoverPopup`, a non-key child panel,
   diagnostics first, Markdown asked for first (the pyrights sent plain text
-  otherwise). Option+Cmd+I shows it at the caret.
+  otherwise). Option+Cmd+I shows it at the caret. On a web address with no
+  diagnostic nothing is asked: the rest shows "⌘-click to open" there
+  (`EditorUrls`, 2026-12-13), and `mouseDown:` gives a ⌘-click on one to
+  it before `onCommandClick`, go to definition's.
 - **Definition**: dropped unless generation, document and selection are as
   asked (`detachDocument` bumps them). Targets are respelled in the root's
   form. Trap: `stringByResolvingSymlinksInPath` turns /private/tmp into /tmp;

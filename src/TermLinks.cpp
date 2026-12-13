@@ -1,6 +1,7 @@
 // TermLinks.cpp — see TermLinks.h.
 #include "TermLinks.h"
 
+#include <algorithm>
 #include <cctype>
 
 namespace TermLinks {
@@ -284,6 +285,86 @@ bool urlAt(const std::string& s, size_t offset, Link& out) {
         }
     }
     return false;
+}
+
+namespace {
+
+// The character starting at unit `i` of `t`, as UTF-8 at the end of `out`;
+// returns its units (a lone surrogate is one, and becomes U+FFFD).
+size_t appendUtf8(std::string& out, const std::u16string& t, size_t i) {
+    char32_t c = t[i];
+    size_t units = 1;
+    if (c >= 0xD800 && c < 0xE000) {
+        const bool pair = c < 0xDC00 && i + 1 < t.size() && t[i + 1] >= 0xDC00 && t[i + 1] < 0xE000;
+        if (pair) {
+            c = 0x10000 + ((c - 0xD800) << 10) + (t[i + 1] - 0xDC00);
+            units = 2;
+        } else {
+            c = 0xFFFD;
+        }
+    }
+    if (c < 0x80) {
+        out += (char)c;
+    } else if (c < 0x800) {
+        out += (char)(0xC0 | (c >> 6));
+        out += (char)(0x80 | (c & 0x3F));
+    } else if (c < 0x10000) {
+        out += (char)(0xE0 | (c >> 12));
+        out += (char)(0x80 | ((c >> 6) & 0x3F));
+        out += (char)(0x80 | (c & 0x3F));
+    } else {
+        out += (char)(0xF0 | (c >> 18));
+        out += (char)(0x80 | ((c >> 12) & 0x3F));
+        out += (char)(0x80 | ((c >> 6) & 0x3F));
+        out += (char)(0x80 | (c & 0x3F));
+    }
+    return units;
+}
+
+}  // namespace
+
+bool urlAt(size_t length, const Utf16Reader& read, size_t offset, Link& out) {
+    if (offset >= length) return false;
+    const size_t reach = kUrlReach + 1;
+    const size_t from = offset > reach ? offset - reach : 0;
+    const size_t to = length - offset > reach ? offset + reach + 1 : length;
+    std::u16string piece(to - from, u'\0');
+    read(from, piece.size(), &piece[0]);
+    // The run around the offset that holds no blank and no line break, the
+    // only characters a URL in it can be made of. Its units are never more
+    // than its bytes, so a side longer than the reach in units is in bytes.
+    const auto ends = [](char16_t c) {
+        return c == u' ' || c == u'\t' || c == u'\n' || c == u'\r' || c == 0x2028 || c == 0x2029;
+    };
+    const size_t at = offset - from;
+    if (ends(piece[at])) return false;
+    size_t a = at, b = at;
+    while (a > 0 && !ends(piece[a - 1])) a--;
+    while (b < piece.size() && !ends(piece[b])) b++;
+    if (at - a > kUrlReach || b - at > kUrlReach) return false;
+    const std::u16string run = piece.substr(a, b - a);
+    // The run in UTF-8, and the byte each of its units starts at (both
+    // halves of a pair at the pair's).
+    std::string bytes;
+    std::vector<size_t> byteOf;
+    byteOf.reserve(run.size() + 1);
+    for (size_t i = 0; i < run.size();) {
+        const size_t byte = bytes.size();
+        const size_t units = appendUtf8(bytes, run, i);
+        byteOf.insert(byteOf.end(), units, byte);
+        i += units;
+    }
+    byteOf.push_back(bytes.size());
+    Link l;
+    if (!urlAt(bytes, byteOf[at - a], l)) return false;
+    const auto unitAt = [&](size_t byte) {
+        return (size_t)(std::lower_bound(byteOf.begin(), byteOf.end(), byte) - byteOf.begin());
+    };
+    const size_t first = unitAt(l.start), last = unitAt(l.start + l.length);
+    l.start = from + a + first;
+    l.length = last - first;
+    out = l;
+    return true;
 }
 
 }  // namespace TermLinks

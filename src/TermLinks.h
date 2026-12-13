@@ -1,14 +1,15 @@
 // TermLinks.h — pure C++. Finds what is clickable in a line of terminal
 // output: URLs, and file references such as `src/foo.cpp:42:7` from a
 // compiler, `File "app.py", line 12` from Python, or `foo.ts(42,7)` from
-// TypeScript and MSVC. The editor's Ctrl+click on a web address in the
-// text (urlAt) reads the same URLs.
+// TypeScript and MSVC. The editor's Ctrl+click (⌘-click on the Mac) on a
+// web address in the text (urlAt) reads the same URLs.
 //
 // It only reads text. Whether a path names a real file depends on where the
 // shell was, so each port resolves a FileLink against the shell's directory
 // and the project root and drops the ones that do not exist.
 #pragma once
 #include <cstddef>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -44,6 +45,16 @@ const Link* at(const std::vector<Link>& links, size_t offset);
 // (or more than kUrlReach bytes after).
 constexpr size_t kUrlReach = 8192;
 bool urlAt(const std::string& line, size_t offset, Link& out);
+
+// The same over a whole text in UTF-16, for a port whose text view counts
+// those units (the Mac): `length` units, which `read` copies out
+// (out[0, n) from `start`), and an offset into them; `out`'s start and
+// length are units of the text too, never half a surrogate pair. One read of
+// at most kUrlReach + 1 units either side of the offset is made, however
+// long the text or its line. A line ends at \n, \r, U+2028 and U+2029, where
+// a text view breaks it.
+using Utf16Reader = std::function<void(size_t start, size_t n, char16_t* out)>;
+bool urlAt(size_t length, const Utf16Reader& read, size_t offset, Link& out);
 
 // What an OSC 8 hyperlink's address opens (TerminalScreen keeps the
 // address): an http or https address is a Url with the address as its
