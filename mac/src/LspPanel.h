@@ -23,9 +23,17 @@ void MCShowLanguageServers(LspSession *session, NSView *view,
 // Select Python Interpreter, as a sheet on `window`.
 void MCChoosePythonInterpreter(LspSession *session, NSWindow *window);
 
-// Test hooks. The popover's content, built but not shown.
+// The popover's height at most beside `view`: the screen's visible frame's
+// room on the roomier side, less the arrow (its list scrolls past that).
+CGFloat MCLanguageServersMaxHeight(NSView *view);
+
+// Test hooks. The popover's content, built but not shown; the second at
+// most `maxHeight` tall (0 for no limit), its cards in a scroll view.
 NSView *MCLanguageServersView(LspSession *session,
                               void (^runInTerminal)(NSString *command));
+NSView *MCLanguageServersViewFitting(LspSession *session,
+                                     void (^runInTerminal)(NSString *command),
+                                     CGFloat maxHeight);
 
 // The picker behind Select Python Interpreter: row 0 is "Automatic" (no
 // choice for this folder), the rest the session's candidates.

@@ -568,7 +568,30 @@ found through that list.
   nearest shallower statement start of the right kind.
 - Indent unit (`detect`): tabs if more lines start with one, else the commonest
   step of 4, 2, 8 or 3 after a block opener; defaults 4, 2 in YAML, tabs in Go
-  and Makefiles; `.tsv` never soft tabs. No settings key: the file decides.
+  and Makefiles; `.tsv` never soft tabs.
+- **Indentation settings** (2026-12-12, round 13's task 24 given up twice:
+  "tab size 2 for TypeScript only"): `editor.tab-size`,
+  `editor.insert-spaces`, `editor.detect-indentation`, each also as
+  `editor.<key>.<language or extension>` (`AutoIndent::settingNames`:
+  the extension, then VS Code's language ids, so `.tsx` answers to tsx,
+  typescriptreact and typescript). `Settings::indentFor(file)` gives the
+  two layers (`AutoIndent::Preference`) and `AutoIndent::resolve` turns
+  detect's answer into the unit, as VS Code decides: a language's keys,
+  then its own defaults (YAML 2, Go and Makefiles tabs; VS Code's
+  [yaml]/[go]/[makefile] beat a user's global key), then the global
+  keys, then 4. With detection on a file that shows its indentation keeps
+  tabs or spaces and its step (`Unit::widthFromFile`); the tab size then
+  sets a tab's columns or the width of spaces with no step shown. An
+  empty Preference gives detect's answer back exactly, and the default
+  file's documented lines, uncommented, change nothing (both
+  `indent:resolve`). Only a language's own insert-spaces makes plain
+  text's Tab insert spaces (`fromFile`), so the global line uncommented
+  is the default. The Mac asks `MCIndentUnit` (EditingCommands) at every
+  key, so a saved settings change applies at the next key; several
+  carets' Tab, Format Document's options and a snippet's indentation
+  ask it too (`indent_settings` suite). A tab character still draws at
+  NSParagraphStyle's default stops, not tab-size columns. Linux and
+  Android still call the core without the settings.
 - `KeepSorted` is keep-sorted's Go code (v0.10) step for step, including the
   regex options through std::regex with a small RE2 translation (`\p`, `\Q` and
   the like leave a block alone with a message); a marker without its partner
@@ -626,6 +649,26 @@ found through that list.
   each key typed, on its server's thread: docs/notes/session-host.md,
   "Quick Open and Find in Folder in the page"), and `listFiles` takes
   `dotfiles` and `confine` for that page (the Mac passes neither).
+- **New files at once** (2026-12-12, round 13's lee: Quick Open did not
+  find an agent's new file for several seconds; the list was empty until
+  a walk of the folder came back, and Return then did nothing): the last
+  listing of each folder (`PKeepListedFolder`, eight folders, keyed with
+  search.use-ignore-files) shows the moment the palette opens while the
+  folder is walked again (`readFolderFiles`, one walk at a time, another
+  after it when the folder changed meanwhile); Return while a walk is out
+  in the files' mode waits for it (`_runWhenListed`) and runs the row then
+  (typing more cancels that); the palette's own FSEvents stream on the
+  folder while it is open (0.1 s, the repository's `.git` ignored) walks
+  again, at once on the files' list or when it next shows them; a row the
+  user moved to stays selected when the list comes again.
+  `MCCommandPaletteFilesListed` means the walk since opening came back;
+  `MCCommandPaletteShowsFiles` that a list is on show; `MCPaletteListingDelay`
+  holds each walk back for the checks. Files opened lately (the tabs,
+  `MCQuickOpenRecent`) that the ignore files left out are added to the
+  list, as VS Code's history is offered (REPORT item 10's `logs/test.log`);
+  VS Code's Quick Open itself honours search.useIgnoreFiles, so a file
+  ignored and never opened is not listed there either. Not for a window
+  over SSH (its host lists).
 - Symbols: `textDocument/documentSymbol` from the main server (`Lsp::Symbol`, a
   tree flattened parent first; `symbolAt` selects the caret's), else
   `SymbolOutline` (Markdown headings, LaTeX sections, Python def and class, the

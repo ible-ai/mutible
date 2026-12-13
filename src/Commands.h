@@ -137,6 +137,12 @@ std::string placeName(const Command& c);
 const std::vector<Command>& all();
 const Command* find(const std::string& id);
 const Command* findBySelector(const std::string& selector, int tag);
+// Other names the command palette finds a command by (CommandPalette::
+// Entry::words), never shown: VS Code's title where it differs ("Preferences:
+// Open Keyboard Shortcuts") and what people call the thing ("keybindings",
+// "keymap"). Round 13's walkers typed those, found nothing, and concluded
+// mutible had no keymap. Empty for most commands.
+std::vector<std::string> paletteWords(const std::string& id);
 std::vector<Key> defaultKeys(const Command& c);
 
 struct Error {

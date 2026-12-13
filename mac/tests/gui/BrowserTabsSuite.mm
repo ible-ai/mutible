@@ -1,17 +1,18 @@
 // BrowserTabsSuite.mm — `make guitest SUITES=browser_tabs`: the browser
-// pane's tabs (Browser.h, BrowserTabs.h). Cmd+T opens one while the pane
-// has the keyboard (and is Go to Symbol in Workspace elsewhere, a PDF
-// included); Cmd+W closes the tab on show and, with the last, hides the
-// pane; Ctrl+Tab and Ctrl+Shift+Tab step through them, and go on to the
-// editor's tabs when the pane has one; tabs reorder and close from the
-// strip; a Command-clicked link opens behind and a target=_blank one
-// beside; only two pages stay live, the others suspended to their address
-// and WebKit's record and brought back on show, their WebKit processes
-// gone; the session keeps every tab, and an older session's single page
-// still comes back. It measures the memory of eight tabs both ways. A file
-// name typed in the address bar opens that file from the window's folder,
-// its stylesheet and picture loading; a missing one is said so; a long
-// address stays on one line.
+// pane's tabs (Browser.h, BrowserTabs.h). Toggle Browser opens a fresh
+// pane on an empty tab, the keyboard in its address bar, never a search
+// page. Cmd+T opens a tab while the pane has the keyboard (and is Go to
+// Symbol in Workspace elsewhere, a PDF included); Cmd+W closes the tab
+// on show and, with the last, hides the pane; Ctrl+Tab and Ctrl+Shift+Tab
+// step through them, and go on to the editor's tabs when the pane has
+// one; tabs reorder and close from the strip; a Command-clicked link
+// opens behind and a target=_blank one beside; only two pages stay live,
+// the others suspended to their address and WebKit's record and brought
+// back on show, their WebKit processes gone; the session keeps every tab,
+// and an older session's single page still comes back. It measures the
+// memory of eight tabs both ways. A file name typed in the address bar
+// opens that file from the window's folder, its stylesheet and picture
+// loading; a missing one is said so; a long address stays on one line.
 //
 // Only local pages (file://). Keys are CGEvent-made, through [NSApp
 // sendEvent:] (the key monitor, the window's views, then the menus). It
@@ -203,9 +204,38 @@ MC_GUI_SUITE(browser_tabs) {
         GCHECK([c showFile:F(@"two.txt")]);
     });
 
+    // ------------------------------------------------- a fresh pane
+    // Round 13 (kai): Toggle Browser loaded DuckDuckGo before an address
+    // could be typed. A pane made by it opens empty, the keyboard in its
+    // address bar, and what is typed there at once loads.
+    MCGuiStep(@"Toggle Browser opens a fresh pane on an empty tab, the keyboard in its address bar", ^{
+        GCHECK(c.browser == nil);
+        [c.window makeFirstResponder:c.textView];
+        [c toggleBrowser:nil];
+        GCHECK(c.browser != nil && c.browserVisible);
+        GCHECK(c.browser.tabCount == 1 && c.browser.selectedTab == 0);
+        GCHECK(InUrlBar(c));
+        WKWebView *w = ShownWeb(c.browser);
+        GCHECK(w != nil && w.URL == nil && !w.isLoading);
+        GCHECK_EQ_STR(UrlBar(c.browser).stringValue, @"");
+        GCHECK_EQ_STR(c.browser.tabTitles.firstObject, @"New Tab");
+        // Typed straight away: the address goes where the keyboard is.
+        NSTextView *ed = (NSTextView *)UrlBar(c.browser).currentEditor;
+        GCHECK(ed != nil);
+        [ed insertText:@"a.html" replacementRange:ed.selectedRange];
+        [ed doCommandBySelector:@selector(insertNewline:)];
+    });
+    MCGuiWait(@"the typed page loads in that tab", 20, ^BOOL { return Loaded(c.browser, @"A"); });
+    MCGuiStep(@"its tab closes, which hides the pane and leaves an empty tab", ^{
+        GCHECK(c.browser.tabCount == 1);
+        [c.browser closeTab:0];
+        GCHECK(!c.browserVisible && c.browser.tabCount == 1);
+        GCHECK(ShownWeb(c.browser).URL == nil);
+    });
+
     // ------------------------------------------------------- opening tabs
     MCGuiStep(@"View > New Browser Tab opens the pane, its address bar ready", ^{
-        GCHECK(c.browser == nil);
+        GCHECK(!c.browserVisible);
         GCHECK(MenuItem(@selector(openBrowserTab:)) != nil);
         [NSApp sendAction:@selector(openBrowserTab:) to:nil from:nil];
         GCHECK(c.browser != nil && c.browserVisible);

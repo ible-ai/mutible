@@ -364,6 +364,7 @@ static BOOL MCMarkdownBlockNow(const std::string &src, const std::string &now,
 // into the source beside it as one replacement and one undo step, as
 // typing it there would (applySidePreviewEdit:).
 - (BOOL)editSidePreviewAtCharacter:(NSUInteger)index point:(NSPoint)point {
+    if ([self bringBackHeldSidePreviewTab]) return YES;
     if (![self sidePreviewShowing] || !self.textView.editable) return NO;
     // A box still open with an edit in it goes in first (the page then
     // catches up, below).
@@ -1286,10 +1287,34 @@ static const NSTimeInterval kSidePreviewDelay = 0.3;
            [self sidePreviewWanted];
 }
 
+// A page with no source of its own (the review of the changes, a diff, a
+// commit, a comparison: an `isDiff` tab) opened over a Markdown tab whose
+// page was beside its source keeps that page beside it, as VS Code's
+// preview stays in the group beside the one the diff opens in (round 13:
+// Review Changes took the preview split away). The page stays as it was
+// rendered: it follows no source and nothing in it edits one; a double-click
+// or a task's box in it brings its tab back. Only in the group that holds
+// that tab; any other tab lets it go (layoutSidePreviewIn:).
+- (BOOL)sidePreviewHeld {
+    MCTab *held = _sidePreviewTab, *t = _activeTab;
+    return held && t && held != t && t.isDiff && held.sidePreview && held.isMarkdown &&
+           !held.previewMode && _sidePreview && _sidePreview.textView.textStorage.length > 0 &&
+           [self holdsTab:held] && [[self groupTabs] containsObject:held];
+}
+
+// A click that would act on the held page's source: its tab comes back
+// first, with the source beside the page. YES when it did.
+- (BOOL)bringBackHeldSidePreviewTab {
+    if (![self sidePreviewHeld]) return NO;
+    [self activateTab:_sidePreviewTab];
+    return YES;
+}
+
 // Markdown, LaTeX and HTML files have a page to put beside their source
 // (LaTeX's and HTML's in EditorController+PageSide.mm); for any other the
-// item is off.
+// item is off, except to close a page held beside a diff.
 - (BOOL)canToggleSidePreview {
+    if ([self sidePreviewHeld] || [self pageSideHeld]) return YES;
     return (self.isMarkdown || self.isLatex || self.viewerKind == MCViewerHtml) &&
            _activeTab != nil && !self.showingMessage && !self.isDiff && self.currentPath != nil;
 }
@@ -1339,10 +1364,19 @@ static const NSTimeInterval kSidePreviewDelay = 0.3;
 // the tab wants it and its text is on show (`textShown`). Returns the
 // source's part. A page left from a tab no longer on show goes.
 - (NSRect)layoutSidePreviewIn:(NSRect)rect textShown:(BOOL)textShown {
+    if (_sideBesidePage) return rect;   // laid out beside the diff already
     const BOOL wanted = [self sidePreviewWanted];
     if (_sidePreviewTab && (!wanted || _sidePreviewTab != _activeTab)) [self dropSidePreviewPage];
     if (!_sidePreview && !(wanted && textShown)) return rect;
     return [[self sidePreview] layoutInRect:rect shown:wanted && textShown];
+}
+
+// relayoutRightArea, before a page or diff takes the editor's slot: the
+// held page (sidePreviewHeld) at its right. Returns the page's part.
+- (NSRect)layoutSidePreviewBesidePageIn:(NSRect)rect editorShown:(BOOL)shown {
+    _sideBesidePage = shown && [self sidePreviewHeld];
+    if (!_sideBesidePage) return rect;
+    return [_sidePreview layoutInRect:rect shown:YES];
 }
 
 - (void)dropSidePreviewPage {
@@ -1376,11 +1410,12 @@ static const NSTimeInterval kSidePreviewDelay = 0.3;
 }
 
 // The active tab leaves the screen (stashActiveTab): where its page was,
-// when the user had scrolled it.
+// when the user had scrolled it. The page itself stays until the next
+// layout, which keeps it beside a diff (sidePreviewHeld) and else lets it go.
 - (void)sidePreviewTabWillLeave:(MCTab *)t {
     if (_sidePreviewTab != t) return;
     t.sidePreviewY = _sidePreview.pageLeads ? _sidePreview.scrollY : 0;
-    [self dropSidePreviewPage];
+    [_sidePreview cancelRender];
 }
 
 // The page for the buffer as it is now, built whole, at its top.
@@ -1701,6 +1736,14 @@ static const NSTimeInterval kSidePreviewDelay = 0.3;
 
 - (void)toggleSidePreview:(id)sender {
     (void)sender;
+    if ([self sidePreviewHeld]) {   // beside a diff: the key closes it
+        [self closeSidePreview];
+        return;
+    }
+    if ([self pageSideHeld]) {
+        [self closePageSide];
+        return;
+    }
     if (![self canToggleSidePreview]) {
         NSBeep();
         return;
@@ -1729,14 +1772,16 @@ static const NSTimeInterval kSidePreviewDelay = 0.3;
 }
 
 - (void)closeSidePreview {
-    MCTab *t = _activeTab;
+    const BOOL held = [self sidePreviewHeld];
+    MCTab *t = held ? _sidePreviewTab : _activeTab;
     if (!t.sidePreview) return;
     t.sidePreview = NO;
     t.sidePreviewY = 0;
     const BOOL hadKeyboard = _sidePreview && self.window.firstResponder == _sidePreview.textView;
     [self dropSidePreviewPage];
     [self relayoutRightArea];
-    if (hadKeyboard) [self.window makeFirstResponder:self.textView];
+    if (hadKeyboard && held) [self focusActiveDocument];
+    else if (hadKeyboard) [self.window makeFirstResponder:self.textView];
     [self saveSession];
     if (self.hintsVisible) [self updateHints];
 }
@@ -1761,6 +1806,11 @@ static const NSTimeInterval kSidePreviewDelay = 0.3;
 - (BOOL)sidePreviewClickedLink:(id)link atIndex:(NSUInteger)index {
     if (![link isKindOfClass:NSString.class]) return NO;
     NSString *href = link;
+    // Beside a diff, a box or a <details> acts on a source not on show:
+    // its tab comes back instead.
+    if (([href hasPrefix:kTaskLinkPrefix] || [href hasPrefix:kDetailsLinkPrefix]) &&
+        [self bringBackHeldSidePreviewTab])
+        return YES;
     if ([href hasPrefix:kTaskLinkPrefix]) {
         if ([self catchUpSidePage]) return YES;
         NSTextStorage *page = _sidePreview.textView.textStorage;

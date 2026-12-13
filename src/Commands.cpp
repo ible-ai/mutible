@@ -6,6 +6,7 @@
 #include <cctype>
 #include <cstring>
 #include <set>
+#include <utility>
 
 namespace Commands {
 
@@ -634,6 +635,13 @@ const std::vector<Command>& all() {
          "gitUndoDiscard:", 0, 0, nullptr},
         {"git.checkout", "Switch Branch…", "View > Source Control", "", A, "gitCheckout:", 0, 0,
          nullptr},
+        // VS Code's Merge… and Abort Merge (its Branch submenu) and Create
+        // Worktree… (its Worktrees submenu), keyless there too.
+        {"git.merge", "Merge Branch…", "View > Source Control", "", A, "gitMerge:", 0, 0, nullptr},
+        {"git.mergeAbort", "Abort Merge", "View > Source Control", "", A, "gitMergeAbort:", 0, 0,
+         nullptr},
+        {"git.createWorktree", "Create Worktree…", "View > Source Control", "", A,
+         "gitCreateWorktree:", 0, 0, nullptr},
         {"git.commitAmend", "Commit and Amend", "View > Source Control", "", A,
          "gitCommitAmend:", 0, 0, nullptr},
         {"git.undoCommit", "Undo Last Commit", "View > Source Control", "", A, "gitUndoCommit:",
@@ -945,6 +953,21 @@ const Command* findBySelector(const std::string& selector, int tag) {
     for (const Command& c : all())
         if (c.selector && selector == c.selector && c.tag == tag) return &c;
     return nullptr;
+}
+
+std::vector<std::string> paletteWords(const std::string& id) {
+    // Each id once, a command of all() (commands:palette-words checks both).
+    static const std::vector<std::pair<const char*, std::vector<std::string>>> table = {
+        {"workbench.action.openGlobalKeybindings",
+         {"Preferences: Open Keyboard Shortcuts", "keybindings", "key bindings", "keymap",
+          "hotkeys", "keys.conf"}},
+        {"workbench.action.openSettings",
+         {"Preferences: Open Settings", "preferences", "settings.conf"}},
+        {"workbench.action.selectTheme", {"Preferences: Color Theme", "color theme"}},
+    };
+    for (const auto& row : table)
+        if (id == row.first) return row.second;
+    return {};
 }
 
 namespace {

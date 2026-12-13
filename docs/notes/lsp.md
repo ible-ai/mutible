@@ -168,7 +168,16 @@ click elsewhere in the window cancels. Checked by `lsp_popups`.
   `MCLspStatusField` and the Language Servers popover. Exits restart after 1,
   2, 4 s; the fourth crash in a row (three minutes up clears it) stays Crashed.
   The popover lives in a static (`gServersPopover`), so it holds sessions
-  weakly (a strong capture kept a closed window's session alive).
+  weakly (a strong capture kept a closed window's session alive). **Its
+  height** (2026-12-12, round 13's lee: a tall popover ran off the top of
+  the screen, the TypeScript card out of reach): the cards are in a
+  flipped page in a scroll view, and the popover is as tall as the page
+  up to `MCLanguageServersMaxHeight(view)`, the screen's visible frame's
+  room above or below the status item (the roomier side, less 30 points
+  for the arrow, at least 160, never more than the visible frame), so
+  NSPopover puts it on that side and a longer list scrolls. Every server
+  change rebuilds the cards (progress too), keeping the scroll.
+  `tools_consent` checks it with `MCLanguageServersViewFitting`.
   `$/progress` (`window.workDoneProgress`, `Client::progress`): the newest
   work begun on a running server stands in for "no problems" in
   `Lsp::statusLine` and is a line on the server's card; redraws coalesce to

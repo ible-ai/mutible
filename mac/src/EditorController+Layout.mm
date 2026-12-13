@@ -305,15 +305,18 @@
     // A window over SSH (stage 8) watches no folder of this Mac's and
     // brings back no session of one: its folder is on the other machine.
     const BOOL remote = self.sessionIsRemote;
-    if (!remote) [self startWatching:_root.path];   // live tree updates
+    // A window with no folder (New Window) lists, watches and brings back
+    // nothing of the home folder it stands on (EditorController+EmptyWindow.mm).
+    const BOOL folder = !self.hasNoFolder;
+    if (!remote && folder) [self startWatching:_root.path];   // live tree updates
     [self ensureGitPanel];             // autofetch, before the panel is shown
     [self ensureTestGutter];           // the ▶ beside each test
     [self ensureLineHistory];          // who last changed each line
-    [self attachSessionHeld];          // what the session's host kept of a closed window
+    if (folder) [self attachSessionHeld];   // what the session's host kept of a closed window
     [self restoreWindowLayout];        // a window brought back: its panels and sizes first,
                                        // so its text is laid out at its width
-    if (!remote) [self restoreSession];   // the files open here last time
-    [self restoreBrowserFromSession];  // and the browser, where it was
+    if (!remote && folder) [self restoreSession];   // the files open here last time
+    if (folder) [self restoreBrowserFromSession];   // and the browser, where it was
     [self finishRestoringWindow];      // a window brought back: its tree and keyboard
     [self finishSessionAttach];        // the host's tab on show, and its terminals
     [[NSNotificationCenter defaultCenter] addObserver:self
@@ -602,6 +605,10 @@ static const CGFloat kSideSnapDistance = 16;   // bar this close to a side hides
     BOOL showCompare = showEditor && self.compareView != nil && self.isDiff &&
                        _activeTab.comparison != nil;
     BOOL showPage = showEditor && self.isDiff && _activeTab.page != nil;
+    // A Markdown tab's page beside its source stays beside a diff or page
+    // opened over it (sidePreviewHeld), which takes the rest.
+    editorRect = [self layoutSidePreviewBesidePageIn:editorRect editorShown:showEditor];
+    editorRect = [self layoutPageSideBesidePageIn:editorRect editorShown:showEditor];
     for (MCTab *t in [self tabs]) {
         if (!t.page) continue;
         NSView *v = t.page.pageView;

@@ -130,7 +130,7 @@ TEST_BIN := $(BUILD)/run_tests
 test:
 	@mkdir -p $(BUILD)
 	$(CXX) $(CXXFLAGS) $(INCLUDES) tests/run_tests.cpp src/ThemeCss.cpp \
-	    ../src/SyntaxHighlighter.cpp ../src/Settings.cpp ../src/LineComments.cpp \
+	    ../src/SyntaxHighlighter.cpp ../src/Settings.cpp ../src/AutoIndent.cpp ../src/LineComments.cpp \
 	    src/PageWords.cpp ../src/LatexDoc.cpp ../src/SyncTex.cpp \
 	    ../src/TermLinks.cpp src/TermLinkPath.cpp \
 	    ../src/GitStatus.cpp ../src/GitGraph.cpp ../src/GitModel.cpp \

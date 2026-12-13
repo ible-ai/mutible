@@ -150,7 +150,8 @@ NSURL * (^MCDockFolderChooser)(void) = nil;
     // Launched with nothing to open (the Dock, Finder, `open -a`, the
     // reopening after a `brew upgrade`): every window open when mutible
     // last quit, as it was (VS Code's window.restoreWindows "all"). A first
-    // launch, or one after the record was lost, opens the cwd as before.
+    // launch, or one after the record was lost, opens the cwd, or an empty
+    // window when the cwd is / (openWindowForLaunchIn:).
     if (args.count < 2 && [self restoreOpenWindows]) {
         if (!MCBenchActive()) [NSApp activateIgnoringOtherApps:YES];
         return;
@@ -176,13 +177,39 @@ NSURL * (^MCDockFolderChooser)(void) = nil;
                     [args[1] UTF8String]);
         }
     }
-    EditorController *c = [self openWindowAtPath:root];
+    EditorController *c = args.count < 2 ? [self openWindowForLaunchIn:root]
+                                         : [self openWindowAtPath:root];
     // The file named gets the keyboard, not the tree beside it.
     if (file && [c showFile:file]) [c focusActiveDocument];
     // A benchmark runs in the background, so it never takes the keyboard.
     if (!MCBenchActive()) [NSApp activateIgnoringOtherApps:YES];
     MCDemoStart(c);   // no-op unless MUTIBLE_DEMO is set (make demos)
     MCBenchStart(c);  // no-op unless MUTIBLE_BENCH is set (make membench-mac)
+}
+
+// A launch that names nothing and brings nothing back: a window on the
+// working folder (the binary run in a folder, `make run`), but never on /,
+// which is the working folder of every launch from the Dock, Finder or
+// `open` (launchd's). Until 2026-12-12 a first launch from the Dock opened
+// a window on / (round 13's dry runs: the tree listed the disk's top, new
+// terminals and the inline agent's hand-off to Claude Code started there,
+// and the window watched the whole disk); it is the empty window New
+// Window opens now, ready for Open Folder.
+- (EditorController *)openWindowForLaunchIn:(NSString *)cwd {
+    if (!cwd.length || [cwd.stringByStandardizingPath isEqualToString:@"/"]) return [self openEmptyWindow];
+    return [self openWindowAtPath:cwd];
+}
+
+// A click on the Dock icon with no window on screen: AppKit's own answer
+// brings back a minimized window; with none at all (mutible quits with its
+// last window, so only while a launch is still opening its first), an
+// empty window, never nothing.
+- (BOOL)applicationShouldHandleReopen:(NSApplication *)sender hasVisibleWindows:(BOOL)visible {
+    (void)sender;
+    if (visible || self.controllers.count) return YES;
+    [self openEmptyWindow];
+    [NSApp activateIgnoringOtherApps:YES];
+    return NO;
 }
 
 // The windows open when mutible last quit (EditorController's
@@ -205,7 +232,7 @@ NSURL * (^MCDockFolderChooser)(void) = nil;
     if (!store) return;
     NSMutableArray<NSString *> *open = [NSMutableArray array];
     for (EditorController *c in self.controllers)
-        if (c.rootPath) [open addObject:c.rootPath.stringByResolvingSymlinksInPath];
+        if (c.rootPath && !c.hasNoFolder) [open addObject:c.rootPath.stringByResolvingSymlinksInPath];
     NSWindow *front = self.controllers.lastObject.window;
     BOOL opened = NO;
     for (NSString *root in [store foldersToReopenExcept:open]) {
@@ -303,7 +330,7 @@ NSURL * (^MCDockFolderChooser)(void) = nil;
         [order insertObject:controller atIndex:0];
     }
     for (EditorController *c in order) {
-        if (!c.rootPath) continue;
+        if (!c.rootPath || c.hasNoFolder) continue;
         [windows addObject:@{@"root": c.rootPath, @"resume": @(c == controller)}];
     }
     self.restartRecord = @{@"windows": windows, @"source": source ?: @"",
@@ -624,6 +651,7 @@ static NSString *MCPathBelow(NSString *root, NSString *path) {
 - (EditorController *)controllerRootedAt:(NSString *)dir {
     EditorController *found = nil;
     for (EditorController *c in self.controllers) {
+        if (c.hasNoFolder) continue;   // New Window's is on no folder, though it stands on home
         if (![MCComparablePath(c.rootPath) isEqualToString:dir]) continue;
         if (!found || c == [self current]) found = c;
     }
@@ -639,6 +667,7 @@ static NSString *MCPathBelow(NSString *root, NSString *path) {
     NSUInteger bestDepth = 0;
     NSString *bestBelow = nil;
     for (EditorController *c in self.controllers) {
+        if (c.hasNoFolder) continue;   // holds nothing: a file goes to the window in front
         NSString *root = MCComparablePath(c.rootPath);
         NSString *below = MCPathBelow(root, file);
         if (!below) continue;
@@ -779,11 +808,23 @@ static BOOL MCWindowTabAction(SEL a) {
     self.controllers = keep;
 }
 
+// New Window (Shift+Cmd+N, Option+Cmd+N, the Dock's): an empty window, as
+// VS Code's, with no folder until Open Folder or Open Recent gives it one
+// (EditorController+EmptyWindow.mm). Until round 13 it opened a second
+// window on the front window's folder, its tabs and all, which no one
+// asked for: a walker opening a window per worktree had to move each copy
+// away from the first.
 - (void)newWindow:(id)sender {
-    EditorController *cur = [self current];
-    NSString *root = cur ? cur.rootPath : NSHomeDirectory();
-    [self openWindowAtPath:root];
+    (void)sender;
+    [self openEmptyWindow];
     [NSApp activateIgnoringOtherApps:YES];
+}
+
+- (EditorController *)openEmptyWindow {
+    EditorController *c = [[EditorController alloc] initWithoutFolder];
+    [self.controllers addObject:c];
+    [c showWindow];
+    return c;
 }
 
 // -------------------------------- menu actions -> frontmost window's controller
@@ -815,7 +856,7 @@ static BOOL MCWindowTabAction(SEL a) {
     }
     NSString *real = path.stringByResolvingSymlinksInPath;
     for (EditorController *c in self.controllers)
-        if ([c.rootPath.stringByResolvingSymlinksInPath isEqualToString:real]) {
+        if (!c.hasNoFolder && [c.rootPath.stringByResolvingSymlinksInPath isEqualToString:real]) {
             [c.window makeKeyAndOrderFront:nil];
             return;
         }
@@ -1034,6 +1075,9 @@ static BOOL MCWindowTabAction(SEL a) {
 - (void)gitClean:(id)sender       { [[self current] gitClean:sender]; }
 - (void)gitUndoDiscard:(id)sender { [[self current] gitUndoDiscard:sender]; }
 - (void)gitCheckout:(id)sender    { [[self current] gitCheckout:sender]; }
+- (void)gitMerge:(id)sender       { [[self current] gitMerge:sender]; }
+- (void)gitMergeAbort:(id)sender  { [[self current] gitMergeAbort:sender]; }
+- (void)gitCreateWorktree:(id)sender { [[self current] gitCreateWorktree:sender]; }
 - (void)gitCommitAmend:(id)sender { [[self current] gitCommitAmend:sender]; }
 - (void)gitUndoCommit:(id)sender  { [[self current] gitUndoCommit:sender]; }
 - (void)gitStash:(id)sender       { [[self current] gitStash:sender]; }
@@ -1056,7 +1100,7 @@ static BOOL MCWindowTabAction(SEL a) {
     EditorController *c = [self currentForPane];
     if (!c) return;
     MCPaletteContext *ctx = [MCPaletteContext new];
-    ctx.root = c.rootPath;
+    ctx.root = c.hasNoFolder ? nil : c.rootPath;   // a window with no folder lists no files
     ctx.recentFiles = [c recentTabPaths];
     __weak EditorController *weak = c;
     ctx.openFile = ^(NSString *path) {
@@ -1913,6 +1957,16 @@ static void BuildMenu(void) {
                 keyEquivalent:@""];
     [gitMenu addItem:[NSMenuItem separatorItem]];
     [gitMenu addItemWithTitle:@"Switch Branch…" action:@selector(gitCheckout:) keyEquivalent:@""];
+    // Merging a branch in, and worktrees (git.merge, git.mergeAbort,
+    // git.createWorktree), with no keys as in VS Code; New Agent Task again
+    // beside Create Worktree, keyless (Edit's item has its key), since its
+    // worktree is one too (round 13: the walkers looked for these here and
+    // ran git merge and git worktree add in the terminal).
+    [gitMenu addItemWithTitle:@"Merge Branch…" action:@selector(gitMerge:) keyEquivalent:@""];
+    [gitMenu addItemWithTitle:@"Abort Merge" action:@selector(gitMergeAbort:) keyEquivalent:@""];
+    [gitMenu addItemWithTitle:@"Create Worktree…" action:@selector(gitCreateWorktree:)
+                keyEquivalent:@""];
+    [gitMenu addItemWithTitle:@"New Agent Task…" action:@selector(newAgentTask:) keyEquivalent:@""];
     // The last commit and the stash (git.commitAmend, git.undoCommit,
     // git.stashIncludeUntracked, git.stashPop), and the change bar on the
     // caret's line (git.revertChange, git.stageChange), with no keys.

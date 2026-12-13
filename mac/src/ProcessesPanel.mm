@@ -29,15 +29,28 @@ static NSString *PNS(const std::string &s) {
 @property(nonatomic) uint64_t memory;
 @property(nonatomic) double cpu;
 @property(nonatomic, copy) NSArray<NSNumber *> *ports;   // each once, in order
+// The ports of live processes under it, less its own (Procs::Node's
+// portsBelow): a wrapper's row shows its server's (round 13, item 8).
+@property(nonatomic, copy) NSArray<NSNumber *> *portsBelow;
+// After the name, its arguments shortened (Procs::shortArgs), and where it
+// runs when not in the window's folder (Procs::shortPlace, "api").
+@property(nonatomic, copy) NSString *shortArgs, *place;
 @property(nonatomic) BOOL alive, outside, orphan;
 @property(nonatomic) NSInteger terminal;
 @property(nonatomic) NSInteger depth;
 @property(nonatomic, copy) NSArray<MCProcItem *> *children;
 @property(nonatomic, readonly) NSString *key;
+// Its own ports, then those under it, while it runs: what Return and the
+// menu open.
+@property(nonatomic, readonly) NSArray<NSNumber *> *openablePorts;
 @end
 
 @implementation MCProcItem
 - (NSString *)key { return [NSString stringWithFormat:@"p:%d:%lld", self.pid, (long long)self.start]; }
+- (NSArray<NSNumber *> *)openablePorts {
+    if (!self.alive) return @[];
+    return [(self.ports ?: @[]) arrayByAddingObjectsFromArray:self.portsBelow ?: @[]];
+}
 @end
 
 @interface MCProcGroupItem : NSObject
@@ -84,26 +97,37 @@ static NSString *PortsText(NSArray<NSNumber *> *ports) {
     return [words componentsJoinedByString:@" "];
 }
 
-static MCProcItem *MakeItem(const Procs::Node &n, Procs::GroupKind kind, NSInteger depth);
+static NSArray<NSNumber *> *PortNumbers(const std::vector<Procs::Listen> &ls) {
+    NSMutableArray<NSNumber *> *ports = [NSMutableArray array];
+    for (const Procs::Listen &l : ls)
+        if (![ports containsObject:@(l.port)]) [ports addObject:@(l.port)];
+    return ports;
+}
+
+static MCProcItem *MakeItem(const Procs::Node &n, Procs::GroupKind kind, NSInteger depth,
+                            const std::string &folder);
 
 // A level's rows: its nodes, then its folded exited ones as one row.
+// `folder`: the window's, which the rows' paths are shortened against.
 static NSArray *MakeItems(const std::vector<Procs::Node> &nodes, const std::vector<Procs::Node> &exited,
-                          Procs::GroupKind kind, NSInteger depth, NSString *parentKey) {
+                          Procs::GroupKind kind, NSInteger depth, NSString *parentKey,
+                          const std::string &folder) {
     NSMutableArray *out = [NSMutableArray array];
-    for (const Procs::Node &c : nodes) [out addObject:MakeItem(c, kind, depth)];
+    for (const Procs::Node &c : nodes) [out addObject:MakeItem(c, kind, depth, folder)];
     if (!exited.empty()) {
         MCProcFoldItem *f = [MCProcFoldItem new];
         f.count = Procs::countProcs(exited);
         f.parentKey = parentKey;
         NSMutableArray *kids = [NSMutableArray array];
-        for (const Procs::Node &c : exited) [kids addObject:MakeItem(c, kind, depth + 1)];
+        for (const Procs::Node &c : exited) [kids addObject:MakeItem(c, kind, depth + 1, folder)];
         f.children = kids;
         [out addObject:f];
     }
     return out;
 }
 
-static MCProcItem *MakeItem(const Procs::Node &n, Procs::GroupKind kind, NSInteger depth) {
+static MCProcItem *MakeItem(const Procs::Node &n, Procs::GroupKind kind, NSInteger depth,
+                            const std::string &folder) {
     const Procs::Proc &p = n.proc;
     MCProcItem *it = [MCProcItem new];
     it.pid = p.key.pid;
@@ -117,19 +141,81 @@ static MCProcItem *MakeItem(const Procs::Node &n, Procs::GroupKind kind, NSInteg
     it.session = PNS(p.session);
     it.memory = p.memory;
     it.cpu = p.cpu;
-    NSMutableArray<NSNumber *> *ports = [NSMutableArray array];
-    for (const Procs::Listen &l : p.ports)
-        if (![ports containsObject:@(l.port)]) [ports addObject:@(l.port)];
-    it.ports = ports;
+    it.ports = PortNumbers(p.ports);
+    it.portsBelow = PortNumbers(n.portsBelow);
+    const std::string place = Procs::shortPlace(p, folder);
+    it.shortArgs = PNS(Procs::shortArgs(p, folder));
+    it.place = PNS(place);
     it.alive = p.alive;
     it.outside = p.origin == Procs::Origin::Outside;
     it.orphan = kind == Procs::GroupKind::Orphans;
     it.terminal = p.terminal;
     it.depth = depth;
-    it.axLabel = PNS(Procs::rowLabel(p, it.orphan));
+    it.axLabel = PNS(Procs::rowLabel(p, it.orphan, n.portsBelow, place));
     it.stopLabel = PNS(Procs::stopLabel(p));
-    it.children = MakeItems(n.children, n.exited, kind, depth + 1, it.key);
+    it.children = MakeItems(n.children, n.exited, kind, depth + 1, it.key, folder);
     return it;
+}
+
+// --------------------------------------------------------------- row lines
+// A process row's two lines, cut at their tail where the row is narrow, so
+// what tells servers apart comes first (round 13, item 8: three orphaned
+// servers looked alike until `lsof`):
+//   python3  serve.py 8123                                  34.2 MB
+//   :8123  in web  CPU 0.4%  pid 4242  from terminal 2
+// The ports of processes under it read "child :3001"; an exited process's
+// line starts "exited".
+static NSMutableParagraphStyle *ProcTruncating() {
+    NSMutableParagraphStyle *ps = [NSMutableParagraphStyle new];
+    ps.lineBreakMode = NSLineBreakByTruncatingTail;
+    return ps;
+}
+
+static NSAttributedString *ProcTitleLine(MCProcItem *p, NSColor *text) {
+    NSMutableParagraphStyle *ps = ProcTruncating();
+    NSColor *muted = PHex(0x9D9D9D);
+    NSMutableAttributedString *t = [[NSMutableAttributedString alloc]
+        initWithString:p.name ?: @""
+            attributes:@{NSFontAttributeName: [NSFont systemFontOfSize:12.5 weight:NSFontWeightMedium],
+                         NSForegroundColorAttributeName: p.alive ? text : muted,
+                         NSParagraphStyleAttributeName: ps}];
+    if (p.shortArgs.length)
+        [t appendAttributedString:[[NSAttributedString alloc]
+            initWithString:[@"  " stringByAppendingString:p.shortArgs]
+                attributes:@{NSFontAttributeName: [NSFont systemFontOfSize:11],
+                             NSForegroundColorAttributeName: muted,
+                             NSParagraphStyleAttributeName: ps}]];
+    return t;
+}
+
+static NSAttributedString *ProcDetailLine(MCProcItem *p) {
+    NSDictionary *small = @{NSFontAttributeName: [NSFont systemFontOfSize:10.5],
+                            NSForegroundColorAttributeName: PHex(0x9D9D9D),
+                            NSParagraphStyleAttributeName: ProcTruncating()};
+    NSMutableDictionary *accent = [small mutableCopy];
+    accent[NSForegroundColorAttributeName] = PHex(0x4EA1F7);
+    NSMutableAttributedString *line = [[NSMutableAttributedString alloc] init];
+    void (^add)(NSString *, NSDictionary *) = ^(NSString *words, NSDictionary *attrs) {
+        if (line.length)
+            [line appendAttributedString:[[NSAttributedString alloc] initWithString:@"  " attributes:small]];
+        [line appendAttributedString:[[NSAttributedString alloc] initWithString:words attributes:attrs]];
+    };
+    if (!p.alive) {
+        add(@"exited", small);
+    } else {
+        if (p.ports.count) add(PortsText(p.ports), accent);
+        if (p.portsBelow.count) {
+            add(@"child ", small);
+            [line appendAttributedString:[[NSAttributedString alloc] initWithString:PortsText(p.portsBelow)
+                                                                         attributes:accent]];
+        }
+    }
+    if (p.place.length) add([@"in " stringByAppendingString:p.place], small);
+    if (p.alive) add([NSString stringWithFormat:@"CPU %@", PNS(Procs::formatCpu(p.cpu))], small);
+    add([NSString stringWithFormat:@"pid %d", p.pid], small);
+    if (p.orphan && p.terminal)
+        add([NSString stringWithFormat:@"from terminal %ld", (long)p.terminal], small);
+    return line;
 }
 
 // --------------------------------------------------------------- row views
@@ -370,36 +456,9 @@ static const CGFloat kStopWidth = 40;
     const CGFloat stopW = !_stop || _stop.hidden ? 0 : _stop.frame.size.width + 6;
     [mem drawWithRect:NSMakeRect(b.size.width - memW - 6 - stopW, 3, memW, 16) options:opts
            attributes:memAttrs];
-    [p.name drawWithRect:NSMakeRect(14, 2, MAX(0, b.size.width - memW - 24 - stopW), 17)
-                 options:opts
-              attributes:@{NSFontAttributeName: [NSFont systemFontOfSize:12.5 weight:NSFontWeightMedium],
-                           NSForegroundColorAttributeName: p.alive ? text : muted,
-                           NSParagraphStyleAttributeName: ps}];
-    NSDictionary *small = @{NSFontAttributeName: [NSFont systemFontOfSize:10.5],
-                            NSForegroundColorAttributeName: muted,
-                            NSParagraphStyleAttributeName: ps};
-    NSMutableAttributedString *line = [[NSMutableAttributedString alloc] init];
-    if (!p.alive) {
-        [line appendAttributedString:[[NSAttributedString alloc] initWithString:@"exited" attributes:small]];
-    } else {
-        [line appendAttributedString:[[NSAttributedString alloc]
-            initWithString:[NSString stringWithFormat:@"CPU %@", PNS(Procs::formatCpu(p.cpu))]
-                attributes:small]];
-        if (p.ports.count) {
-            NSMutableDictionary *accent = [small mutableCopy];
-            accent[NSForegroundColorAttributeName] = PHex(0x4EA1F7);
-            [line appendAttributedString:[[NSAttributedString alloc] initWithString:@"  " attributes:small]];
-            [line appendAttributedString:[[NSAttributedString alloc] initWithString:PortsText(p.ports)
-                                                                         attributes:accent]];
-        }
-    }
-    [line appendAttributedString:[[NSAttributedString alloc]
-        initWithString:[NSString stringWithFormat:@"  pid %d", p.pid] attributes:small]];
-    if (p.orphan && p.terminal)
-        [line appendAttributedString:[[NSAttributedString alloc]
-            initWithString:[NSString stringWithFormat:@"  from terminal %ld", (long)p.terminal]
-                attributes:small]];
-    [line drawWithRect:NSMakeRect(14, 19, MAX(0, b.size.width - 20 - stopW), 15) options:opts];
+    [ProcTitleLine(p, text) drawWithRect:NSMakeRect(14, 2, MAX(0, b.size.width - memW - 24 - stopW), 17)
+                                 options:opts];
+    [ProcDetailLine(p) drawWithRect:NSMakeRect(14, 19, MAX(0, b.size.width - 20 - stopW), 15) options:opts];
 }
 @end
 
@@ -667,7 +726,7 @@ static const CGFloat kStopWidth = 40;
         gi.title = PNS(g.title);
         gi.memory = g.memory;
         gi.count = g.count;
-        gi.children = MakeItems(g.roots, g.exited, g.kind, 0, gi.key);
+        gi.children = MakeItems(g.roots, g.exited, g.kind, 0, gi.key, folder.UTF8String ?: "");
         [groups addObject:gi];
     }
     _groups = groups;
@@ -808,6 +867,8 @@ static const CGFloat kStopWidth = 40;
         MCProcItem *p = item;
         NSMutableArray *tip = [NSMutableArray arrayWithObject:p.command ?: @""];
         if (p.cwd.length) [tip addObject:[p.cwd stringByAbbreviatingWithTildeInPath]];
+        if (p.alive && p.portsBelow.count)
+            [tip addObject:[NSString stringWithFormat:@"Listening under it: %@", PortsText(p.portsBelow)]];
         [tip addObject:[NSString stringWithFormat:@"Process %d, group %d, parent %d", p.pid, p.pgid, p.ppid]];
         if (p.outside) [tip addObject:@"Not started in mutible"];
         else if (p.orphan)
@@ -850,12 +911,23 @@ static const CGFloat kStopWidth = 40;
                             ((MCProcFoldItem *)item).title]];
         } else {
             MCProcItem *p = item;
-            [out addObject:[NSString stringWithFormat:@"P %ld %d %@ | %@ %@ %@%@", (long)p.depth, p.pid,
-                            p.name, PNS(Procs::formatBytes(p.memory)), PNS(Procs::formatCpu(p.cpu)),
-                            PortsText(p.ports), p.alive ? @"" : @" exited"]];
+            NSString *args = p.shortArgs.length ? [@" " stringByAppendingString:p.shortArgs] : @"";
+            NSString *below = p.alive && p.portsBelow.count
+                ? [@" under " stringByAppendingString:PortsText(p.portsBelow)] : @"";
+            NSString *place = p.place.length ? [@" in " stringByAppendingString:p.place] : @"";
+            [out addObject:[NSString stringWithFormat:@"P %ld %d %@%@ | %@ %@ %@%@%@%@", (long)p.depth,
+                            p.pid, p.name, args, PNS(Procs::formatBytes(p.memory)),
+                            PNS(Procs::formatCpu(p.cpu)), PortsText(p.ports), below, place,
+                            p.alive ? @"" : @" exited"]];
         }
     }
     return out;
+}
+
+- (NSArray<NSString *> *)drawnLinesForRow:(NSInteger)row {
+    MCProcItem *p = [self procAtRow:row];
+    if (!p) return nil;
+    return @[ProcTitleLine(p, NSColor.textColor).string, ProcDetailLine(p).string];
 }
 
 - (NSInteger)rowForPid:(int)pid {
@@ -886,7 +958,7 @@ static const CGFloat kStopWidth = 40;
 - (void)activateRow:(NSInteger)row {
     MCProcItem *p = [self procAtRow:row];
     if (!p) { [self toggleRow:row]; return; }
-    if (p.alive && p.ports.count) [self openPortOfRow:row];
+    if (p.openablePorts.count) [self openPortOfRow:row];
     else [self revealOriginOfRow:row];
 }
 
@@ -896,8 +968,8 @@ static const CGFloat kStopWidth = 40;
 
 - (void)openPortOfRow:(NSInteger)row {
     MCProcItem *p = [self procAtRow:row];
-    if (!p.alive || !p.ports.count) { NSBeep(); return; }
-    [self openPort:p.ports.firstObject];
+    if (!p.openablePorts.count) { NSBeep(); return; }
+    [self openPort:p.openablePorts.firstObject];
 }
 
 - (void)note:(NSString *)text {
@@ -1005,7 +1077,7 @@ static const CGFloat kStopWidth = 40;
             MCProcItem *now = [s stillRunning:p];
             if (now) [s stopItem:now];
         }].enabled = p.alive;
-        for (NSNumber *port in p.alive ? p.ports : @[])
+        for (NSNumber *port in p.openablePorts)
             [self item:[NSString stringWithFormat:@"Open localhost:%@", port] in:m run:^{
                 [weakSelf openPort:port];
             }];

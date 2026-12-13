@@ -26,6 +26,7 @@
 #include "TerminalLayout.h"
 #include "RightAreaLayout.h"
 #include "BrowserTabs.h"
+#include "PageReload.h"
 #include "WebBookmark.h"
 #include "Formatter.h"
 #include "InstallHints.h"
@@ -4123,8 +4124,10 @@ void testSettings() {
     // files.hot-exit, and workbench.sidebar-icons, and workbench.font-size
     // with the nine panels' font-size keys, and lsp.idle-minutes with
     // lsp.rust.idle-minutes and lsp.cpp.idle-minutes, and
-    // lsp.share-servers.
-    CHECK(std::count(keys.begin(), keys.end(), '\n') == 161);
+    // lsp.share-servers, and editor.tab-size, editor.insert-spaces and
+    // editor.detect-indentation with editor.tab-size.yaml and
+    // editor.insert-spaces.go.
+    CHECK(std::count(keys.begin(), keys.end(), '\n') == 166);
     {
         GROUP("settings:key-table");
         // Every key of the table is documented in the default file (a new
@@ -11529,6 +11532,41 @@ static void testCommandPalette() {
         CHECK(v[3].index == 5);   // Toggle Terminal, the longest
     }
 
+    GROUP("palette:words");
+    {
+        // Other names (Entry::words) find an entry its label does not.
+        std::vector<Entry> m = menu;
+        Entry keys = entry(u"mutible", u"Keyboard Shortcuts…");
+        keys.words = {u"Preferences: Open Keyboard Shortcuts", u"keybindings", u"keymap"};
+        m.push_back(keys);
+        const size_t k = m.size() - 1;
+        CHECK(rank(menu, u"keymap", {}).empty());   // the labels alone have none
+        std::vector<Match> v = rank(m, u"keymap", {});
+        CHECK(v.size() == 1 && v[0].index == k && v[0].tier == Tier::Prefix);
+        CHECK(v[0].positions.empty());   // nothing of the label to mark
+        v = rank(m, u"KEYBIND", {});     // case ignored, a prefix
+        CHECK(!v.empty() && v[0].index == k && v[0].tier == Tier::Prefix);
+        v = rank(m, u"open keyboard", {});   // VS Code's title, at word starts
+        CHECK(!v.empty() && v[0].index == k && v[0].tier == Tier::WordStarts);
+        // The label's own match keeps its positions when a word does no better.
+        v = rank(m, u"keyboard", {});
+        CHECK(!v.empty() && v[0].index == k && v[0].tier == Tier::Prefix);
+        CHECK(v[0].positions.size() == 8);
+        // A word's letters scattered are no match.
+        CHECK(rank(m, u"kymp", {}).empty());
+        // A word lifts a worse label match, or none: "bindings" is in no
+        // label but starts a word of "key bindings".
+        Entry e = entry(u"Edit", u"Toggle Comment");
+        e.words = {u"key bindings"};
+        std::vector<Entry> one = {e};
+        v = rank(one, u"bindings", {});
+        CHECK(v.size() == 1 && v[0].tier == Tier::WordStarts && v[0].positions.empty());
+        // A title prefix still beats a word's word-start match.
+        std::vector<Entry> two = {e, entry(u"Edit", u"Bindings Here")};
+        v = rank(two, u"bindings", {});
+        CHECK(v.size() == 2 && v[0].index == 1);
+    }
+
     GROUP("palette:recent");
     {
         // An empty query lists recently run commands first, newest first.
@@ -11981,6 +12019,7 @@ static void testMultiCaretOccurrences() {
 #include "terminal_exit_tests.inc"
 #include "right_area_tests.inc"
 #include "browser_tabs_tests.inc"
+#include "page_reload_tests.inc"
 #include "bookmark_tests.inc"
 #include "snippet_tests.inc"
 #include "terminal_vt_tests.inc"
@@ -12070,6 +12109,7 @@ int main() {
     testGettingAround();
     testAdjustSettings();
     testBrowserTabs();
+    testPageReload();
     testMultiSelect();
     testWebBookmarks();
     testSnippets();
@@ -12145,6 +12185,7 @@ int main() {
     testKeymapFile();
     testCommandLanguages();
     testCommandsReadme();
+    testCommandsPaletteWords();
     testLinuxCommandTable();
     testLinuxCommandDefaults();
     testLinuxTerminalKeys();

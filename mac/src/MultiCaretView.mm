@@ -810,7 +810,8 @@ static MultiCaret::Row MCRowAt(NSTextView *tv, NSUInteger p) {
     }
     if (sel == @selector(insertTab:) || sel == @selector(insertTabIgnoringFieldEditor:)) {
         _goalX.clear();
-        const AutoIndent::Unit unit = AutoIndent::detect(U16(_tv.string), "");
+        const AutoIndent::Unit unit =
+            MCIndentUnit(_tv, U16(_tv.string), [_autoClose.host autoClosePath]);
         [self insertStrings:{unit.text()} action:@"Typing"];
         return YES;
     }

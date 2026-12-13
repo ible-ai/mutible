@@ -41,6 +41,16 @@ static const NSTimeInterval kLatexFollowDelay = 0.25;
     return _pageSide.shown && [self pageSideWanted];
 }
 
+// An HTML tab's page stays beside a diff or page opened over it, as a
+// Markdown tab's does (sidePreviewHeld, EditorController+Markdown.mm); a
+// LaTeX tab's page is its own preview, which goes with it.
+- (BOOL)pageSideHeld {
+    MCTab *held = _sideHtmlTab, *t = _activeTab;
+    return held && t && held != t && t.isDiff && held.sidePreview &&
+           held.viewerKind == MCViewerHtml && !held.previewMode && _sideHtml &&
+           [self holdsTab:held] && [[self groupTabs] containsObject:held];
+}
+
 - (BOOL)pageSideShowsLatex {
     return [self pageSideShowing] && self.isLatex && self.latex != nil;
 }
@@ -78,15 +88,32 @@ static const NSTimeInterval kLatexFollowDelay = 0.25;
 // Runs after the LaTeX preview was framed for the editor's slot, so its
 // frame here wins.
 - (NSRect)layoutPageSideIn:(NSRect)rect textShown:(BOOL)textShown {
+    if (_pageSideBesidePage) return rect;   // laid out beside the diff already
     NSView *page = nil;
     if (textShown && [self pageSideWanted])
         page = self.isLatex ? (NSView *)self.latex : (NSView *)_sideHtml;
-    if (_sideHtml && page != _sideHtml) _sideHtml.hidden = YES;
+    if (_sideHtml && page != _sideHtml) {
+        _sideHtml.hidden = YES;
+        // Its tab went (a sound or a video stops), unless it comes back
+        // with the same page.
+        if (_sideHtmlTab && _sideHtmlTab != _activeTab) {
+            [_sideHtml clear];
+            _sideHtmlTab = nil;
+        }
+    }
     if (!page) {
         if (_pageSide) [_pageSide layoutInRect:rect page:nil];
         return rect;
     }
     return [[self pageSidePane] layoutInRect:rect page:page];
+}
+
+// relayoutRightArea, before a page or diff takes the editor's slot: the
+// held HTML page (pageSideHeld) at its right. Returns the page's part.
+- (NSRect)layoutPageSideBesidePageIn:(NSRect)rect editorShown:(BOOL)shown {
+    _pageSideBesidePage = shown && [self pageSideHeld];
+    if (!_pageSideBesidePage) return rect;
+    return [[self pageSidePane] layoutInRect:rect page:_sideHtml];
 }
 
 // The source is on show (refreshDisplay): the page beside it, typeset or
@@ -102,6 +129,7 @@ static const NSTimeInterval kLatexFollowDelay = 0.25;
         }
     } else {
         [[self sideHtmlPage] showText:text path:self.currentPath];
+        _sideHtmlTab = _activeTab;
     }
     [self relayoutRightArea];
 }
@@ -152,31 +180,34 @@ static const NSTimeInterval kLatexFollowDelay = 0.25;
     return self.textView.string;
 }
 
-// The active tab leaves the screen: the HTML page beside it stops any
-// sound or video (it stays loaded, hidden, for the next showing).
+// The active tab leaves the screen: the HTML page beside it stays until
+// the next layout, which keeps it beside a diff (pageSideHeld) and else
+// empties it, so any sound or video stops.
 - (void)pageSideTabWillLeave:(MCTab *)t {
     (void)t;
     [NSObject cancelPreviousPerformRequestsWithTarget:self
                                              selector:@selector(pageSideShowTypedHtml)
                                                object:nil];
-    if (_sideHtml && !_sideHtml.hidden) [_sideHtml clear];
 }
 
 // Control+Command+V again, or the bar dragged to the right edge.
 - (void)closePageSide {
-    MCTab *t = _activeTab;
+    const BOOL held = [self pageSideHeld];
+    MCTab *t = held ? _sideHtmlTab : _activeTab;
     if (!t.sidePreview) return;
     t.sidePreview = NO;
     NSResponder *fr = self.window.firstResponder;
-    NSView *page = self.isLatex ? (NSView *)self.latex : (NSView *)_sideHtml;
+    NSView *page = !held && self.isLatex ? (NSView *)self.latex : (NSView *)_sideHtml;
     const BOOL hadKeyboard = page && [fr isKindOfClass:NSView.class] &&
                              [(NSView *)fr isDescendantOf:page];
     if (_sideHtml) {
         [_sideHtml clear];
         _sideHtml.hidden = YES;
+        _sideHtmlTab = nil;
     }
     [self relayoutRightArea];
-    if (hadKeyboard) [self.window makeFirstResponder:self.textView];
+    if (hadKeyboard && held) [self focusActiveDocument];
+    else if (hadKeyboard) [self.window makeFirstResponder:self.textView];
     [self saveSession];
     if (self.hintsVisible) [self updateHints];
 }

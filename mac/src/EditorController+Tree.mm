@@ -1324,7 +1324,8 @@ static void FSCallback(ConstFSEventStreamRef stream, void *info, size_t n,
 - (void)changeRootTo:(NSString *)dir {
     _treeGeneration++;        // the old folder's listings under way are dropped
     [_treePending removeAllObjects];
-    [self saveSession];       // the old folder's tabs, for when it is back
+    if (!self.hasNoFolder) [self saveSession];   // the old folder's tabs, for when it is back
+    [self emptyWindowTakesFolder];   // a window with no folder has one from here on
     [self dropAllTabs];       // no stale preview or image over the new folder
     [self.navigator clear];   // places in the old folder
     _root = [FileItem new];

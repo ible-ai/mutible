@@ -18,7 +18,8 @@ std::string subcommand(const std::vector<std::string>& args) {
 
 double timeoutFor(const std::vector<std::string>& args) {
     const std::string cmd = subcommand(args);
-    if (cmd == "commit" || cmd == "push") return 600;
+    // A merge makes a commit too (hooks, signing) and writes the work tree.
+    if (cmd == "commit" || cmd == "push" || cmd == "merge") return 600;
     if (cmd == "pull") return 300;
     if (cmd == "fetch") return 120;
     // switch writes the work tree: smudge filters (Git LFS) and a

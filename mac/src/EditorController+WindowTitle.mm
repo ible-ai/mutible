@@ -120,7 +120,7 @@ static NSString *MCFormatDuration(double seconds) {
     if (!w) return;
     WindowTitle::Input in;
     in.focus = [self windowTitleFocus];
-    in.folder = TitlePath(_root.path);
+    in.folder = self.hasNoFolder ? "" : TitlePath(_root.path);   // New Window's shows none
     in.home = TitlePath(NSHomeDirectory());
     // A window over SSH (stage 8): its host and folder, and whether the
     // connection is there.

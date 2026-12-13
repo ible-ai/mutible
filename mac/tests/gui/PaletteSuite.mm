@@ -1,11 +1,16 @@
 // PaletteSuite.mm — `make guitest SUITES=palette`: the palette over the
 // window. Shift+Cmd+P lists the menu's commands with their keys, a fuzzy
 // query ranks word starts first, Return runs the command and puts the
-// keyboard back, and the command comes first next time; Cmd+P lists the
+// keyboard back, and the command comes first next time; a command's
+// other names find it ("keymap" Keyboard Shortcuts…); Cmd+P lists the
 // folder's files and opens one, the keyboard in its text even when the
 // tree had it (and Go to Symbol from the tree too); Ctrl+G goes to a line
 // and column; Esc
-// changes nothing; deleting the ">" turns commands into files.
+// changes nothing; deleting the ">" turns commands into files. Round 13:
+// a file an agent wrote since the last listing is found, Return waiting
+// for the folder to be read again when it comes first; one written while
+// the palette is open shows in it; and an ignored file opened lately is
+// offered, one never opened is not.
 #import "Harness.h"
 #import "EditorController.h"
 #import "PalettePanel.h"
@@ -91,6 +96,28 @@ MC_GUI_SUITE(palette) {
         GCHECK(Palette(c) == nil);
         GCHECK([[c valueForKey:@"terminalVisible"] boolValue] == now);
         GCHECK(c.window.firstResponder == Text(c));
+    });
+    // Round 13's walkers typed these, found nothing, and concluded there
+    // was no keymap: each finds Keyboard Shortcuts… first by its other
+    // names (Commands::paletteWords), and "preferences" finds Settings….
+    MCGuiStep(@"\"keymap\", \"keybindings\" and \"preferences\" find their commands", ^{
+        GCHECK(MCGuiPerformMenuKey(c.window, 35, NSEventModifierFlagCommand | NSEventModifierFlagShift,
+                                   nil, nil));
+        GCHECK(Palette(c) != nil);
+        for (NSString *q in @[ @"keymap", @"keybindings", @"keyboard shortcuts",
+                               @"open keyboard shortcuts" ]) {
+            Command(c, @selector(selectAll:));
+            Type(c, [@">" stringByAppendingString:q]);
+            NSString *got = Selected(c);
+            if (![got isEqualToString:@"mutible > Keyboard Shortcuts…"])
+                NSLog(@"\"%@\" selects %@", q, got);
+            GCHECK_EQ_STR(got, @"mutible > Keyboard Shortcuts…");
+        }
+        Command(c, @selector(selectAll:));
+        Type(c, @">preferences");
+        GCHECK_EQ_STR(Selected(c), @"mutible > Settings…");
+        Command(c, @selector(cancelOperation:));
+        GCHECK(Palette(c) == nil);
     });
     // ------------------------------------------------------- Quick Open
     MCGuiStep(@"Cmd+P: the folder's files", ^{
@@ -181,5 +208,59 @@ MC_GUI_SUITE(palette) {
         NSRange line = [Text(c).string lineRangeForRange:NSMakeRange(at, 0)];
         GCHECK(at - line.location == 5);
         GCHECK(c.window.firstResponder == Text(c));
+    });
+
+    // ------------------------------------------- an agent's new file (round 13)
+    NSString *summary = MCGuiProjectFile(@"pal/docs/agent-summary.md");
+    MCGuiStep(@"a file written since the last listing; Cmd+P, its name and Return at once", ^{
+        MCGuiWriteFile(summary, @"# What changed\n");
+        MCPaletteListingDelay = 0.5;   // the folder's walk comes back after Return
+        GCHECK(MCGuiPerformMenuKey(c.window, 35, NSEventModifierFlagCommand, nil, nil));
+        // The last listing shows at once, the walk still out.
+        GCHECK(MCCommandPaletteShowsFiles(Palette(c)) && !MCCommandPaletteFilesListed(Palette(c)));
+        Type(c, @"agent-summary");
+        MCGuiNote(@"before the walk: %@", Selected(c));
+        GCHECK(![Selected(c) hasSuffix:@"agent-summary.md"]);
+        Command(c, @selector(insertNewline:));
+        GCHECK(Palette(c) != nil);   // waiting for the list, nothing opened
+        GCHECK(![[c valueForKey:@"currentPath"] hasSuffix:@"agent-summary.md"]);
+    });
+    MCGuiWait(@"the new file opened once the folder was read", 5, ^BOOL {
+        return [[c valueForKey:@"currentPath"] hasSuffix:@"agent-summary.md"];
+    });
+    MCGuiStep(@"the palette closed, the keyboard in the file", ^{
+        MCPaletteListingDelay = 0;
+        GCHECK(Palette(c) == nil);
+        GCHECK(c.window.firstResponder == Text(c));
+        GCHECK(MCGuiPerformMenuKey(c.window, 35, NSEventModifierFlagCommand, nil, nil));
+    });
+    MCGuiWait(@"listed", 10, ^BOOL { return MCCommandPaletteFilesListed(Palette(c)); });
+    MCGuiStep(@"a file written while the palette is open", ^{
+        Type(c, @"later-note");
+        GCHECK(![Selected(c) hasSuffix:@"later-note.md"]);
+        MCGuiWriteFile(MCGuiProjectFile(@"pal/docs/later-note.md"), @"later\n");
+    });
+    MCGuiWait(@"shows in it without opening it again", 5, ^BOOL {
+        return [Selected(c) hasSuffix:@"pal/docs/later-note.md"];
+    });
+    MCGuiStep(@"an ignored file: offered once opened, as VS Code's history is", ^{
+        Command(c, @selector(cancelOperation:));
+        MCGuiWriteFile(MCGuiProjectFile(@"pal/.gitignore"), @"logs/\n");
+        MCGuiWriteFile(MCGuiProjectFile(@"pal/logs/test.log"), @"PASS a\n");
+        MCGuiWriteFile(MCGuiProjectFile(@"pal/logs/other.log"), @"PASS b\n");
+        GCHECK([c showFile:MCGuiProjectFile(@"pal/logs/test.log")]);
+        GCHECK(MCGuiPerformMenuKey(c.window, 35, NSEventModifierFlagCommand, nil, nil));
+    });
+    MCGuiWait(@"listed with the ignore file", 10, ^BOOL {
+        return MCCommandPaletteFilesListed(Palette(c));
+    });
+    MCGuiStep(@"test.log is there, other.log is not", ^{
+        Type(c, @"log");
+        MCGuiNote(@"for log: %@", Labels(c));
+        GCHECK([Labels(c) containsObject:@"pal/logs/test.log"]);
+        GCHECK(![Labels(c) containsObject:@"pal/logs/other.log"]);
+        Command(c, @selector(cancelOperation:));
+        for (NSString *f in @[@"pal/.gitignore", @"pal/logs", @"pal/docs"])
+            [[NSFileManager defaultManager] removeItemAtPath:MCGuiProjectFile(f) error:nil];
     });
 }

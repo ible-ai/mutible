@@ -271,7 +271,10 @@ std::vector<Window> mergeWindows(const std::vector<Window> &mine, const std::vec
 
 // The stored windows a launch with nothing to open brings back: all but
 // those another running mutible holds open (opening them twice would
-// give two windows on one folder, each writing over the other).
+// give two windows on one folder, each writing over the other), and any
+// on "/", which only a launch from the Dock or Finder ever opened (their
+// working folder, before 2026-12-12): such a launch now opens an empty
+// window, and its leftover record would bring "/" back every time.
 std::vector<Window> toRestore(const std::vector<Window> &stored, const Process &me,
                               IsRunning running, void *context);
 

@@ -9,6 +9,7 @@
 // edit applier as one undo step, refused if the text changed meanwhile.
 // It keeps no state of its own.
 #import "Lsp+Private.h"
+#import "EditingCommands.h"
 #include "AutoIndent.h"
 
 @implementation LspSession (Formatting)
@@ -48,7 +49,7 @@
     NSString *before = [_tv.string copy];
     std::u16string text = U16Of(before);
     // The file's own indentation, as the editor's Return and Tab use it.
-    AutoIndent::Unit unit = AutoIndent::detect(text, Std(_path.lastPathComponent ?: @""));
+    AutoIndent::Unit unit = MCIndentUnit(nil, text, _path.lastPathComponent);
     // What every open file's text was when asked, so an answer for text
     // that has changed since is refused (applyWorkspaceEdit:server:asked:).
     auto asked = std::make_shared<const Lsp::DocVersions>(server.client.versions());

@@ -410,9 +410,9 @@ session has a display. Check first.
   core's `docs:gui-suites` holds this list to them, both ways):
   editing: keystroke, multiedit, editor_keys, auto_close, bracket_pairs,
   folding, foldperf, multicaretclick, multicaret_rows, find_bar,
-  large_file, save, paste, zoomfit, spell_check;
+  large_file, save, paste, zoomfit, spell_check, indent_settings;
   files and windows: tree, tree_hidden, tree_focus, folder_picker, preview_tabs, split_editor, search,
-  replace_in_folder, backups, window_restore, palette, symbols, keymap, config_writes,
+  replace_in_folder, backups, window_restore, new_window, palette, symbols, keymap, config_writes,
   daily_work, structure, utf16, hints_panel, swatch_escape, sidebar_icons,
   first_click;
   language servers and formatting: language, lsp_fixes, lsp_sync,
@@ -428,7 +428,7 @@ session has a display. Check first.
   git: git_panel, git_actions, git_hunks, git_verbs, git_review, worktree_review, git_conflicts, git_sync,
   git_gutter, line_history;
   agents and control: agents, agent_panel, agent_places, agent_task, agentcommands,
-  agent_autosave, attention, control, browserpages, browser_tabs, browser_find, bookmarks,
+  agent_autosave, attention, control, browserpages, browser_tabs, browser_find, browser_reload, bookmarks,
   idelink, processes, session_web, session_browser, host_reattach, remote_ssh;
   run only when named: _backups_writer, _backups_restore, _restore_writer,
   _restore_reader.

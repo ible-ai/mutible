@@ -104,6 +104,14 @@ found through that list.
   `agenttask:shell` group runs the line through /bin/sh with printf for
   claude: quotes, `$( )`, backticks and `!` arrive as one argument and
   nothing in them runs.
+- Also in View > Source Control (keyless; Edit's item keeps the key, the
+  keymap's primary being the first visible item), the Source Control
+  panel's right click and the agents panel's (a nil-targeted item), since
+  round 13's walkers found it only in Edit. `git worktree add`, the exclude
+  line and the folder are `MCAddWorktree` (WorktreeMaker.{h,mm}), shared
+  with Create Worktree… (docs/notes/git.md); the exclude line's words are
+  the core's `AgentTask::excludePattern`/`withExcludeLine`
+  (`agenttask:worktree`).
 - Mac `AgentTaskBar.{h,mm}`: `MCAgentTaskBar` (a bar across the top of
   the right pane under Request a Change's, blue where that one is amber:
   the prompt box, wrapping and growing to 8 lines, the name field, which

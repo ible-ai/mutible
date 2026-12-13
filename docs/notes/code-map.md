@@ -194,7 +194,9 @@ goes here first, with tests; the GUI only displays it.
   (symbols without a server), `NavHistory` (Back and Forward), `InlineAgent`,
   `ChangeRequest`, `ControlProtocol` (the control channel and the command
   line's parsing), `SideBySide` (diff rows), `PageCheck` (agents checking
-  pages: addresses, the origin limit, the console record).
+  pages: addresses, the origin limit, the console record), `PageReload`
+  (which changes on disk reload a browser page: a file page's files, a
+  local server's page by its address paths).
 - `ProcessEnv` (the environment as an immutable snapshot and a child's
   explicit envp, so threads that start programs never read `environ`;
   docs/notes/build.md).
@@ -281,7 +283,9 @@ goes here first, with tests; the GUI only displays it.
   its source), `PageSidePane` (the split for a LaTeX or HTML page beside
   its source).
 - `EditorMirror` (the split editor's group without the keyboard).
-- `Browser` (with `MCKeyboardWindow`), `Bookmarks` (the bookmark folder,
+- `Browser` (with `MCKeyboardWindow`), `BrowserReload` (the pane's pages
+  reloading when their files change: an FSEvents stream with file events
+  on the folders `PageReload` names, the place kept), `Bookmarks` (the bookmark folder,
   reading and writing bookmark files), `TabStrip`, `Search` (Find in Folder and
   TODOs window), `GitPanel`, `ChangeReviewPage` (every uncommitted change in
   one tab), `GitGutter` (change bars), `StatusBranchItem` (the status
@@ -317,7 +321,8 @@ goes here first, with tests; the GUI only displays it.
   Agents panel, and its status line log's install and undo),
   `AgentNotes`, `AgentModel`, `EditorLineHistory` (Show Line History),
   `AgentsPanel`, `AgentPages`, `AgentWindow`, `AgentTaskBar` (New Agent
-  Task), `ProcessMonitor` (libproc,
+  Task), `WorktreeMaker` (the worktree New Agent Task and Create
+  Worktree… make), `ProcessMonitor` (libproc,
   `mutible procs`), `ProcessesPanel`.
 - `Demo` (`make demos`, inert unless `MUTIBLE_DEMO`), `Bench`
   (`MUTIBLE_BENCH`; the Linux port's is `linux/src/Bench.cpp`).
@@ -335,7 +340,7 @@ tab. The rest is in `EditorController+<Concern>.mm`: Layout, StatusBar, Panels
 (terminal dock, browser, keyboard between panes), Search, Tree, TreeDetails,
 Tabs (tabs, closed tabs, saving), Session (the session host's hooks), Remote (a window over SSH's tree, Quick Open, Find in Folder and new files through its host, and what it refuses there), RemoteViewers (a window over SSH's files in the viewers, through copies read from its host, and its Markdown pictures), Groups (the split editor, and the window's Model::Window behind both), Persistence (sessions, backups, auto-save,
 files changed outside), PageTabs (the review, commit and comparison tabs
-as sessions keep them, made again on restore), TreeFocus (Focus on Folder and Add to Focus), TreeReveal (the tree following the active tab), MultiSelect (several tree rows or tabs selected by Command-click, and Compare Selected), WindowTitle (the window's title and representedURL, by who has the keyboard), Rendering (what the editor's slot shows), Highlighting,
+as sessions keep them, made again on restore), TreeFocus (Focus on Folder and Add to Focus), TreeReveal (the tree following the active tab), MultiSelect (several tree rows or tabs selected by Command-click, and Compare Selected), WindowTitle (the window's title and representedURL, by who has the keyboard), EmptyWindow (New Window's window with no folder: what it shows and skips, until Open Folder gives it one), Rendering (what the editor's slot shows), Highlighting,
 Settings, Format, EditorView (line numbers, brackets, zoom, comments, tasks,
 editing hooks), Bookmarks (web bookmarks, the browser window), Navigation,
 LanguageServers, Agents (inline agent, Request a

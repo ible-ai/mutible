@@ -25,6 +25,7 @@
 
 @class MCPageProbe;
 @class MCTerminalFindBar;
+@class MCBrowserReload;
 
 // The user's pages are tabs, in a strip like the terminal's above the
 // toolbar (BrowserTabs.h has the rules): + or Cmd+T opens one, a tab's x,
@@ -166,4 +167,9 @@
 - (void)zoomToFitWidth;
 @property(nonatomic, readonly) CGFloat pageZoom;
 @property(nonatomic, readonly) NSTextField *zoomLabel;   // "75%", shown for a moment
+
+// The user's pages follow their files (BrowserReload.h): a file page, or a
+// page from a server on this Mac, reloads by itself, where it was
+// scrolled, when an agent writes its files again.
+@property(nonatomic, readonly) MCBrowserReload *pageReload;
 @end

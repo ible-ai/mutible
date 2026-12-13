@@ -19,11 +19,20 @@
 // `list` NO: the tree is not listed yet (a window over SSH lists through
 // its host, from useRemoteSessionLink:).
 - (instancetype)initWithRootPath:(NSString *)path listTree:(BOOL)list;
+// A window with no folder (New Window; EditorController+EmptyWindow.mm).
+- (instancetype)initWithoutFolder;
 - (void)undo:(id)sender;             // Cmd+Z; the text view handles its own
 - (void)redo:(id)sender;              // Shift+Cmd+Z
 // Commands still running in this window's terminals (empty when every shell
 // is idle), for the question asked before quitting.
 - (NSArray<NSString *> *)runningTerminalCommands;
+@end
+
+// EditorController+EmptyWindow.mm: a window with no folder chosen, as New
+// Window opens one. rootPath is the home folder (a terminal starts there),
+// but the window shows and keeps no folder until Open Folder gives it one.
+@interface EditorController (EmptyWindow)
+@property(nonatomic, readonly) BOOL hasNoFolder;
 @end
 
 // EditorController+Layout.mm
@@ -85,6 +94,9 @@
 - (void)gitClean:(id)sender;      // Discard Changes: the panel's row, else the file on show
 - (void)gitUndoDiscard:(id)sender;
 - (void)gitCheckout:(id)sender;   // the branch picker, in the palette
+- (void)gitMerge:(id)sender;      // Merge Branch…: a branch picker, then merge --no-edit
+- (void)gitMergeAbort:(id)sender; // Abort Merge, after asking
+- (void)gitCreateWorktree:(id)sender;   // Create Worktree…, in .claude/worktrees
 - (BOOL)validateGitItem:(NSMenuItem *)item enabled:(BOOL *)enabled;
 @end
 

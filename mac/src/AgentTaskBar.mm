@@ -6,6 +6,7 @@
 #import "GitPanel.h"
 #import "LspServer.h"     // MCResolveCommand
 #import "Terminal.h"
+#import "WorktreeMaker.h"
 
 #include "AgentTask.h"
 #include "LspClient.h"    // Lsp::splitCommand
@@ -563,46 +564,8 @@ static TaskRepoLook MCLookAtRepository(NSString *root) {
                        [fm fileExistsAtPath:TNS(AgentTask::worktreePath(rootStd, n))];
             });
             path = AgentTask::worktreePath(rootStd, name);
-            NSString *dir = TNS(path).stringByDeletingLastPathComponent;
-            [fm createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
-            NSMutableArray<NSString *> *args = [NSMutableArray array];
-            for (const std::string &a : AgentTask::worktreeAddArgs(name, path)) [args addObject:TNS(a)];
-            MCGitResult *add = MCGitRunSyncWithTimeout(root, args, 300);
-            if (!add.ok) {
-                problem = "git could not make the worktree: " +
-                          TStd(add.errorText.length ? add.errorText : @"it stopped with an error.");
-            } else {
-                // Keep the worktrees out of the main checkout's changes:
-                // a local exclude (never .gitignore, which is shared).
-                MCGitResult *ign = MCGitRunSync(root, @[@"check-ignore", @"-q", TNS(path)]);
-                MCGitResult *top = MCGitRunSync(root, @[@"rev-parse", @"--show-toplevel"]);
-                MCGitResult *common = MCGitRunSync(root, @[@"rev-parse", @"--git-common-dir"]);
-                NSString *topPath = GitText(top), *commonDir = GitText(common);
-                if (ign.status == 1 && topPath.length && commonDir.length) {
-                    if (!commonDir.absolutePath) commonDir = [root stringByAppendingPathComponent:commonDir];
-                    NSString *realRoot = root.stringByResolvingSymlinksInPath;
-                    NSString *realTop = topPath.stringByResolvingSymlinksInPath;
-                    NSString *rel = [realRoot isEqualToString:realTop] ? @""
-                        : [realRoot hasPrefix:[realTop stringByAppendingString:@"/"]]
-                            ? [realRoot substringFromIndex:realTop.length + 1] : nil;
-                    if (rel) {
-                        NSString *pattern = [NSString stringWithFormat:@"/%@%@.claude/worktrees/",
-                                             rel, rel.length ? @"/" : @""];
-                        NSString *exclude = [commonDir stringByAppendingPathComponent:@"info/exclude"];
-                        NSString *now = [NSString stringWithContentsOfFile:exclude
-                                                                  encoding:NSUTF8StringEncoding
-                                                                     error:nil] ?: @"";
-                        if (![[now componentsSeparatedByString:@"\n"] containsObject:pattern]) {
-                            [fm createDirectoryAtPath:exclude.stringByDeletingLastPathComponent
-                          withIntermediateDirectories:YES attributes:nil error:nil];
-                            NSString *add2 = [NSString stringWithFormat:@"%@%@# mutible's agent tasks\n%@\n",
-                                              now, (now.length && ![now hasSuffix:@"\n"]) ? @"\n" : @"",
-                                              pattern];
-                            [add2 writeToFile:exclude atomically:YES encoding:NSUTF8StringEncoding error:nil];
-                        }
-                    }
-                }
-            }
+            NSString *why = MCAddWorktree(root, TNS(name), TNS(path), YES);
+            if (why) problem = TStd(why);
         }
         dispatch_async(dispatch_get_main_queue(), ^{
             MCAgentTaskSession *s = weakSelf;
