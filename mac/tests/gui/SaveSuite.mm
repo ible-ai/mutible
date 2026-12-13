@@ -299,6 +299,100 @@ MC_GUI_SUITE(save) {
         GCHECK_EQ_STR(TV(c).string, @"beta\n");
         GCHECK(!c.dirty);
     });
+    // An agent writes a small file three times while its tab is on show and
+    // clean, then the user types. Each reload comes from a block on the main
+    // queue, in no event, and NSUndoManager's event group stays open until
+    // an event ends: the three reloads and the keystroke were one step, and
+    // Cmd+Z took the typing and every reload away together (PR #411 found
+    // it for a large file's appends). Each reload is a step of its own.
+    // Closing the event group by hand, as #411 did, made this keystroke
+    // raise "must begin a group before registering undo".
+    MCGuiStep(@"a clean tab on show, written three times by an agent", ^{
+        EditorController *c = MCGuiController();
+        MCGuiWriteFile(F(@"agent.txt"), @"v0\n");
+        GCHECK([c showFile:F(@"agent.txt")]);
+        NSUndoManager *u = TV(c).undoManager;
+        if (u.groupsByEvent && u.groupingLevel > 0) [u endUndoGrouping];
+        GCHECK(!c.dirty);
+    });
+    for (NSString *text in @[ @"v0\nv1\n", @"v0\nv1\nv2\n", @"v0\nv1\nv2\nv3\n" ]) {
+        MCGuiStep([NSString stringWithFormat:@"the agent writes %lu lines",
+                                             (unsigned long)[text componentsSeparatedByString:@"\n"].count - 1], ^{
+            MCGuiWriteFile(F(@"agent.txt"), text);
+            [MCGuiController() checkTabsOnDisk];
+        });
+        MCGuiWait(@"the tab has the agent's text", 5, ^BOOL {
+            return [TV(MCGuiController()).string isEqualToString:text];
+        });
+    }
+    MCGuiWait(@"the host has taken the reloads", 5, ^BOOL {
+        MCTab *t = Active(MCGuiController());
+        return !t.session || (!t.session.savePending && !t.session.deferredEdits);
+    });
+    MCGuiStep(@"the user types a key at the end", ^{
+        EditorController *c = MCGuiController();
+        NSTextView *tv = TV(c);
+        [c.window makeFirstResponder:tv];
+        tv.selectedRange = NSMakeRange(tv.string.length, 0);
+        // What a key press ends in, with no group of the check's own
+        // around it: its registration joins whatever group is open, as one
+        // in a key event would (a CGEvent-made key to keyDown: typed
+        // nothing here).
+        [tv insertText:@"z" replacementRange:tv.selectedRange];
+        GCHECK_EQ_STR(tv.string, @"v0\nv1\nv2\nv3\nz");
+        GCHECK(c.dirty);
+    });
+    MCGuiStep(@"Cmd+Z takes the typing alone, then each reload in turn", ^{
+        EditorController *c = MCGuiController();
+        Undo(c);
+        GCHECK_EQ_STR(TV(c).string, @"v0\nv1\nv2\nv3\n");
+        GCHECK(!c.dirty);
+        GCHECK_EQ_STR(TV(c).undoManager.undoActionName, @"Reload from Disk");
+        Undo(c);
+        GCHECK_EQ_STR(TV(c).string, @"v0\nv1\nv2\n");
+        Undo(c);
+        GCHECK_EQ_STR(TV(c).string, @"v0\nv1\n");
+        Undo(c);
+        GCHECK_EQ_STR(TV(c).string, @"v0\n");
+        Redo(c);
+        Redo(c);
+        Redo(c);
+        GCHECK_EQ_STR(TV(c).string, @"v0\nv1\nv2\nv3\n");
+        GCHECK(!c.dirty);
+    });
+    // The same in a tab not on show: its reloads register on its own undo
+    // manager, again from the main queue, and joined there.
+    MCGuiStep(@"a clean tab in the background, written twice by an agent", ^{
+        EditorController *c = MCGuiController();
+        MCGuiWriteFile(F(@"bg2.txt"), @"b0\n");
+        GCHECK([c showFile:F(@"bg2.txt")]);
+        GCHECK([c showFile:F(@"other.txt")]);
+        MCGuiWriteFile(F(@"bg2.txt"), @"b0\nb1\n");
+        [c checkTabsOnDisk];
+    });
+    MCGuiWait(@"the first write in the tab", 5, ^BOOL {
+        return [[MCGuiController() tabForPath:F(@"bg2.txt")].sourceText isEqualToString:@"b0\nb1\n"];
+    });
+    MCGuiStep(@"the second write", ^{
+        MCGuiWriteFile(F(@"bg2.txt"), @"b0\nb1\nb2\n");
+        [MCGuiController() checkTabsOnDisk];
+    });
+    MCGuiWait(@"the second write in the tab", 5, ^BOOL {
+        return [[MCGuiController() tabForPath:F(@"bg2.txt")].sourceText isEqualToString:@"b0\nb1\nb2\n"];
+    });
+    MCGuiStep(@"shown, each Cmd+Z takes one write back", ^{
+        EditorController *c = MCGuiController();
+        GCHECK([c showFile:F(@"bg2.txt")]);
+        GCHECK_EQ_STR(TV(c).string, @"b0\nb1\nb2\n");
+        Undo(c);
+        GCHECK_EQ_STR(TV(c).string, @"b0\nb1\n");
+        Undo(c);
+        GCHECK_EQ_STR(TV(c).string, @"b0\n");
+        Redo(c);
+        Redo(c);
+        GCHECK_EQ_STR(TV(c).string, @"b0\nb1\nb2\n");
+        GCHECK(!c.dirty);
+    });
     MCGuiStep(@"a file deleted and made again is read in the same pass", ^{
         EditorController *c = MCGuiController();
         MCGuiWriteFile(F(@"dr.txt"), @"first\n");
