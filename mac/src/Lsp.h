@@ -34,6 +34,7 @@
 @class MCSnippetSession;
 @class MCEditorConflicts;
 @class MCSpellMarks;
+@class MCEditorUrls;
 @class MCSessionDoc;
 
 // The color a diagnostic's severity is drawn in (1 error ... 4 hint): the
@@ -77,7 +78,8 @@ BOOL MCTextViewUndoing(NSTextView *tv);
 // typeset): dots in the gutter only, kept on their text while it is edited
 // as the diagnostics are, and never touched by the server's session.
 @property(nonatomic, copy) NSArray<MCDiagnosticMark *> *buildMarks;
-// Cmd+click at a character index. Return NO to let the click through.
+// Cmd+click at a character index, but on a URL (urls takes that one).
+// Return NO to let the click through.
 @property(nonatomic, copy) BOOL (^onCommandClick)(NSUInteger index);
 // A double-click while the view is read-only (a rendered preview), with the
 // character under the pointer and the click's point in the view. Returning
@@ -135,6 +137,9 @@ BOOL MCTextViewUndoing(NSTextView *tv);
 // Spell checking (SpellMarks.h, editor.spell-check): the misspelled words
 // of the prose on screen, dotted, with corrections in the right-click menu.
 @property(nonatomic, readonly) MCSpellMarks *spellMarks;
+// The web addresses in the text (EditorUrls.h): ⌘-click opens one, ⌘ held
+// over one underlines it, and the pointer resting on one shows a hint.
+@property(nonatomic, readonly) MCEditorUrls *urls;
 // The key press being interpreted (during keyDown:), else nil: a command a
 // key sent can tell Shift+Return from Return by it.
 @property(nonatomic, readonly) NSEvent *currentKeyEvent;

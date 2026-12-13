@@ -5,6 +5,7 @@
 #import "Lsp+Private.h"
 #import "Lsp+NavigationIvars.h"
 #import "LspRemote.h"
+#import "EditorUrls.h"
 
 @implementation MCSymbolItem
 @end
@@ -218,6 +219,9 @@ static const NSTimeInterval kHoverDelay = 0.4, kHoverGrace = 0.3;
 - (void)pointerRested {
     NSUInteger index = _pointerIndex;
     if (index == NSNotFound || ![self hoverWantedAt:index] || [self pointerInHover]) return;
+    // Resting on a URL shows how to open it (EditorUrls.h), so no server is
+    // asked about a word of it; a diagnostic there still shows its message.
+    if (![_tv diagnosticMessageAtIndex:index] && [_tv.urls addressAtIndex:index range:NULL]) return;
     [self noteUse];   // a hover is a request: a paused server starts for it
     if (![self serverFor:Lsp::Feature::Hover]) {   // only a diagnostic to show
         [self showHover:Json() gen:_hoverGen uri:_uri index:index byMouse:YES];
