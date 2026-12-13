@@ -44,23 +44,6 @@ says what each built and what is left.
 
 ## For daily work on the Mac
 
-- **The panels' font sizes** (the owner's, 2026-11-30: "many things show
-  poorly-sized fonts", the Agents panel's tiny beside the others). The core
-  has the keys (`Settings::fontSize(FontElement, platformDefault)`,
-  workbench.font-size under tree., git., search., agents., processes.,
-  problems., palette., hints., statusbar. and tabs.font-size;
-  `docs/notes/settings-and-keys.md`), and each port applies them in its
-  panels. The Mac's half: apply each in its panel, live on a settings change as
-  tabs.font-size is (the hints panel's base before its zoom, the status
-  bar's height following its text); switch the panels' right-click menus
-  to their own surfaces (the Agents and Processes panels use "tree" and
-  Problems "terminal" today); tune the Mac's hardcoded sizes so each
-  panel's default reads like its neighbours (`AgentsPanel.mm` draws 9.5 to
-  12.5 pt and `AgentPages.mm` 10 to 15 pt), secondary text kept in
-  proportion; and make the agent's Evidence page one scroll, with Commands
-  no longer in a scroller of its own, every size on it following
-  agents.font-size, the commands' fixed-width text included (GTK's on
-  branch `linux-evidence-one-scroll`, HANDOFF item 184).
 - **URLs in the editor's text are links** (the owner's, 2026-12-05: "a text
   file of URLs ... I want to be able to click them and open them quickly").
   GTK has it (`linux/src/EditorUrls.cpp`, HANDOFF item 185); the Mac's

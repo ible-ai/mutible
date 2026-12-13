@@ -1,6 +1,7 @@
 // UsageView.mm — see UsageView.h.
 #import "UsageView.h"
 #import "AgentModel.h"
+#import "PanelFont.h"
 #import "StatusLineOffer.h"
 
 #include "ClaudeStatusLine.h"
@@ -103,9 +104,22 @@ static std::string UU8(NSString *s) { return s.UTF8String ? std::string(s.UTF8St
 @end
 
 // ------------------------------------------------------------------ view
+// The heading's line and the action's, at agents.font-size.
+static const FontElement kPanel = FontElement::Agents;
+static CGFloat HeadingHeight(void) { return MCPanelHeight(kPanel, 16, 10); }
+static CGFloat ActionHeight(void) { return MCPanelHeight(kPanel, 18, 12); }
+
+@interface MCUsageContent : NSView   // what scrolls, top down
+@end
+@implementation MCUsageContent
+- (BOOL)isFlipped { return YES; }
+@end
+
 @implementation MCUsageView {
     NSTextField *_heading, *_text;
     NSButton *_action;
+    NSScrollView *_scroll;
+    MCUsageContent *_content;
     NSColor *_color;
     BOOL _installed;
     id _observer;
@@ -114,23 +128,24 @@ static std::string UU8(NSString *s) { return s.UTF8String ? std::string(s.UTF8St
 - (instancetype)initWithFrame:(NSRect)frame {
     if ((self = [super initWithFrame:frame])) {
         _color = NSColor.secondaryLabelColor;
+        _scroll = [[NSScrollView alloc] initWithFrame:self.bounds];
+        _scroll.drawsBackground = NO;
+        _scroll.borderType = NSNoBorder;
+        _scroll.automaticallyAdjustsContentInsets = NO;
+        _content = [[MCUsageContent alloc] initWithFrame:self.bounds];
+        _scroll.documentView = _content;
+        [self addSubview:_scroll];
         _heading = [NSTextField labelWithString:@""];
-        _heading.attributedStringValue = [[NSAttributedString alloc]
-            initWithString:@"PLAN USAGE"
-                attributes:@{NSFontAttributeName: [NSFont systemFontOfSize:10 weight:NSFontWeightSemibold],
-                             NSForegroundColorAttributeName: [NSColor colorWithWhite:0.62 alpha:1],
-                             NSKernAttributeName: @0.6}];
-        [self addSubview:_heading];
+        [_content addSubview:_heading];
         _text = [NSTextField wrappingLabelWithString:@""];
-        _text.font = [NSFont systemFontOfSize:11];
         _text.selectable = YES;
-        [self addSubview:_text];
+        [_content addSubview:_text];
         _action = [NSButton buttonWithTitle:@"" target:self action:@selector(act:)];
         _action.bordered = NO;
         _action.alignment = NSTextAlignmentLeft;
-        [self addSubview:_action];
+        [_content addSubview:_action];
         _installed = MCClaudeStatusLineInstalled();
-        [self setActionTitle];
+        [self applySettingsWithTextColor:_color];
         __weak MCUsageView *weakSelf = self;
         _observer = [NSNotificationCenter.defaultCenter
             addObserverForName:MCUsageModelDidChangeNotification object:nil queue:nil
@@ -150,8 +165,16 @@ static std::string UU8(NSString *s) { return s.UTF8String ? std::string(s.UTF8St
 - (NSString *)forecastText { return _text.stringValue ?: @""; }
 - (NSString *)fitText { return _text.toolTip ?: @""; }
 
-- (void)applyTextColor:(NSColor *)color {
+- (void)applySettingsWithTextColor:(NSColor *)color {
     _color = color ?: NSColor.secondaryLabelColor;
+    _heading.attributedStringValue = [[NSAttributedString alloc]
+        initWithString:@"PLAN USAGE"
+            attributes:@{NSFontAttributeName: MCPanelFont(kPanel, 10, NSFontWeightSemibold),
+                         NSForegroundColorAttributeName: [NSColor colorWithWhite:0.62 alpha:1],
+                         NSKernAttributeName: @0.6}];
+    _text.font = MCPanelFont(kPanel, 12);
+    [self setActionTitle];
+    [self layoutContent];
     _text.textColor = [_color colorWithAlphaComponent:0.8];
 }
 
@@ -162,7 +185,7 @@ static std::string UU8(NSString *s) { return s.UTF8String ? std::string(s.UTF8St
                                  : @"Log plan usage from Claude Code's status line…";
     _action.attributedTitle = [[NSAttributedString alloc]
         initWithString:title
-            attributes:@{NSFontAttributeName: [NSFont systemFontOfSize:11.5],
+            attributes:@{NSFontAttributeName: MCPanelFont(kPanel, 12),
                          NSForegroundColorAttributeName: [NSColor colorWithSRGBRed:0x4E / 255.0
                                                                              green:0xA1 / 255.0
                                                                               blue:0xF7 / 255.0
@@ -189,6 +212,7 @@ static std::string UU8(NSString *s) { return s.UTF8String ? std::string(s.UTF8St
     _text.stringValue = text;
     _text.textColor = [_color colorWithAlphaComponent:0.8];
     if (self.onHeightChange) self.onHeightChange();
+    [self layoutContent];   // the same height, scrolled
 }
 
 - (void)refresh {
@@ -218,15 +242,27 @@ static std::string UU8(NSString *s) { return s.UTF8String ? std::string(s.UTF8St
     const CGFloat w = MAX(40, width);
     _text.preferredMaxLayoutWidth = w;
     const CGFloat textH = ceil([_text.cell cellSizeForBounds:NSMakeRect(0, 0, w, 10000)].height);
-    return 16 + 2 + textH + 4 + 18 + 4;
+    return HeadingHeight() + 2 + textH + 4 + ActionHeight() + 4;
 }
 
 - (void)resizeSubviewsWithOldSize:(NSSize)old {
     (void)old;
-    const CGFloat W = self.bounds.size.width;
-    const CGFloat textH = [self heightForWidth:W] - (16 + 2 + 4 + 18 + 4);
-    _heading.frame = NSMakeRect(0, 0, W, 16);
-    _text.frame = NSMakeRect(0, 18, W, textH);
-    _action.frame = NSMakeRect(-2, 18 + textH + 4, W + 2, 18);
+    [self layoutContent];
+}
+
+- (void)layoutContent {
+    // The action's title starts 4 points left of the text (a borderless
+    // button draws past its frame), so the scroll view, which clips, does too.
+    const CGFloat out = 4;
+    const NSRect b = self.bounds;
+    _scroll.frame = NSMakeRect(-out, 0, b.size.width + out, b.size.height);
+    _scroll.hasVerticalScroller = [self heightForWidth:b.size.width] > b.size.height + 0.5;
+    const CGFloat W = _scroll.contentSize.width - out, H = [self heightForWidth:W];
+    const CGFloat headH = HeadingHeight(), actionH = ActionHeight();
+    const CGFloat textH = H - (headH + 2 + 4 + actionH + 4);
+    _content.frame = NSMakeRect(0, 0, W + out, MAX(H, _scroll.contentSize.height));
+    _heading.frame = NSMakeRect(out, 0, W, headH);
+    _text.frame = NSMakeRect(out, headH + 2, W, textH);
+    _action.frame = NSMakeRect(out - 2, headH + 2 + textH + 4, W + 2, actionH);
 }
 @end
