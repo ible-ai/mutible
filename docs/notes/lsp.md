@@ -527,7 +527,14 @@ click elsewhere in the window cancels. Checked by `lsp_popups`.
   the app returns, if its window has it or nothing does; lsp_fixes posts
   those notifications around a typed name. References and
   fixes share `MCPickerPopup`, which never takes the keyboard (keys through
-  `handleCommand:`). Fixes send the diagnostics touching the caret, else the
+  `handleCommand:`). The references list is as tall as its rows and the
+  screen's room under the caret, or above it when more fit there, in whole
+  rows (2026-12-12, round 13: 14 rows at most wherever the caret was, and a
+  tester saw 6 of 10 references); quick fixes keep 10 at most. Page Up and
+  Page Down move by what shows, Home, End, Cmd+Up and Cmd+Down go to its
+  ends (they moved the caret, which closed it), and the scroll bar flashes
+  when rows are hidden. lsp_fixes checks 120 references: the height, End,
+  and the wheel bringing the last row fully into view. Fixes send the diagnostics touching the caret, else the
   caret line's; an action without its edit is resolved, its edit applied, then
   its command run (edits the server sends meanwhile are undone under its
   title). Core: `parseWorkspaceEdit` (changes and documentChanges merged;

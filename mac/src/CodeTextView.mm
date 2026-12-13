@@ -938,6 +938,15 @@ static BOOL MCPlaceInserted(NSString *text, NSArray<NSString *> *inserted, NSArr
     // and leave the caret where it was. Page Up and Down still scroll.
     if ((event.keyCode == 115 || event.keyCode == 119) &&
         (mods == 0 || mods == NSEventModifierFlagShift) && !self.hasMarkedText) {
+        // A list by the caret (references, quick fixes) takes plain Home
+        // and End first, as its first and last rows; moving the caret
+        // would close it.
+        id<NSTextViewDelegate> d = self.delegate;
+        if (mods == 0 && [d respondsToSelector:@selector(textView:doCommandBySelector:)] &&
+            [d textView:self doCommandBySelector:event.keyCode == 115
+                                                     ? @selector(scrollToBeginningOfDocument:)
+                                                     : @selector(scrollToEndOfDocument:)])
+            return;
         [_multi homeOrEnd:event.keyCode == 119 extend:mods == NSEventModifierFlagShift];
         return;
     }
