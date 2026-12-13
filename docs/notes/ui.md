@@ -156,6 +156,19 @@ container (PanelHost, laid out by hand in layoutContainer)
   the title (the proxy icon, Cmd+click on the title), nil otherwise. Paths
   are compared with their folders standardized (/private/tmp is /tmp).
   The GTK window is to use the same function.
+- **The first click into a window that is not key acts** (2026-12-12,
+  round 13; the `first_click` suite), as VS Code's
+  `window.clickThroughInactive` does by default: every view a click
+  lands on in the editor's and the terminal's areas answers
+  `acceptsFirstMouse:` YES (CodeTextView, MCLineGutter, TerminalView,
+  its log, the grid, the strips, the drag bars). NSTextView's own answer
+  is NO, so a click into another mutible window's text only brought the
+  window forward, the caret stayed where it was, and the next keys went
+  there. NSButton, NSTableView and NSOutlineView already answer YES; a
+  plain NSView answers NO, so a new view that takes clicks says YES.
+  NSWindow, not the view, makes a clicked view first responder before
+  `mouseDown:` when it accepts it; the suite does that part by hand,
+  since no mouse-down reaches a window never on screen.
 - Window tabbing is off (`setAllowsAutomaticWindowTabbing:NO`, or Cmd+W closes
   a merged group); `window.releasedWhenClosed = NO` (or ARC and the legacy
   release double-free it on close).
@@ -167,3 +180,4 @@ text is in place in its section.
 
 - UI map (read this before UI work): Traps: a clip view's translucent `backgroundColor` renders opaque;
 - UI map (read this before UI work): the sidebar's icon row would draw past a 0-wide host, which does not clip, so the host hides it under a point wide.
+- UI map (read this before UI work): NSTextView refuses the first mouse, so a click into a window that is not key only brought it forward; CodeTextView says YES.

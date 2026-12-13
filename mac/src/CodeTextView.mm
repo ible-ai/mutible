@@ -1253,6 +1253,16 @@ static BOOL MCPlaceInserted(NSString *text, NSArray<NSString *> *inserted, NSArr
     dispatch_async(dispatch_get_main_queue(), ^{ [conflicts rescanNow]; });
 }
 
+// The first click into a window that is not key (another mutible window,
+// or mutible behind another app) puts the caret where it lands, as VS
+// Code's window.clickThroughInactive does by default. NSTextView's own
+// answer is NO, so that click only brought the window forward and the next
+// keys went where the caret had been (round 13's walkers).
+- (BOOL)acceptsFirstMouse:(NSEvent *)event {
+    (void)event;
+    return YES;
+}
+
 - (void)mouseDown:(NSEvent *)event {
     if (self.onMouseDownFirst && self.onMouseDownFirst(event)) return;   // Line History's words
     if (self.editable && [_conflicts mouseDown:event]) return;   // Keep Current, ...
