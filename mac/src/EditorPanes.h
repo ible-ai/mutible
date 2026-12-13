@@ -24,6 +24,15 @@
 @end
 static const CGFloat kDragBarHeight = 12;
 
+// How far a page (the Markdown preview, the side preview) scrolls for one
+// line of a mouse wheel, as a web page does: WebKit and Chromium move 40
+// points a line. NSScrollView's own is 10, which on a page of large text
+// and wide gaps read as "very slow" next to VS Code's preview (round 13).
+// A trackpad's precise deltas are left as they are.
+extern const CGFloat MCPageWheelLineScroll;
+// NSScrollView's own line, for views that are not pages.
+extern const CGFloat MCDefaultWheelLineScroll;
+
 // A scroll view whose panel background is a plain layer color behind the clip
 // view, which itself draws nothing. A clip view's own translucent
 // backgroundColor comes out opaque; a layer color composites correctly over

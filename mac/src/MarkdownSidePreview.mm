@@ -149,6 +149,7 @@ static const CGFloat kSideInset = 14;      // the page's least inset, either sid
     // out again (641 ms at 20,000 lines against 28 ms).
     _scrollView.autohidesScrollers = NO;
     _scrollView.automaticallyAdjustsContentInsets = NO;
+    _scrollView.verticalLineScroll = MCPageWheelLineScroll;   // a page's wheel, as a web page's
     _scrollView.hidden = YES;
 
     // TextKit 1, as the editor's: the place keeping and the source lines
