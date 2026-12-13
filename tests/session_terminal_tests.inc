@@ -481,7 +481,7 @@ static void testSessionTerminals() {
         CHECK(p && error.empty());
         if (p) {
             std::string out;
-            const double end = nowMs() + 5000;
+            const double end = nowMs() + 30000;
             while (nowMs() < end && p->read(out)) std::this_thread::sleep_for(std::chrono::milliseconds(2));
             char real[PATH_MAX];
             const std::string resolved = realpath(dir.c_str(), real) ? real : dir;
@@ -489,7 +489,7 @@ static void testSessionTerminals() {
             CHECK(out.find(resolved + "|") != std::string::npos || out.find(dir + "|") != std::string::npos);
             CHECK(out.find("17 91") != std::string::npos);
             int status = 0;
-            const double end2 = nowMs() + 5000;
+            const double end2 = nowMs() + 30000;
             while (!p->reap(&status) && nowMs() < end2) std::this_thread::sleep_for(std::chrono::milliseconds(10));
             CHECK(p->reaped() && WIFEXITED(status) && WEXITSTATUS(status) == 7);
             CHECK(gone(p->pid()));
@@ -500,12 +500,21 @@ static void testSessionTerminals() {
         p = Shared::Pty::spawn(spec, &error);
         CHECK(p != nullptr);
         if (p) {
+            // On a busy Mac the child has taken over 5 s to get as far as
+            // its exit. reap() hangs up on it, so a wait that ends early
+            // reads SIGHUP, or no status at all, for the 127: the room is
+            // for that, and each wait has its own.
             int status = 0;
-            const double end = nowMs() + 5000;
             std::string sink;
-            while (p->read(sink) && nowMs() < end) std::this_thread::sleep_for(std::chrono::milliseconds(5));
-            while (!p->reap(&status) && nowMs() < end) std::this_thread::sleep_for(std::chrono::milliseconds(10));
-            CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 127);
+            bool ended = false;
+            const double end = nowMs() + 30000;
+            while (!(ended = !p->read(sink)) && nowMs() < end) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            CHECK(ended);
+            const double end2 = nowMs() + 30000;
+            while (!p->reap(&status) && nowMs() < end2) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            const bool right = p->reaped() && WIFEXITED(status) && WEXITSTATUS(status) == 127;
+            if (!right) std::printf("  pty:spawn: output ended %d, reaped %d, status 0x%x\n", ended, p->reaped(), status);
+            CHECK(right);
         }
     }
 
