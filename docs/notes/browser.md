@@ -25,7 +25,14 @@ found through that list.
   (`BrowserTabs::livePages`, `kLivePages` 2); the rest are suspended to
   address, title and `interactionState` and load on show, so their WebKit
   processes end (eight 40 MB pages: about 450 MB of WebKit, 110 MB with
-  two live). Keys reach the pane through the responder chain (it is in the
+  two live). A suspended page's WebKit process exits at background
+  priority (4), so on a Mac whose CPUs are all taken it can wait half a
+  minute and more for the CPU to do it (2026-12-12, load 95 to 175: all
+  six runnable, none given a millisecond in 20 s; gone within 2.5 s once
+  the load stopped): browser_tabs checks the web views are freed (the
+  browser's part) and counts a process runnable without the CPU for 3 s
+  as on its way out (`MCExitWatch`), never a wall-clock wait for the exit.
+  Keys reach the pane through the responder chain (it is in the
   chain of whatever in it has the keyboard): `closeFocused:` (the agent page
   when it shows, else the tab; the last tab calls `onEmpty`, which hides the
   pane), `selectNextTab:`/`selectPreviousTab:`/`selectTabNumber:` (with one
@@ -187,6 +194,7 @@ found through that list.
 Each trap's first sentence, in the order it appears above; the whole
 text is in place in its section.
 
+- The browser pane: sessions, tabs, bookmarks, the address bar, find: A suspended page's WebKit process exits at background priority (4), so on a Mac whose CPUs are all taken it can wait half a minute and more for the CPU to do it (2026-12-12, load 95 to 175: all six runnable, none given a millisecond in 20 s; gone within 2.5 s once the load stopped): browser_tabs checks the web views are freed (the browser's part) and counts a process runnable without the CPU for 3 s as on its way out (`MCExitWatch`), never a wall-clock wait for the exit.
 - The browser pane: sessions, tabs, bookmarks, the address bar, find: Harness traps: a Command key in a focused web view goes to the page and comes back to the menus a moment later (wait for it);
 - Pages follow their files: never reload a page that is loading; its `URL` is already the next page's, and the reload cancels that navigation.
 - Bookmarks per workspace: `revealPath:andOpen:NO` widens the tree's focus and, for a hidden `.mutible` path, selects the folder where the way ends; a saved bookmark is revealed only when the tree shows it, with `widen:NO`.
