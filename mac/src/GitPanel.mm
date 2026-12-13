@@ -4,6 +4,7 @@
 #import "EditorFont.h"
 #import "AppSettings.h"
 #import "Appearance.h"
+#import "PanelFont.h"
 #import "Lsp.h"   // MCFindProgram, MCSearchDirs
 #include "EditorTabs.h"
 #include "GitStatus.h"
@@ -541,6 +542,14 @@ static NSColor *LaneColor(int i) { return GHex(GitUi::laneColor(i)); }
     return YES;
 }
 
+// Sizes as designed round a 12.5-point file name, at git.font-size now: a
+// row of either list, a heading's, and a line of text in them.
+static const FontElement kPanel = FontElement::Git;
+static CGFloat RowHeight(void) { return MCPanelHeight(kPanel, 22, 12.5, 16); }
+static CGFloat HeaderRowHeight(void) { return MCPanelHeight(kPanel, 26, 10); }
+static CGFloat LineHeight(void) { return MCPanelHeight(kPanel, 17, 12.5); }
+static CGFloat PillHeight(void) { return MCPanelHeight(kPanel, 14, 10); }
+
 // A label: filled for HEAD's own branch (or a detached HEAD), outlined for
 // the rest, blue for local branches, purple for remote ones, amber for tags.
 static CGFloat DrawPill(const Git::Ref &r, CGFloat x, CGFloat midY, CGFloat maxW) {
@@ -550,15 +559,16 @@ static CGFloat DrawPill(const Git::Ref &r, CGFloat x, CGFloat midY, CGFloat maxW
     NSMutableParagraphStyle *ps = [NSMutableParagraphStyle new];
     ps.lineBreakMode = NSLineBreakByTruncatingMiddle;
     NSDictionary *a = @{
-        NSFontAttributeName: [NSFont systemFontOfSize:10 weight:NSFontWeightSemibold],
+        NSFontAttributeName: MCPanelFont(kPanel, 10, NSFontWeightSemibold),
         NSForegroundColorAttributeName: r.current ? GHex(0x1E1E1E) : c,
         NSParagraphStyleAttributeName: ps,
     };
     CGFloat textW = MIN(ceil([name sizeWithAttributes:a].width), MAX(0, maxW - 10));
     if (textW < 12) return 0;
-    NSRect box = NSMakeRect(x, midY - 7, textW + 10, 14);
+    const CGFloat h = PillHeight(), top = midY - floor(h / 2), radius = (h - 1) / 2;
+    NSRect box = NSMakeRect(x, top, textW + 10, h);
     NSBezierPath *p = [NSBezierPath bezierPathWithRoundedRect:NSInsetRect(box, 0.5, 0.5)
-                                                      xRadius:6.5 yRadius:6.5];
+                                                      xRadius:radius yRadius:radius];
     if (r.current) {
         [c setFill];
         [p fill];
@@ -569,7 +579,7 @@ static CGFloat DrawPill(const Git::Ref &r, CGFloat x, CGFloat midY, CGFloat maxW
         p.lineWidth = 1;
         [p stroke];
     }
-    [name drawWithRect:NSMakeRect(x + 5, midY - 7 + 1, textW, 13)
+    [name drawWithRect:NSMakeRect(x + 5, top + 1, textW, h - 1)
                options:NSStringDrawingUsesLineFragmentOrigin |
                        NSStringDrawingTruncatesLastVisibleLine
             attributes:a];
@@ -585,8 +595,8 @@ static CGFloat DrawPill(const Git::Ref &r, CGFloat x, CGFloat midY, CGFloat maxW
     NSColor *muted = GHex(0x9D9D9D);
     if (self.index >= (NSInteger)g->g.commits.size()) {
         [[NSString stringWithFormat:@"Show %ld more…", (long)kGraphBatch]
-            drawAtPoint:NSMakePoint(18, 3)
-         withAttributes:@{NSFontAttributeName: [NSFont systemFontOfSize:12],
+            drawAtPoint:NSMakePoint(18, floor((h - MCPanelHeight(kPanel, 15, 12)) / 2))
+         withAttributes:@{NSFontAttributeName: MCPanelFont(kPanel, 12),
                           NSForegroundColorAttributeName: GHex(0x4EA1F7)}];
         return;
     }
@@ -664,12 +674,13 @@ static CGFloat DrawPill(const Git::Ref &r, CGFloat x, CGFloat midY, CGFloat maxW
 
     // Labels, then the subject.
     CGFloat x = 8 + row.width * lw + 6;
-    const CGFloat right = b.size.width - ((outgoing || incoming) ? 20 : 6);
+    const CGFloat arrowW = MCPanelWidth(kPanel, 16);
+    const CGFloat right = b.size.width - ((outgoing || incoming) ? arrowW + 4 : 6);
     auto it = g->g.labels.find(c.hash);
     if (it != g->g.labels.end()) {
         size_t shown = 0;
         for (const Git::Ref &r : it->second) {
-            CGFloat room = MIN(120.0, right - x - 40);
+            CGFloat room = MIN(MCPanelWidth(kPanel, 120), right - x - 40);
             if (room < 30) break;
             CGFloat w = DrawPill(r, x, mid, room);
             if (w <= 0) break;
@@ -678,31 +689,31 @@ static CGFloat DrawPill(const Git::Ref &r, CGFloat x, CGFloat midY, CGFloat maxW
         }
         if (shown < it->second.size() && right - x > 20) {
             NSString *more = [NSString stringWithFormat:@"+%zu", it->second.size() - shown];
-            [more drawAtPoint:NSMakePoint(x, mid - 7)
-               withAttributes:@{NSFontAttributeName: [NSFont systemFontOfSize:10],
-                                NSForegroundColorAttributeName: muted}];
-            x += [more sizeWithAttributes:@{NSFontAttributeName: [NSFont systemFontOfSize:10]}]
-                     .width + 4;
+            NSDictionary *a = @{NSFontAttributeName: MCPanelFont(kPanel, 10),
+                                NSForegroundColorAttributeName: muted};
+            [more drawAtPoint:NSMakePoint(x, mid - floor(PillHeight() / 2)) withAttributes:a];
+            x += [more sizeWithAttributes:a].width + 4;
         }
     }
     NSMutableParagraphStyle *ps = [NSMutableParagraphStyle new];
     ps.lineBreakMode = NSLineBreakByTruncatingTail;
     if (right - x > 8) {
-        [NSFromBytes(c.subject) drawWithRect:NSMakeRect(x, mid - 8, right - x, 17)
+        [NSFromBytes(c.subject) drawWithRect:NSMakeRect(x, mid - floor(LineHeight() / 2),
+                                                             right - x, LineHeight())
                                      options:NSStringDrawingUsesLineFragmentOrigin |
                                              NSStringDrawingTruncatesLastVisibleLine
                                   attributes:@{
-                                      NSFontAttributeName: [NSFont systemFontOfSize:12.5],
+                                      NSFontAttributeName: MCPanelFont(kPanel, 12.5),
                                       NSForegroundColorAttributeName:
                                           incoming ? muted : (self.textColor ?: NSColor.textColor),
                                       NSParagraphStyleAttributeName: ps,
                                   }];
     }
     if (outgoing || incoming) {
-        [(outgoing ? @"↑" : @"↓") drawAtPoint:NSMakePoint(b.size.width - 16, mid - 8)
+        [(outgoing ? @"↑" : @"↓") drawAtPoint:NSMakePoint(b.size.width - arrowW,
+                                                                  mid - floor(MCPanelHeight(kPanel, 16, 12) / 2))
                                 withAttributes:@{
-                                    NSFontAttributeName: [NSFont systemFontOfSize:12
-                                                                           weight:NSFontWeightSemibold],
+                                    NSFontAttributeName: MCPanelFont(kPanel, 12, NSFontWeightSemibold),
                                     NSForegroundColorAttributeName:
                                         outgoing ? GHex(0x4EA1F7) : GHex(0x73C991),
                                 }];
@@ -730,11 +741,12 @@ static NSColor *LetterColor(unichar c, BOOL unmerged) {
     NSColor *muted = GHex(0x9D9D9D);
     if (r.header) {
         NSDictionary *a = @{
-            NSFontAttributeName: [NSFont systemFontOfSize:10 weight:NSFontWeightSemibold],
+            NSFontAttributeName: MCPanelFont(kPanel, 10, NSFontWeightSemibold),
             NSForegroundColorAttributeName: muted,
             NSKernAttributeName: @0.6,
         };
-        [r.title.uppercaseString drawWithRect:NSMakeRect(10, 5, b.size.width - 20, 16)
+        [r.title.uppercaseString drawWithRect:NSMakeRect(10, 5, b.size.width - 20,
+                                                                 MCPanelHeight(kPanel, 16, 10))
                                       options:NSStringDrawingUsesLineFragmentOrigin |
                                               NSStringDrawingTruncatesLastVisibleLine
                                    attributes:a];
@@ -749,24 +761,24 @@ static NSColor *LetterColor(unichar c, BOOL unmerged) {
                r.origPath];
     NSMutableAttributedString *s = [[NSMutableAttributedString alloc]
         initWithString:name ?: @""
-            attributes:@{NSFontAttributeName: [NSFont systemFontOfSize:12.5],
+            attributes:@{NSFontAttributeName: MCPanelFont(kPanel, 12.5),
                          NSForegroundColorAttributeName: self.textColor ?: NSColor.textColor,
                          NSParagraphStyleAttributeName: ps}];
     if (dir.length)
         [s appendAttributedString:[[NSAttributedString alloc]
             initWithString:[@"  " stringByAppendingString:dir]
-                attributes:@{NSFontAttributeName: [NSFont systemFontOfSize:11],
+                attributes:@{NSFontAttributeName: MCPanelFont(kPanel, 11),
                              NSForegroundColorAttributeName: muted,
                              NSParagraphStyleAttributeName: ps}]];
-    const CGFloat letterW = 22;
-    [s drawWithRect:NSMakeRect(18, 3, MAX(0, b.size.width - 18 - letterW - 4), 17)
+    const CGFloat letterW = MCPanelWidth(kPanel, 22);
+    [s drawWithRect:NSMakeRect(18, 3, MAX(0, b.size.width - 18 - letterW - 4), LineHeight())
             options:NSStringDrawingUsesLineFragmentOrigin |
                     NSStringDrawingTruncatesLastVisibleLine];
     unichar ch = r.letter;
     NSString *letter = [NSString stringWithCharacters:&ch length:1];
-    [letter drawAtPoint:NSMakePoint(b.size.width - letterW, 3)
+    [letter drawAtPoint:NSMakePoint(b.size.width - letterW, 3 + MCPanelDrop(kPanel, 12.5, 12))
          withAttributes:@{
-             NSFontAttributeName: MCMonoFont(12, NSFontWeightSemibold),
+             NSFontAttributeName: MCPanelMonoFont(kPanel, 12, NSFontWeightSemibold),
              NSForegroundColorAttributeName: LetterColor(r.letter, r.unmerged),
          }];
 }
@@ -907,7 +919,7 @@ static NSColor *LetterColor(unichar c, BOOL unmerged) {
                                 self.textContainer.lineFragmentPadding,
                             self.textContainerInset.height);
     [@"Message (⌘⏎ to commit)" drawAtPoint:p withAttributes:@{
-        NSFontAttributeName: self.font ?: [NSFont systemFontOfSize:12],
+        NSFontAttributeName: self.font ?: MCPanelFont(kPanel, 12),
         NSForegroundColorAttributeName: GHex(0x858585),
     }];
 }
@@ -1059,7 +1071,6 @@ static NSColor *LetterColor(unichar c, BOOL unmerged) {
 - (void)build {
     __weak MCGitPanel *weakSelf = self;
     _branchLabel = [NSTextField labelWithString:@""];
-    _branchLabel.font = [NSFont systemFontOfSize:12 weight:NSFontWeightSemibold];
     _branchLabel.lineBreakMode = NSLineBreakByTruncatingTail;
     // A click on the branch opens the branch picker, as VS Code's status
     // bar item does.
@@ -1073,9 +1084,7 @@ static NSColor *LetterColor(unichar c, BOOL unmerged) {
     // (ChangeReviewPage.h), as Zed's Uncommitted Changes.
     _reviewButton = [NSButton buttonWithTitle:@"Review Changes" target:self
                                        action:@selector(reviewFromButton:)];
-    _reviewButton.bezelStyle = NSBezelStyleRecessed;
     _reviewButton.controlSize = NSControlSizeSmall;
-    _reviewButton.font = [NSFont systemFontOfSize:NSFont.smallSystemFontSize];
     _reviewButton.toolTip = @"Every uncommitted change in one tab, each with Stage and Discard";
     _reviewButton.hidden = YES;
     [self addSubview:_reviewButton];
@@ -1089,7 +1098,6 @@ static NSColor *LetterColor(unichar c, BOOL unmerged) {
     _messageScroll.layer.borderWidth = 1;
     _messageScroll.layer.borderColor = GHex(0x3C3C3C).CGColor;
     _message = [[MCCommitTextView alloc] initWithFrame:NSMakeRect(0, 0, 200, 60)];
-    _message.font = [NSFont systemFontOfSize:12];
     _message.drawsBackground = NO;
     _message.richText = NO;
     _message.allowsUndo = YES;
@@ -1108,18 +1116,15 @@ static NSColor *LetterColor(unichar c, BOOL unmerged) {
     [self addSubview:_messageScroll];
 
     _commitButton = [NSButton buttonWithTitle:@"Commit" target:self action:@selector(commit)];
-    _commitButton.bezelStyle = NSBezelStyleRounded;
     _commitButton.controlSize = NSControlSizeRegular;
     [self addSubview:_commitButton];
 
     _syncButton = [NSButton buttonWithTitle:@"" target:self action:@selector(syncFromButton:)];
-    _syncButton.bezelStyle = NSBezelStyleRounded;
     _syncButton.controlSize = NSControlSizeRegular;
     _syncButton.hidden = YES;
     [self addSubview:_syncButton];
 
     _errorLabel = [NSTextField wrappingLabelWithString:@""];
-    _errorLabel.font = [NSFont systemFontOfSize:11];
     _errorLabel.selectable = YES;
     _errorLabel.maximumNumberOfLines = 6;
     _errorLabel.hidden = YES;
@@ -1136,7 +1141,6 @@ static NSColor *LetterColor(unichar c, BOOL unmerged) {
     [_table addTableColumn:col];
     _table.headerView = nil;
     _table.backgroundColor = NSColor.clearColor;
-    _table.rowHeight = 22;
     _table.intercellSpacing = NSMakeSize(0, 0);
     _table.columnAutoresizingStyle = NSTableViewLastColumnOnlyAutoresizingStyle;
     _table.style = NSTableViewStylePlain;
@@ -1157,7 +1161,6 @@ static NSColor *LetterColor(unichar c, BOOL unmerged) {
     [self addSubview:_listScroll];
 
     _notice = [NSTextField wrappingLabelWithString:@""];
-    _notice.font = [NSFont systemFontOfSize:12];
     _notice.textColor = GHex(0x9D9D9D);
     _notice.hidden = YES;
     [self addSubview:_notice];
@@ -1169,24 +1172,16 @@ static NSColor *LetterColor(unichar c, BOOL unmerged) {
     _graphLine.layer.backgroundColor = GHex(0x333333).CGColor;
     [self addSubview:_graphLine];
     _graphHeading = [NSTextField labelWithString:@""];
-    _graphHeading.attributedStringValue = [[NSAttributedString alloc]
-        initWithString:@"GRAPH"
-            attributes:@{NSFontAttributeName: [NSFont systemFontOfSize:10
-                                                                weight:NSFontWeightSemibold],
-                         NSForegroundColorAttributeName: GHex(0x9D9D9D),
-                         NSKernAttributeName: @0.6}];
     [self addSubview:_graphHeading];
     _allToggle = [NSButton checkboxWithTitle:@"All branches" target:self
                                       action:@selector(toggleAllBranches:)];
     _allToggle.controlSize = NSControlSizeSmall;
-    _allToggle.font = [NSFont systemFontOfSize:11];
     _allToggle.toolTip = @"Show every local and remote branch, not only this branch "
                           "and its upstream";
     [self addSubview:_allToggle];
     // Wraps rather than cutting the sentence off in a narrow panel (its
     // tooltip has it whole too).
     _summaryLabel = [NSTextField wrappingLabelWithString:@""];
-    _summaryLabel.font = [NSFont systemFontOfSize:11];
     _summaryLabel.textColor = GHex(0x9D9D9D);
     _summaryLabel.maximumNumberOfLines = 4;
     _summaryLabel.selectable = NO;
@@ -1203,7 +1198,6 @@ static NSColor *LetterColor(unichar c, BOOL unmerged) {
     [_graphTable addTableColumn:gcol];
     _graphTable.headerView = nil;
     _graphTable.backgroundColor = NSColor.clearColor;
-    _graphTable.rowHeight = 22;
     _graphTable.intercellSpacing = NSMakeSize(0, 0);
     _graphTable.columnAutoresizingStyle = NSTableViewLastColumnOnlyAutoresizingStyle;
     _graphTable.style = NSTableViewStylePlain;
@@ -1348,11 +1342,31 @@ static NSColor *LetterColor(unichar c, BOOL unmerged) {
     _allToggle.contentTintColor = _text;
     _allToggle.attributedTitle = [[NSAttributedString alloc]
         initWithString:@"All branches"
-            attributes:@{NSFontAttributeName: [NSFont systemFontOfSize:11],
+            attributes:@{NSFontAttributeName: MCPanelFont(kPanel, 11),
                          NSForegroundColorAttributeName: GHex(0x9D9D9D)}];
+    [self applyFontSize];
     [_table reloadData];
     [_graphTable reloadData];
     [self updateErrorColor];
+    [self layoutPanel];
+}
+
+// git.font-size on what holds a font; the rows read it as they are drawn.
+- (void)applyFontSize {
+    _branchLabel.font = MCPanelFont(kPanel, 12, NSFontWeightSemibold);
+    MCPanelButton(_reviewButton, kPanel, NSFont.smallSystemFontSize, NSBezelStyleRecessed);
+    _message.font = MCPanelFont(kPanel, 12);
+    MCPanelButton(_commitButton, kPanel, NSFont.systemFontSize);
+    MCPanelButton(_syncButton, kPanel, NSFont.systemFontSize);
+    _errorLabel.font = MCPanelFont(kPanel, 11);
+    _notice.font = MCPanelFont(kPanel, 12);
+    _summaryLabel.font = MCPanelFont(kPanel, 11);
+    _graphHeading.attributedStringValue = [[NSAttributedString alloc]
+        initWithString:@"GRAPH"
+            attributes:@{NSFontAttributeName: MCPanelFont(kPanel, 10, NSFontWeightSemibold),
+                         NSForegroundColorAttributeName: GHex(0x9D9D9D),
+                         NSKernAttributeName: @0.6}];
+    _table.rowHeight = _graphTable.rowHeight = RowHeight();
 }
 
 - (void)updateErrorColor {
@@ -1362,11 +1376,11 @@ static NSColor *LetterColor(unichar c, BOOL unmerged) {
                            [NSString stringWithFormat:@"%@  %@", _doneWords, _doneHash]]) {
         NSMutableAttributedString *a = [[NSMutableAttributedString alloc]
             initWithString:_doneWords
-                attributes:@{NSFontAttributeName: [NSFont systemFontOfSize:11],
+                attributes:@{NSFontAttributeName: MCPanelFont(kPanel, 11),
                              NSForegroundColorAttributeName: _text ?: NSColor.labelColor}];
         [a appendAttributedString:[[NSAttributedString alloc]
             initWithString:[@"  " stringByAppendingString:_doneHash]
-                attributes:@{NSFontAttributeName: MCMonoFont(10.5, NSFontWeightRegular),
+                attributes:@{NSFontAttributeName: MCPanelMonoFont(kPanel, 10.5),
                              NSForegroundColorAttributeName: GHex(0x9D9D9D)}]];
         _errorLabel.attributedStringValue = a;
     }
@@ -1386,33 +1400,47 @@ static NSColor *LetterColor(unichar c, BOOL unmerged) {
     const CGFloat W = self.bounds.size.width, H = self.bounds.size.height, pad = 10;
     const CGFloat inner = MAX(0, W - 2 * pad);
     CGFloat y = 8;
-    CGFloat branchW = inner;
+    const CGFloat branchH = MCPanelHeight(kPanel, 18, 12);
+    CGFloat branchW = inner, lineH = branchH;
     if (!_reviewButton.hidden) {
         const NSSize fit = _reviewButton.fittingSize;
-        _reviewButton.frame = NSMakeRect(W - pad - fit.width, y - 1, fit.width, 20);
-        branchW = MAX(0, inner - fit.width - 6);
+        const CGFloat h = MAX(20, ceil(fit.height));
+        if (MCPanelResized(kPanel) && inner - fit.width - 6 < MCPanelWidth(kPanel, 70)) {
+            // At a large size the branch keeps the line, the button under it.
+            _reviewButton.frame = NSMakeRect(pad, y + branchH + 4, MIN(fit.width, inner), h);
+            lineH = branchH + 4 + h;
+        } else {
+            _reviewButton.frame = NSMakeRect(W - pad - fit.width, y - 1, fit.width, h);
+            branchW = MAX(0, inner - fit.width - 6);
+            lineH = MAX(branchH, h - 2);
+        }
     }
-    _branchLabel.frame = NSMakeRect(pad, y, branchW, 18);
-    y += 24;
+    _branchLabel.frame = NSMakeRect(pad, y, branchW, branchH);
+    y += lineH + 6;
     if (!_messageScroll.hidden) {
-        _messageScroll.frame = NSMakeRect(pad, y, inner, 60);
-        y += 66;
-        _commitButton.frame = NSMakeRect(pad - 4, y, inner + 8, 28);
-        y += 32;
+        // The message's room is three and a half lines.
+        const CGFloat messageH = MCPanelHeight(kPanel, 60, 42);
+        _messageScroll.frame = NSMakeRect(pad, y, inner, messageH);
+        y += messageH + 6;
+        const CGFloat h = MAX(28, ceil(_commitButton.fittingSize.height));
+        _commitButton.frame = NSMakeRect(pad - 4, y, inner + 8, h);
+        y += h + 4;
     }
     if (!_syncButton.hidden) {
-        _syncButton.frame = NSMakeRect(pad - 4, y, inner + 8, 28);
-        y += 32;
+        const CGFloat h = MAX(28, ceil(_syncButton.fittingSize.height));
+        _syncButton.frame = NSMakeRect(pad - 4, y, inner + 8, h);
+        y += h + 4;
     }
+    const CGFloat tall = MCPanelWidth(kPanel, 200, 200);   // room to measure wrapped text in
     if (!_errorLabel.hidden) {
-        NSSize fit = [_errorLabel.cell cellSizeForBounds:NSMakeRect(0, 0, inner, 200)];
-        CGFloat h = MIN(ceil(fit.height), 120);
+        NSSize fit = [_errorLabel.cell cellSizeForBounds:NSMakeRect(0, 0, inner, tall)];
+        CGFloat h = MIN(ceil(fit.height), MCPanelWidth(kPanel, 120));
         _errorLabel.frame = NSMakeRect(pad, y, inner, h);
         y += h + 6;
     }
     CGFloat noticeH = 0;
     if (!_notice.hidden) {
-        NSSize fit = [_notice.cell cellSizeForBounds:NSMakeRect(0, 0, inner, 200)];
+        NSSize fit = [_notice.cell cellSizeForBounds:NSMakeRect(0, 0, inner, tall)];
         noticeH = ceil(fit.height);
         _notice.frame = NSMakeRect(pad, y + 6, inner, noticeH);
     }
@@ -1424,9 +1452,9 @@ static NSColor *LetterColor(unichar c, BOOL unmerged) {
     // The change lists take what their rows need, up to about half of what
     // is left; the graph gets the rest and scrolls.
     CGFloat content = 0;
-    for (MCGitRow *r in _rows) content += r.header ? 26 : 22;
+    for (MCGitRow *r in _rows) content += r.header ? HeaderRowHeight() : RowHeight();
     if (noticeH > 0) content = MAX(content, noticeH + 12);
-    const CGFloat headH = 46;
+    const CGFloat headH = MCPanelHeight(kPanel, 46, 22);   // the switch's line and the summary's
     CGFloat listH = MIN(content + 4, MAX(70.0, (H - y - headH) * 0.5));
     _listScroll.frame = NSMakeRect(0, y, W, MAX(0, listH));
     [_table sizeLastColumnToFit];
@@ -1434,13 +1462,15 @@ static NSColor *LetterColor(unichar c, BOOL unmerged) {
     _graphLine.frame = NSMakeRect(0, y, W, 1);
     y += 6;
     NSSize tog = _allToggle.fittingSize;
-    _graphHeading.frame = NSMakeRect(pad, y + 2, MAX(0, inner - tog.width - 4), 14);
-    _allToggle.frame = NSMakeRect(W - pad - tog.width, y, tog.width, 18);
-    y += 20;
+    const CGFloat togH = MCPanelHeight(kPanel, 18, 11);
+    _graphHeading.frame = NSMakeRect(pad, y + 2, MAX(0, inner - tog.width - 4), PillHeight());
+    _allToggle.frame = NSMakeRect(W - pad - tog.width, y, tog.width, togH);
+    y += togH + 2;
     // As tall as its words need at this width, on every layout, so the
     // graph moves down when the sentence wraps.
-    const CGFloat sumH = MAX(15.0, ceil([_summaryLabel.cell cellSizeForBounds:
-                                              NSMakeRect(0, 0, inner, 200)].height));
+    const CGFloat sumH = MAX(MCPanelHeight(kPanel, 15, 11),
+                             ceil([_summaryLabel.cell cellSizeForBounds:
+                                              NSMakeRect(0, 0, inner, tall)].height));
     _summaryLabel.frame = NSMakeRect(pad, y, inner, sumH);
     y += sumH + 4;
     _graphScroll.frame = NSMakeRect(0, y, W, MAX(0, H - y));
@@ -3074,8 +3104,8 @@ static const char *MCSyncOpName(GitUi::SyncOp op) {
 }
 
 - (CGFloat)tableView:(NSTableView *)tv heightOfRow:(NSInteger)row {
-    if (tv == _graphTable) return 22;
-    return _rows[row].header ? 26 : 22;
+    if (tv == _graphTable) return RowHeight();
+    return _rows[row].header ? HeaderRowHeight() : RowHeight();
 }
 
 @end

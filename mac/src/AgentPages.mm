@@ -6,6 +6,7 @@
 #import "Appearance.h"
 #import "CompareView.h"
 #import "Lsp.h"
+#import "PanelFont.h"
 
 #include "AgentEdits.h"
 #include "ChangeReview.h"
@@ -52,7 +53,11 @@ static NSColor *LinkColor() { return [[AppSettings shared] markdown:MarkdownColo
 static NSColor *PromptColor() { return [[AppSettings shared] markdown:MarkdownColor::Heading]; }
 static NSColor *BoxColor() { return MCColor([AppSettings shared].settings.markdownCodeBackground()); }
 
-static const CGFloat kEntryIndent = 28;   // the number column, then every entry's text
+// Sizes below are as designed round 13-point text; agents.font-size scales
+// them all, the commands and what they printed included (PanelFont.h).
+static const FontElement kPanel = FontElement::Agents;
+// The number column, then every entry's text.
+static CGFloat EntryIndent(void) { return MCPanelWidth(kPanel, 28); }
 
 // A text block as wide as the container whose left padding moves what it
 // holds `points` right (a margin on a box would leave the box's background
@@ -74,7 +79,7 @@ static NSArray<NSTextBlock *> *OutputBlocks(void) {
     [box setWidth:8 type:NSTextBlockAbsoluteValueType forLayer:NSTextBlockPadding edge:NSRectEdgeMaxX];
     [box setWidth:3 type:NSTextBlockAbsoluteValueType forLayer:NSTextBlockPadding edge:NSRectEdgeMinY];
     [box setWidth:3 type:NSTextBlockAbsoluteValueType forLayer:NSTextBlockPadding edge:NSRectEdgeMaxY];
-    return @[IndentBlock(kEntryIndent), box];
+    return @[IndentBlock(EntryIndent()), box];
 }
 
 // The preview's Markdown page made to sit among the entries: its fonts
@@ -125,8 +130,19 @@ static NSAttributedString *FitMarkdown(NSAttributedString *page, CGFloat indent,
 @property(nonatomic) BOOL fullCut;
 @property(nonatomic) NSUInteger stderrLines;              // the last of head + tail that are stderr
 @property(nonatomic) NSUInteger fullStderrLines;          // the same for the whole output
+- (BOOL)showsAs:(MCEvCommand *)other;                    // whether the page draws them alike
 @end
+static BOOL Same(id a, id b) { return a == b || [a isEqual:b]; }
 @implementation MCEvCommand
+- (BOOL)showsAs:(MCEvCommand *)o {
+    return _answered == o.answered && _isError == o.isError && _commandCut == o.commandCut &&
+           _isTest == o.isTest && _summaryFailed == o.summaryFailed && _loaded == o.loaded &&
+           _omitted == o.omitted && _whole == o.whole && _fullCut == o.fullCut &&
+           _stderrLines == o.stderrLines && _fullStderrLines == o.fullStderrLines &&
+           Same(_desc, o.desc) && Same(_command, o.command) && Same(_testName, o.testName) &&
+           Same(_summary, o.summary) && Same(_result, o.result) && Same(_head, o.head) &&
+           Same(_tail, o.tail) && Same(_full, o.full);
+}
 @end
 
 // One file edit the Evidence page lists among the commands (main thread).
@@ -134,8 +150,13 @@ static NSAttributedString *FitMarkdown(NSAttributedString *page, CGFloat indent,
 @property(nonatomic, copy) NSString *tool, *path;
 @property(nonatomic) NSTimeInterval time;
 @property(nonatomic) BOOL answered, isError;
+- (BOOL)showsAs:(MCEvEdit *)other;
 @end
 @implementation MCEvEdit
+- (BOOL)showsAs:(MCEvEdit *)o {
+    return _answered == o.answered && _isError == o.isError && _time == o.time &&
+           Same(_tool, o.tool) && Same(_path, o.path);
+}
 @end
 
 // One item of the session (AgentEvidence::Entry) as the page shows it.
@@ -146,8 +167,14 @@ static NSAttributedString *FitMarkdown(NSAttributedString *page, CGFloat indent,
 @property(nonatomic, copy) NSString *tool, *text, *path, *peer, *subagentType;
 @property(nonatomic) BOOL textCut, answered, isError;
 @property(nonatomic, copy) NSArray<NSString *> *errorLines;   // a tool's error, its first lines
+- (BOOL)showsAs:(MCEvEntry *)other;
 @end
 @implementation MCEvEntry
+- (BOOL)showsAs:(MCEvEntry *)o {
+    return _kind == o.kind && _time == o.time && _textCut == o.textCut && _isError == o.isError &&
+           Same(_tool, o.tool) && Same(_text, o.text) && Same(_path, o.path) && Same(_peer, o.peer) &&
+           Same(_subagentType, o.subagentType) && Same(_errorLines, o.errorLines);
+}
 @end
 
 static NSString *ClockTime(NSTimeInterval t) {
@@ -174,11 +201,27 @@ static NSArray<NSString *> *Lines(const std::vector<std::string> &v) {
     return a;
 }
 
+// An entry on the page: what its text was made from (the command, edit, or
+// entry as read, and a message's Markdown once built), and where it is.
+struct ShownEntry {
+    id from = nil;
+    NSAttributedString *markdown = nil;
+    NSRange range{0, 0};
+};
+
 @interface MCEvidenceView : NSView
 @end
 @implementation MCEvidenceView
 - (BOOL)isFlipped { return YES; }
 @end
+
+// Where the reader is on the page (readingPlace).
+struct ReadingPlace {
+    bool top = true;          // at the very top: stays there
+    long part = -1;
+    NSUInteger offset = 0;
+    CGFloat past = 0;
+};
 
 @interface MCEvidencePage () <NSTextViewDelegate>
 @end
@@ -191,11 +234,9 @@ static NSArray<NSString *> *Lines(const std::vector<std::string> &v) {
     std::map<std::string, LoadedOutput> _outputs;           // on _queue, by output key
     std::map<size_t, bool> _wantFull;                        // on _queue
     MCEvidenceView *_view;
-    NSTextField *_titleLabel, *_infoLabel, *_claimHeading, *_testHeading;
-    NSScrollView *_claimScroll, *_commandsScroll;
-    NSTextView *_claimView, *_commandsView;
-    NSTextField *_testLabel;
-    NSView *_claimBox, *_testBox;
+    NSTextField *_titleLabel, *_infoLabel;
+    NSScrollView *_scroll;       // the page's only one
+    NSTextView *_commandsView;   // everything under the two lines at the top
     NSArray<MCEvCommand *> *_commands;
     NSArray<MCEvEdit *> *_edits;
     NSArray<MCEvEntry *> *_entries;
@@ -210,9 +251,12 @@ static NSArray<NSString *> *Lines(const std::vector<std::string> &v) {
     CFAbsoluteTime _mdLastRender;
     NSAttributedString *_finalPage;
     NSString *_finalPageText;
-    CGFloat _finalPageWidth;
-    std::vector<NSRange> _entryRanges;
-    BOOL _subagent;
+    // What the text view holds: the parts above the commands, then a part an
+    // entry, each with what it was made from (renderParts).
+    NSAttributedString *_head;
+    std::vector<ShownEntry> _shown;
+    BOOL _redraw;                // every part again (new colors, sizes, a folder)
+    BOOL _subagent, _drawnSubagent;
     NSString *_cwd, *_final, *_info;
     NSInteger _lastTest;
     BOOL _updating, _again, _closed;
@@ -261,21 +305,10 @@ static NSArray<NSString *> *Lines(const std::vector<std::string> &v) {
     _observer = nil;
 }
 
-- (NSTextField *)label:(CGFloat)size weight:(NSFontWeight)w {
+- (NSTextField *)label {
     NSTextField *l = [NSTextField labelWithString:@""];
-    l.font = [NSFont systemFontOfSize:size weight:w];
     l.lineBreakMode = NSLineBreakByTruncatingTail;
     l.selectable = YES;
-    return l;
-}
-
-- (NSTextField *)heading:(NSString *)text {
-    NSTextField *l = [NSTextField labelWithString:@""];
-    l.attributedStringValue = [[NSAttributedString alloc]
-        initWithString:text
-            attributes:@{NSFontAttributeName: [NSFont systemFontOfSize:10 weight:NSFontWeightSemibold],
-                         NSForegroundColorAttributeName: Muted(),
-                         NSKernAttributeName: @0.6}];
     return l;
 }
 
@@ -303,15 +336,6 @@ static NSArray<NSString *> *Lines(const std::vector<std::string> &v) {
     return tv;
 }
 
-- (NSView *)box {
-    NSView *b = [[MCEvidenceView alloc] initWithFrame:NSZeroRect];   // flipped: laid out from the top
-    b.wantsLayer = YES;
-    b.layer.cornerRadius = 5;
-    b.layer.borderWidth = 1;
-    b.layer.borderColor = PHex(0x3C3C3C).CGColor;
-    return b;
-}
-
 - (void)build {
     _view = [[MCEvidenceView alloc] initWithFrame:NSMakeRect(0, 0, 600, 400)];
     _view.wantsLayer = YES;
@@ -323,56 +347,30 @@ static NSArray<NSString *> *Lines(const std::vector<std::string> &v) {
         (void)n;
         [weakSelf layout];
     }];
-    _titleLabel = [self label:14 weight:NSFontWeightSemibold];
-    _infoLabel = [self label:11 weight:NSFontWeightRegular];
+    _titleLabel = [self label];
+    _infoLabel = [self label];
     _infoLabel.textColor = Muted();
     [_view addSubview:_titleLabel];
     [_view addSubview:_infoLabel];
 
-    _claimBox = [self box];
-    _claimHeading = [self heading:@"FINAL MESSAGE"];
-    _claimScroll = [[NSScrollView alloc] initWithFrame:NSZeroRect];
-    _claimView = [self textViewIn:_claimScroll];
-    [_claimBox addSubview:_claimHeading];
-    [_claimBox addSubview:_claimScroll];
-    [_view addSubview:_claimBox];
-
-    _testBox = [self box];
-    _testHeading = [self heading:@"LAST TEST COMMAND"];
-    _testLabel = [NSTextField wrappingLabelWithString:@""];
-    _testLabel.selectable = YES;
-    _testLabel.maximumNumberOfLines = 0;
-    [_testBox addSubview:_testHeading];
-    [_testBox addSubview:_testLabel];
-    [_view addSubview:_testBox];
-
-    _commandsScroll = [[NSScrollView alloc] initWithFrame:NSZeroRect];
-    _commandsView = [self textViewIn:_commandsScroll];
+    _scroll = [[NSScrollView alloc] initWithFrame:NSZeroRect];
+    _commandsView = [self textViewIn:_scroll];
     _commandsView.delegate = self;
     _commandsView.linkTextAttributes = @{NSCursorAttributeName: NSCursor.pointingHandCursor,
                                          NSForegroundColorAttributeName: Accent()};
-    [_view addSubview:_commandsScroll];
-    _view.menu = MCAdjustSettingsMenu(@"editor", _view);
+    [_view addSubview:_scroll];
+    _view.menu = MCAdjustSettingsMenu(@"agents", _view);
     [self layout];
 }
 
 - (void)layout {
     const CGFloat W = _view.bounds.size.width, H = _view.bounds.size.height, pad = 12;
-    _titleLabel.frame = NSMakeRect(pad, 10, W - 2 * pad, 20);
-    _infoLabel.frame = NSMakeRect(pad, 31, W - 2 * pad, 16);
-    const CGFloat top = 54, boxH = MIN(190, MAX(90, H * 0.3));
-    const CGFloat testW = MAX(180, floor((W - 3 * pad) * 0.38));
-    const CGFloat claimW = MAX(100, W - 3 * pad - testW);
-    _claimBox.frame = NSMakeRect(pad, top, claimW, boxH);
-    _claimHeading.frame = NSMakeRect(8, 6, claimW - 16, 14);
-    _claimScroll.frame = NSMakeRect(2, 22, claimW - 4, boxH - 24);
-    _testBox.frame = NSMakeRect(pad * 2 + claimW, top, testW, boxH);
-    _testHeading.frame = NSMakeRect(8, 6, testW - 16, 14);
-    _testLabel.preferredMaxLayoutWidth = testW - 16;
-    _testLabel.frame = NSMakeRect(8, 24, testW - 16, boxH - 30);
-    const CGFloat listTop = top + boxH + 10;
-    _commandsScroll.frame = NSMakeRect(pad - 6, listTop, W - 2 * pad + 6, MAX(0, H - listTop - 4));
-    if (_mdCache.count) {
+    const CGFloat titleH = MCPanelHeight(kPanel, 20, 14), infoH = MCPanelHeight(kPanel, 16, 11.5);
+    _titleLabel.frame = NSMakeRect(pad, 10, W - 2 * pad, titleH);
+    _infoLabel.frame = NSMakeRect(pad, 11 + titleH, W - 2 * pad, infoH);
+    const CGFloat top = 11 + titleH + infoH + 5;
+    _scroll.frame = NSMakeRect(pad - 6, top, W - 2 * pad + 6, MAX(0, H - top - 4));
+    if (_mdCache.count || _finalPage) {
         [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(widthSettled) object:nil];
         [self performSelector:@selector(widthSettled) withObject:nil afterDelay:0.3];
     }
@@ -383,13 +381,14 @@ static NSArray<NSString *> *Lines(const std::vector<std::string> &v) {
     _view.layer.backgroundColor = [cfg background:Surface::Editor].CGColor;
     NSColor *text = [cfg text:Surface::Editor];
     _titleLabel.textColor = text;
-    _claimView.textColor = text;
-    NSDictionary *links = @{NSCursorAttributeName: NSCursor.pointingHandCursor,
-                            NSForegroundColorAttributeName: LinkColor()};
-    _commandsView.linkTextAttributes = links;
-    _claimView.linkTextAttributes = links;
-    // New colors: Markdown is built again in them.
+    _titleLabel.font = MCPanelFont(kPanel, 14, NSFontWeightSemibold);
+    _infoLabel.font = MCPanelFont(kPanel, 11.5);
+    _commandsView.linkTextAttributes = @{NSCursorAttributeName: NSCursor.pointingHandCursor,
+                                         NSForegroundColorAttributeName: LinkColor()};
+    [self layout];
+    // New colors or sizes: everything is drawn again in them.
     [self forgetMarkdown];
+    _redraw = YES;
     [self render];
 }
 
@@ -428,7 +427,9 @@ static std::string OutputKey(const AgentEvidence::Command &c) {
 }
 
 // On _queue: the commands, then each output's ends, published in two steps
-// so the list shows at once and the outputs fill in.
+// so the list shows at once and the outputs fill in. The first has the
+// outputs read before, so a page already open never goes back to "Reading
+// the output…".
 - (void)readOnQueue {
     const AgentTranscript::Fs fs = AgentTranscript::posixFs();
     _reader->update(fs);
@@ -453,11 +454,11 @@ static std::string OutputKey(const AgentEvidence::Command &c) {
             m.summary = PNS(AgentView::summaryText(c.summary));
             m.summaryLine = PNS(c.summary.line);
             m.summaryFailed = c.summary.found && (c.summary.failed > 0 || c.summary.errors > 0);
-            if (withOutputs && c.answered) {
-                const std::string key = OutputKey(c);
-                auto it = _outputs.find(key);
+            const std::string key = OutputKey(c);
+            auto it = _outputs.find(key);
+            if (c.answered && (withOutputs || it != _outputs.end())) {
                 const bool live = c.inBackground;   // still being written: read it again
-                if (it == _outputs.end() || live) {
+                if (withOutputs && (it == _outputs.end() || live)) {
                     LoadedOutput lo;
                     if (it != _outputs.end()) lo = it->second;
                     if (!c.persistedPath.empty()) {
@@ -474,7 +475,7 @@ static std::string OutputKey(const AgentEvidence::Command &c) {
                     it = _outputs.insert_or_assign(key, lo).first;
                 }
                 LoadedOutput &lo = it->second;
-                if (_wantFull[i] && !lo.haveFull) {
+                if (withOutputs && _wantFull[i] && !lo.haveFull) {
                     bool cut = false;
                     if (!lo.out.persistedPath.empty()) {
                         std::string data;
@@ -608,6 +609,8 @@ static std::string OutputKey(const AgentEvidence::Command &c) {
             badLines:(int)bad outputs:(BOOL)done {
     _commands = cmds;
     _final = final;
+    if (!Same(cwd, _cwd) || _subagent != _drawnSubagent) _redraw = YES;   // in what entries say
+    _drawnSubagent = _subagent;
     _cwd = cwd;
     _lastTest = lastTest;
     NSMutableArray<NSString *> *info = [NSMutableArray array];
@@ -652,43 +655,76 @@ static std::string OutputKey(const AgentEvidence::Command &c) {
 // ------------------------------------------------------------- drawing
 - (NSString *)finalMessageText { return _final ?: @""; }
 
-- (NSString *)lastTestText { return _testLabel.stringValue ?: @""; }
+- (NSString *)lastTestText {
+    return _loaded ? [self lastTest:NSColor.textColor].string : @"";
+}
 
 - (NSUInteger)commandCount { return _commands.count; }
 
 - (NSTextView *)commandsView { return _commandsView; }
 
 - (void)render {
-    NSColor *text = [self textColor];
     _titleLabel.stringValue = _name ?: @"";
     _infoLabel.stringValue = _info ?: @"";
-    NSString *final = _final.length ? _final : @"(The session has no reply with text yet.)";
-    // The final message in the preview's look (it is Markdown), built
-    // again only when it or the box's width changed.
-    const CGFloat claimWidth = MAX(80, _claimView.textContainer.size.width - 12);
+    [self renderParts];
+}
+
+// The top of the page: the final message whole, the last test command, and
+// the heading over the commands.
+- (NSAttributedString *)headText:(NSColor *)text {
+    NSMutableAttributedString *s = [NSMutableAttributedString new];
+    if (!_loaded) {
+        [s appendAttributedString:[[NSAttributedString alloc] initWithString:@"Reading the transcript…"
+            attributes:@{NSFontAttributeName: MCPanelFont(kPanel, 13),
+                         NSForegroundColorAttributeName: Muted()}]];
+        return s;
+    }
+    auto heading = [&](NSString *title, CGFloat before) {
+        NSMutableParagraphStyle *ps = [NSMutableParagraphStyle new];
+        ps.paragraphSpacingBefore = before;
+        ps.paragraphSpacing = 5;
+        [s appendAttributedString:[[NSAttributedString alloc]
+            initWithString:[title stringByAppendingString:@"\n"]
+                attributes:@{NSFontAttributeName: MCPanelFont(kPanel, 10.5, NSFontWeightSemibold),
+                             NSForegroundColorAttributeName: Muted(), NSKernAttributeName: @0.6,
+                             NSParagraphStyleAttributeName: ps}]];
+    };
+    heading(@"FINAL MESSAGE", 0);
+    // In the preview's look (it is Markdown), built again only when it or
+    // the page's width changed.
+    const CGFloat width = MAX(120, _commandsView.textContainer.size.width - 12);
     if (_final.length && self.markdown) {
-        if (!_finalPage || ![_finalPageText isEqualToString:_final] ||
-            fabs(_finalPageWidth - claimWidth) > 1) {
-            NSAttributedString *page = self.markdown(_final, claimWidth);
-            _finalPage = page ? FitMarkdown(page, 0, 12.5) : nil;
+        if (!_finalPage || ![_finalPageText isEqualToString:_final]) {
+            NSAttributedString *page = self.markdown(_final, width);
+            _finalPage = page ? FitMarkdown(page, 0, MCPanelPoints(kPanel, 13)) : nil;
             _finalPageText = _final;
-            _finalPageWidth = claimWidth;
+            _mdWidth = _commandsView.textContainer.size.width;
         }
     } else {
         _finalPage = nil;
     }
-    [_claimView.textStorage setAttributedString:_finalPage ?: [[NSAttributedString alloc]
-        initWithString:final
-            attributes:@{NSFontAttributeName: [NSFont systemFontOfSize:12.5],
+    [s appendAttributedString:_finalPage ?: [[NSAttributedString alloc]
+        initWithString:[_final.length ? _final : @"(The session has no reply with text yet.)"
+                           stringByAppendingString:@"\n"]
+            attributes:@{NSFontAttributeName: MCPanelFont(kPanel, 13),
                          NSForegroundColorAttributeName: _final.length ? text : Muted()}]];
-    [self renderLastTest:text];
-    [self renderCommands:text];
+    heading(@"LAST TEST COMMAND", 18);
+    [s appendAttributedString:[self lastTest:text]];
+    [s appendAttributedString:[[NSAttributedString alloc]
+        initWithString:@"\n" attributes:@{NSFontAttributeName: MCPanelFont(kPanel, 13)}]];
+    heading(@"COMMANDS", 18);
+    if (!_entries.count)
+        [s appendAttributedString:[[NSAttributedString alloc]
+            initWithString:@"This session has nothing to show yet."
+                attributes:@{NSFontAttributeName: MCPanelFont(kPanel, 13),
+                             NSForegroundColorAttributeName: Muted()}]];
+    return s;
 }
 
-- (void)renderLastTest:(NSColor *)text {
+- (NSAttributedString *)lastTest:(NSColor *)text {
     NSMutableAttributedString *s = [NSMutableAttributedString new];
-    NSFont *mono = MCMonoFont(11.5, NSFontWeightRegular);
-    NSFont *body = [NSFont systemFontOfSize:12.5];
+    NSFont *mono = MCPanelMonoFont(kPanel, 12.5, NSFontWeightRegular);
+    NSFont *body = MCPanelFont(kPanel, 13);
     auto add = [&](NSString *str, NSFont *f, NSColor *c) {
         [s appendAttributedString:[[NSAttributedString alloc]
             initWithString:str attributes:@{NSFontAttributeName: f, NSForegroundColorAttributeName: c}]];
@@ -698,7 +734,7 @@ static std::string OutputKey(const AgentEvidence::Command &c) {
     } else {
         MCEvCommand *c = _commands[(NSUInteger)_lastTest];
         if (c.summary.length) {
-            add(c.summary, [NSFont systemFontOfSize:15 weight:NSFontWeightSemibold],
+            add(c.summary, MCPanelFont(kPanel, 15, NSFontWeightSemibold),
                 c.summaryFailed ? Red() : Green());
             add(@"\n", body, text);
         }
@@ -720,22 +756,22 @@ static std::string OutputKey(const AgentEvidence::Command &c) {
             add(c.summaryLine, mono, Muted());
         }
     }
-    _testLabel.attributedStringValue = s;
+    return s;
 }
 
 - (NSAttributedString *)blockFor:(MCEvCommand *)c index:(NSUInteger)i color:(NSColor *)text {
     NSMutableAttributedString *s = [NSMutableAttributedString new];
-    NSFont *body = [NSFont systemFontOfSize:12.5];
-    NSFont *bold = [NSFont systemFontOfSize:12.5 weight:NSFontWeightSemibold];
-    NSFont *mono = MCMonoFont(11.5, NSFontWeightRegular);
-    NSFont *small = [NSFont systemFontOfSize:11];
+    NSFont *body = MCPanelFont(kPanel, 13);
+    NSFont *bold = MCPanelFont(kPanel, 13, NSFontWeightSemibold);
+    NSFont *mono = MCPanelMonoFont(kPanel, 12.5, NSFontWeightRegular);
+    NSFont *small = MCPanelFont(kPanel, 11.5);
     NSMutableParagraphStyle *ps = [NSMutableParagraphStyle new];
-    ps.headIndent = 28;
+    ps.headIndent = EntryIndent();
     ps.firstLineHeadIndent = 0;
     ps.paragraphSpacingBefore = 0;
-    ps.tabStops = @[[[NSTextTab alloc] initWithTextAlignment:NSTextAlignmentLeft location:28 options:@{}]];
+    ps.tabStops = @[[[NSTextTab alloc] initWithTextAlignment:NSTextAlignmentLeft location:EntryIndent() options:@{}]];
     NSMutableParagraphStyle *indented = [ps mutableCopy];
-    indented.firstLineHeadIndent = 28;
+    indented.firstLineHeadIndent = EntryIndent();
     NSMutableParagraphStyle *first = [ps mutableCopy];
     first.paragraphSpacingBefore = 14;
     auto add = [&](NSString *str, NSDictionary *attrs) {
@@ -757,14 +793,14 @@ static std::string OutputKey(const AgentEvidence::Command &c) {
     if (c.isTest) {
         add(@"   ", @{NSFontAttributeName: small, NSParagraphStyleAttributeName: first});
         add([NSString stringWithFormat:@" TEST %@ ", c.testName ?: @""],
-            @{NSFontAttributeName: [NSFont systemFontOfSize:10 weight:NSFontWeightBold],
+            @{NSFontAttributeName: MCPanelFont(kPanel, 10.5, NSFontWeightBold),
               NSForegroundColorAttributeName: PHex(0x1E1E1E),
               NSBackgroundColorAttributeName: PHex(0xE2C08D),
               NSParagraphStyleAttributeName: first});
     }
     NSString *word = c.result ?: @"";
     add(@"   ", @{NSFontAttributeName: small, NSParagraphStyleAttributeName: first});
-    add(word, @{NSFontAttributeName: [NSFont systemFontOfSize:11 weight:NSFontWeightSemibold],
+    add(word, @{NSFontAttributeName: MCPanelFont(kPanel, 11.5, NSFontWeightSemibold),
                 NSForegroundColorAttributeName: !c.answered ? Muted() : c.isError ? Red() : Green(),
                 NSParagraphStyleAttributeName: first});
     add(@"   ", @{NSFontAttributeName: small, NSParagraphStyleAttributeName: first});
@@ -775,7 +811,7 @@ static std::string OutputKey(const AgentEvidence::Command &c) {
     NSString *cmd = c.command ?: @"";
     if (c.commandCut) cmd = [cmd stringByAppendingString:@" …(cut)"];
     add([@"$ " stringByAppendingString:cmd],
-        @{NSFontAttributeName: MCMonoFont(11.5, NSFontWeightMedium),
+        @{NSFontAttributeName: MCPanelMonoFont(kPanel, 12.5, NSFontWeightMedium),
           NSForegroundColorAttributeName: CommandColor(), NSParagraphStyleAttributeName: indented});
     add(@"\n", @{NSFontAttributeName: mono, NSParagraphStyleAttributeName: indented});
     if (c.isTest && c.answered) {
@@ -832,7 +868,7 @@ static std::string OutputKey(const AgentEvidence::Command &c) {
         NSMutableDictionary *fullAttrs = [outAttrs mutableCopy], *fullErr = [errAttrs mutableCopy];
         if (full.length > 64 * 1024) {
             NSMutableParagraphStyle *plain = [NSMutableParagraphStyle new];
-            plain.headIndent = plain.firstLineHeadIndent = kEntryIndent + 8;
+            plain.headIndent = plain.firstLineHeadIndent = EntryIndent() + 8;
             fullAttrs[NSParagraphStyleAttributeName] = fullErr[NSParagraphStyleAttributeName] = plain;
         }
         add([full substringToIndex:split], fullAttrs);
@@ -860,40 +896,151 @@ static std::string OutputKey(const AgentEvidence::Command &c) {
     return s;
 }
 
-- (void)renderCommands:(NSColor *)text {
-    NSScrollView *scroll = _commandsScroll;
-    const NSPoint origin = scroll.contentView.bounds.origin;
-    NSMutableAttributedString *all = [NSMutableAttributedString new];
-    if (!_loaded) {
-        [all appendAttributedString:[[NSAttributedString alloc] initWithString:@"Reading the transcript…"
-            attributes:@{NSFontAttributeName: [NSFont systemFontOfSize:12.5],
-                         NSForegroundColorAttributeName: Muted()}]];
-    } else if (!_entries.count) {
-        [all appendAttributedString:[[NSAttributedString alloc]
-            initWithString:@"This session has nothing to show yet."
-                attributes:@{NSFontAttributeName: [NSFont systemFontOfSize:12.5],
-                             NSForegroundColorAttributeName: Muted()}]];
-    }
-    // The session item by item, in the order they happened.
-    _entryRanges.assign(_entries.count, NSMakeRange(NSNotFound, 0));
-    for (NSUInteger i = 0; i < _entries.count; i++) {
-        NSAttributedString *block = [self entryBlock:_entries[i] index:i color:text];
-        _entryRanges[i] = NSMakeRange(all.length, block.length);
-        [all appendAttributedString:block];
+// Puts the page's text in step with what was read, a part at a time: only
+// the parts that changed are written again, so a session at work (read
+// again every two seconds) leaves the reader's place, their selection, and
+// the rest of the layout alone.
+- (void)renderParts {
+    NSColor *text = [self textColor];
+    NSAttributedString *head = [self headText:text];
+    const size_t n = _loaded ? _entries.count : 0;
+    const bool whole = _redraw || _shown.empty() || _shown.size() > n;
+    std::vector<size_t> stale;   // the entries drawn again, in order
+    std::vector<ShownEntry> shown(n);
+    for (size_t i = 0; i < n; i++) {
+        MCEvEntry *e = _entries[i];
+        shown[i].from = [self sourceOf:e];
+        shown[i].markdown = [self builtMarkdownFor:e index:i];
+        if (!whole && i < _shown.size()) {
+            const ShownEntry &was = _shown[i];
+            shown[i].range = was.range;
+            if (was.markdown == shown[i].markdown && [was.from class] == [shown[i].from class] &&
+                (was.from == shown[i].from || [was.from showsAs:shown[i].from]))
+                continue;
+        }
+        stale.push_back(i);
     }
     _mdLastRender = CFAbsoluteTimeGetCurrent();
-    [_commandsView.textStorage setAttributedString:all];
-    [scroll.contentView scrollToPoint:origin];
-    [scroll reflectScrolledClipView:scroll.contentView];
+    const bool headChanged = whole || ![head isEqualToAttributedString:_head];
+    if (!headChanged && stale.empty()) {
+        _shown.swap(shown);
+        return;
+    }
+
+    const ReadingPlace place = [self readingPlace];
+    NSTextStorage *ts = _commandsView.textStorage;
+    if (whole || stale.size() > 100) {
+        NSMutableAttributedString *all = [head mutableCopy];
+        size_t next = 0;
+        for (size_t i = 0; i < n; i++) {
+            const bool again = next < stale.size() && stale[next] == i;
+            if (again) next++;
+            NSAttributedString *block = again ? [self entryBlock:_entries[i] index:i color:text]
+                                              : [ts attributedSubstringFromRange:shown[i].range];
+            shown[i].range = NSMakeRange(all.length, block.length);
+            [all appendAttributedString:block];
+        }
+        [ts setAttributedString:all];
+    } else {
+        // From the last to the first, so the places before stay good.
+        [ts beginEditing];
+        for (size_t k = stale.size(); k-- > 0;) {
+            const size_t i = stale[k];
+            NSAttributedString *block = [self entryBlock:_entries[i] index:i color:text];
+            const bool added = i >= _shown.size();
+            // New entries go at the end, each in front of the ones after it.
+            const NSUInteger end = _shown.empty() ? ts.length : NSMaxRange(_shown.back().range);
+            [ts replaceCharactersInRange:added ? NSMakeRange(end, 0) : shown[i].range
+                    withAttributedString:block];
+            shown[i].range.length = block.length;
+        }
+        if (headChanged)
+            [ts replaceCharactersInRange:NSMakeRange(0, _head.length) withAttributedString:head];
+        [ts endEditing];
+        NSUInteger at = head.length;
+        for (ShownEntry &e : shown) {
+            e.range.location = at;
+            at += e.range.length;
+        }
+    }
+    _head = head;
+    _shown.swap(shown);
+    _redraw = NO;
+    [self goToReadingPlace:place];
+}
+
+// What an entry's text is made from: the command or the edit it names, or
+// the entry itself.
+- (id)sourceOf:(MCEvEntry *)e {
+    using K = AgentEvidence::EntryKind;
+    if (e.kind == K::Command && e.index < _commands.count) return _commands[e.index];
+    if (e.kind == K::Edit && e.index < _edits.count) return _edits[e.index];
+    return e;
+}
+
+// The part at the top of the view (-1 the head), how far into it the first
+// line on show begins, and how much of that line is scrolled away.
+- (ReadingPlace)readingPlace {
+    ReadingPlace p;
+    NSClipView *clip = _scroll.contentView;
+    if (NSMinY(clip.bounds) <= 0.5 || !_commandsView.textStorage.length) return p;
+    NSLayoutManager *lm = _commandsView.layoutManager;
+    // Asking can lay out lines above the view, and AppKit then scrolls to
+    // keep what it shows in place: ask again from where that left it.
+    CGFloat y = 0;
+    NSUInteger glyph = 0;
+    for (int tries = 0; tries < 4; tries++) {
+        y = NSMinY(clip.bounds) - _commandsView.textContainerInset.height;
+        glyph = [lm glyphIndexForPoint:NSMakePoint(0, y) inTextContainer:_commandsView.textContainer];
+        if (NSMinY(clip.bounds) - _commandsView.textContainerInset.height == y) break;
+    }
+    NSRange line = NSMakeRange(glyph, 0);
+    const NSRect r = [lm lineFragmentRectForGlyphAtIndex:glyph effectiveRange:&line];
+    const NSUInteger at = [lm characterIndexForGlyphAtIndex:line.location];
+    p.top = false;
+    p.past = y - NSMinY(r);
+    p.offset = at;
+    for (size_t i = 0; i < _shown.size(); i++)
+        if (NSLocationInRange(at, _shown[i].range)) {
+            p.part = (long)i;
+            p.offset = at - _shown[i].range.location;
+            break;
+        }
+    return p;
+}
+
+- (void)goToReadingPlace:(const ReadingPlace &)p {
+    NSClipView *clip = _scroll.contentView;
+    if (p.top) {
+        [clip scrollToPoint:NSMakePoint(0, 0)];
+        [_scroll reflectScrolledClipView:clip];
+        return;
+    }
+    const NSUInteger length = _commandsView.textStorage.length;
+    const NSRange part = p.part >= 0 && (size_t)p.part < _shown.size()
+        ? _shown[(size_t)p.part].range : NSMakeRange(0, _head.length);
+    const NSUInteger at = part.location + MIN(p.offset, part.length ? part.length - 1 : 0);
+    if (at >= length) return;
+    NSLayoutManager *lm = _commandsView.layoutManager;
+    const NSUInteger glyph = [lm glyphIndexForCharacterAtIndex:at];
+    const NSRect r = [lm lineFragmentRectForGlyphAtIndex:glyph effectiveRange:NULL];
+    const CGFloat y = NSMinY(r) + MIN(p.past, NSHeight(r)) + _commandsView.textContainerInset.height;
+    // Layout is not contiguous: without the lines to show laid out, the view
+    // is still shorter than the place, and the clip view goes back up.
+    [lm ensureLayoutForBoundingRect:NSMakeRect(0, NSMinY(r), NSWidth(clip.bounds), NSHeight(clip.bounds))
+                    inTextContainer:_commandsView.textContainer];
+    [_commandsView sizeToFit];
+    [clip scrollToPoint:NSMakePoint(0, MAX(0, y))];
+    [_scroll reflectScrolledClipView:clip];
 }
 
 // The paragraph style every entry's first line has: its text at the
 // entries' indent, a gap above (smaller for a one-line entry).
 static NSParagraphStyle *EntryStyle(CGFloat before) {
     NSMutableParagraphStyle *ps = [NSMutableParagraphStyle new];
-    ps.headIndent = kEntryIndent;
+    ps.headIndent = EntryIndent();
     ps.paragraphSpacingBefore = before;
-    ps.tabStops = @[[[NSTextTab alloc] initWithTextAlignment:NSTextAlignmentLeft location:kEntryIndent
+    ps.tabStops = @[[[NSTextTab alloc] initWithTextAlignment:NSTextAlignmentLeft location:EntryIndent()
                                                      options:@{}]];
     return ps;
 }
@@ -951,14 +1098,14 @@ static NSParagraphStyle *EntryStyle(CGFloat before) {
         a[NSParagraphStyleAttributeName] = ps;
         [s appendAttributedString:[[NSAttributedString alloc] initWithString:str ?: @"" attributes:a]];
     };
-    add(@"\t", @{NSFontAttributeName: [NSFont systemFontOfSize:11]});
-    add(who, @{NSFontAttributeName: [NSFont systemFontOfSize:12 weight:NSFontWeightSemibold],
+    add(@"\t", @{NSFontAttributeName: MCPanelFont(kPanel, 11.5)});
+    add(who, @{NSFontAttributeName: MCPanelFont(kPanel, 12.5, NSFontWeightSemibold),
                NSForegroundColorAttributeName: whoColor});
     NSString *when = ClockTime(e.time);
     if (when.length)
         add([@"   " stringByAppendingString:when],
-            @{NSFontAttributeName: [NSFont systemFontOfSize:11], NSForegroundColorAttributeName: Muted()});
-    add(@"\n", @{NSFontAttributeName: [NSFont systemFontOfSize:11]});
+            @{NSFontAttributeName: MCPanelFont(kPanel, 11.5), NSForegroundColorAttributeName: Muted()});
+    add(@"\n", @{NSFontAttributeName: MCPanelFont(kPanel, 11.5)});
     [s appendAttributedString:[self markdownFor:e index:i color:text]];
     return s;
 }
@@ -968,22 +1115,27 @@ static NSString *MarkdownOf(MCEvEntry *e) {
                      : e.text ?: @"";
 }
 
+- (NSAttributedString *)builtMarkdownFor:(MCEvEntry *)e index:(NSUInteger)i {
+    NSAttributedString *hit = _mdCache[@(i)];
+    return hit && [_mdCacheText[@(i)] isEqualToString:MarkdownOf(e)] ? hit : nil;
+}
+
 // An entry's Markdown, as built; until its turn (or with no builder), its
 // text plain at the entries' indent.
 - (NSAttributedString *)markdownFor:(MCEvEntry *)e index:(NSUInteger)i color:(NSColor *)text {
     NSString *md = MarkdownOf(e);
-    NSAttributedString *hit = _mdCache[@(i)];
-    if (hit && [_mdCacheText[@(i)] isEqualToString:md]) return hit;
+    NSAttributedString *hit = [self builtMarkdownFor:e index:i];
+    if (hit) return hit;
     if (self.markdown) {
         [_mdPending addIndex:i];
         [self scheduleMarkdown];
     }
     NSMutableParagraphStyle *ps = [NSMutableParagraphStyle new];
-    ps.headIndent = ps.firstLineHeadIndent = kEntryIndent;
+    ps.headIndent = ps.firstLineHeadIndent = EntryIndent();
     ps.paragraphSpacingBefore = 4;
     return [[NSAttributedString alloc]
         initWithString:[md stringByAppendingString:@"\n"]
-            attributes:@{NSFontAttributeName: [NSFont systemFontOfSize:12.5],
+            attributes:@{NSFontAttributeName: MCPanelFont(kPanel, 13),
                          NSForegroundColorAttributeName: text, NSParagraphStyleAttributeName: ps}];
 }
 
@@ -1002,7 +1154,7 @@ static NSString *MarkdownOf(MCEvEntry *e) {
     _mdScheduled = NO;
     if (_closed || !self.markdown) return;
     const CFAbsoluteTime t0 = CFAbsoluteTimeGetCurrent();
-    const CGFloat width = MAX(120, _commandsView.textContainer.size.width - 12 - kEntryIndent);
+    const CGFloat width = MAX(120, _commandsView.textContainer.size.width - 12 - EntryIndent());
     _mdWidth = _commandsView.textContainer.size.width;
     BOOL built = NO;
     while (_mdPending.count && CFAbsoluteTimeGetCurrent() - t0 < 0.012) {
@@ -1013,13 +1165,13 @@ static NSString *MarkdownOf(MCEvEntry *e) {
         if ([_mdCacheText[@(i)] isEqualToString:md] && _mdCache[@(i)]) continue;
         NSAttributedString *page = self.markdown(md, width);
         if (!page) continue;
-        _mdCache[@(i)] = FitMarkdown(page, kEntryIndent, 12.5);
+        _mdCache[@(i)] = FitMarkdown(page, EntryIndent(), MCPanelPoints(kPanel, 13));
         _mdCacheText[@(i)] = md;
         built = YES;
     }
     if (_mdPending.count) [self scheduleMarkdown];
     if (built && (!_mdPending.count || CFAbsoluteTimeGetCurrent() - _mdLastRender > 0.3)) {
-        [self renderCommands:[self textColor]];
+        [self renderParts];
         if (self.onUpdate) self.onUpdate();
     }
 }
@@ -1043,9 +1195,9 @@ static NSString *MarkdownOf(MCEvEntry *e) {
     using K = AgentEvidence::EntryKind;
     NSMutableAttributedString *s = [NSMutableAttributedString new];
     NSParagraphStyle *ps = EntryStyle(8);
-    NSFont *small = [NSFont systemFontOfSize:11];
-    NSFont *label = [NSFont systemFontOfSize:11.5 weight:NSFontWeightSemibold];
-    NSFont *mono = MCMonoFont(11.5, NSFontWeightRegular);
+    NSFont *small = MCPanelFont(kPanel, 11.5);
+    NSFont *label = MCPanelFont(kPanel, 12, NSFontWeightSemibold);
+    NSFont *mono = MCPanelMonoFont(kPanel, 12.5, NSFontWeightRegular);
     auto add = [&](NSString *str, NSDictionary *attrs) {
         NSMutableDictionary *a = [attrs mutableCopy];
         if (!a[NSParagraphStyleAttributeName]) a[NSParagraphStyleAttributeName] = ps;
@@ -1059,14 +1211,14 @@ static NSString *MarkdownOf(MCEvEntry *e) {
         add(@"Subagent", @{NSFontAttributeName: label, NSForegroundColorAttributeName: PeerColor()});
         add(@"  ", @{NSFontAttributeName: small});
         add(e.text.length ? e.text : @"(no description)",
-            @{NSFontAttributeName: [NSFont systemFontOfSize:12.5], NSForegroundColorAttributeName: text});
+            @{NSFontAttributeName: MCPanelFont(kPanel, 13), NSForegroundColorAttributeName: text});
         if (e.subagentType.length)
             add([NSString stringWithFormat:@"  %@", e.subagentType],
                 @{NSFontAttributeName: small, NSForegroundColorAttributeName: Muted()});
         break;
     case K::Notification:
         add([e.tool isEqualToString:@"command"] ? [@"Ran " stringByAppendingString:e.text ?: @""] : e.text,
-            @{NSFontAttributeName: [NSFont systemFontOfSize:11.5],
+            @{NSFontAttributeName: MCPanelFont(kPanel, 12),
               NSForegroundColorAttributeName: e.isError ? ErrorColor() : Muted()});
         break;
     case K::Hook:
@@ -1081,7 +1233,7 @@ static NSString *MarkdownOf(MCEvEntry *e) {
         if (e.path.length) {
             add(@"  ", @{NSFontAttributeName: small});
             add([self shownPath:e.path],
-                @{NSFontAttributeName: MCMonoFont(12, NSFontWeightRegular),
+                @{NSFontAttributeName: MCPanelMonoFont(kPanel, 12.5, NSFontWeightRegular),
                   NSLinkAttributeName: [NSURL URLWithString:[NSString stringWithFormat:
                       @"mutible-evidence://open/%lu", (unsigned long)i]]});
         }
@@ -1089,7 +1241,7 @@ static NSString *MarkdownOf(MCEvEntry *e) {
             add([@"  " stringByAppendingString:e.text],
                 @{NSFontAttributeName: mono, NSForegroundColorAttributeName: Muted()});
         if (e.isError) {
-            add(@"   error", @{NSFontAttributeName: [NSFont systemFontOfSize:11 weight:NSFontWeightSemibold],
+            add(@"   error", @{NSFontAttributeName: MCPanelFont(kPanel, 11.5, NSFontWeightSemibold),
                                NSForegroundColorAttributeName: ErrorColor()});
             under = e.errorLines;
             underColor = ErrorColor();
@@ -1103,7 +1255,7 @@ static NSString *MarkdownOf(MCEvEntry *e) {
     add(@"\n", @{NSFontAttributeName: small});
     if (under.count) {
         NSMutableParagraphStyle *ups = [NSMutableParagraphStyle new];
-        ups.headIndent = ups.firstLineHeadIndent = kEntryIndent;
+        ups.headIndent = ups.firstLineHeadIndent = EntryIndent();
         for (NSString *l in under)
             add([l stringByAppendingString:@"\n"],
                 @{NSFontAttributeName: mono, NSForegroundColorAttributeName: underColor,
@@ -1119,17 +1271,17 @@ static NSString *MarkdownOf(MCEvEntry *e) {
 }
 
 - (NSRange)entryRange:(NSUInteger)index {
-    return index < _entryRanges.size() ? _entryRanges[index] : NSMakeRange(NSNotFound, 0);
+    return index < _shown.size() ? _shown[index].range : NSMakeRange(NSNotFound, 0);
 }
 
 // One file edit: the tool's word, the file (a link to its page), the time.
 - (NSAttributedString *)editBlock:(MCEvEdit *)e index:(NSUInteger)i color:(NSColor *)text {
     NSMutableAttributedString *s = [NSMutableAttributedString new];
-    NSFont *small = [NSFont systemFontOfSize:11];
+    NSFont *small = MCPanelFont(kPanel, 11.5);
     NSMutableParagraphStyle *ps = [NSMutableParagraphStyle new];
-    ps.headIndent = 28;
+    ps.headIndent = EntryIndent();
     ps.paragraphSpacingBefore = 8;
-    ps.tabStops = @[[[NSTextTab alloc] initWithTextAlignment:NSTextAlignmentLeft location:28 options:@{}]];
+    ps.tabStops = @[[[NSTextTab alloc] initWithTextAlignment:NSTextAlignmentLeft location:EntryIndent() options:@{}]];
     auto add = [&](NSString *str, NSDictionary *attrs) {
         NSMutableDictionary *a = [attrs mutableCopy];
         a[NSParagraphStyleAttributeName] = ps;
@@ -1139,14 +1291,14 @@ static NSString *MarkdownOf(MCEvEntry *e) {
                    : [e.tool isEqualToString:@"NotebookEdit"] ? @"Edited a cell of" : @"Edited";
     add(@"\t", @{NSFontAttributeName: small});
     add([word stringByAppendingString:@" "],
-        @{NSFontAttributeName: [NSFont systemFontOfSize:11.5 weight:NSFontWeightSemibold],
+        @{NSFontAttributeName: MCPanelFont(kPanel, 12, NSFontWeightSemibold),
           NSForegroundColorAttributeName: ToolColor()});
     NSString *shown = [self shownPath:e.path];
-    add(shown, @{NSFontAttributeName: MCMonoFont(12, NSFontWeightRegular),
+    add(shown, @{NSFontAttributeName: MCPanelMonoFont(kPanel, 12.5, NSFontWeightRegular),
                  NSLinkAttributeName: [NSURL URLWithString:[NSString stringWithFormat:
                      @"mutible-evidence://file/%lu", (unsigned long)i]]});
     if (e.answered && e.isError)
-        add(@"   refused", @{NSFontAttributeName: [NSFont systemFontOfSize:11 weight:NSFontWeightSemibold],
+        add(@"   refused", @{NSFontAttributeName: MCPanelFont(kPanel, 11.5, NSFontWeightSemibold),
                              NSForegroundColorAttributeName: Red()});
     NSString *when = ClockTime(e.time);
     if (when.length)
@@ -1173,6 +1325,13 @@ static NSString *MarkdownOf(MCEvEntry *e) {
 }
 
 // ------------------------------------------------------------- actions
+- (NSMenu *)textView:(NSTextView *)tv menu:(NSMenu *)menu forEvent:(NSEvent *)event
+             atIndex:(NSUInteger)charIndex {
+    (void)event; (void)charIndex;
+    MCAddAdjustSettingsItem(menu, @"agents", tv);
+    return menu;
+}
+
 - (BOOL)textView:(NSTextView *)tv clickedOnLink:(id)link atIndex:(NSUInteger)charIndex {
     (void)tv; (void)charIndex;
     NSURL *url = [link isKindOfClass:NSURL.class] ? link : [NSURL URLWithString:[link description]];
@@ -1215,6 +1374,8 @@ static NSString *MarkdownOf(MCEvEntry *e) {
     if (index >= _commands.count) return;
     dispatch_async(_queue, ^{ self->_wantFull[index] = false; });
     _commands[index].full = nil;
+    for (ShownEntry &e : _shown)
+        if (e.from == _commands[index]) e.from = nil;   // drawn again
     [self render];
 }
 
@@ -1319,11 +1480,9 @@ static std::u16string U16Of(NSString *s) {
         [weakSelf layout];
     }];
     _titleLabel = [NSTextField labelWithString:@""];
-    _titleLabel.font = [NSFont systemFontOfSize:14 weight:NSFontWeightSemibold];
     _titleLabel.lineBreakMode = NSLineBreakByTruncatingMiddle;
     _titleLabel.selectable = YES;
     _infoLabel = [NSTextField labelWithString:@""];
-    _infoLabel.font = [NSFont systemFontOfSize:11];
     _infoLabel.textColor = Muted();
     _infoLabel.lineBreakMode = NSLineBreakByTruncatingMiddle;
     _infoLabel.selectable = YES;
@@ -1354,21 +1513,26 @@ static std::u16string U16Of(NSString *s) {
     _scroll.drawsBackground = NO;
     _scroll.documentView = _text;
     [_view addSubview:_scroll];
-    _view.menu = MCAdjustSettingsMenu(@"editor", _view);
+    _view.menu = MCAdjustSettingsMenu(@"agents", _view);
     [self layout];
 }
 
 - (void)layout {
     const CGFloat W = _view.bounds.size.width, H = _view.bounds.size.height, pad = 12;
-    _titleLabel.frame = NSMakeRect(pad, 10, W - 2 * pad, 20);
-    _infoLabel.frame = NSMakeRect(pad, 31, W - 2 * pad, 16);
-    _scroll.frame = NSMakeRect(pad - 6, 52, W - 2 * pad + 6, MAX(0, H - 56));
+    const CGFloat titleH = MCPanelHeight(kPanel, 20, 14), infoH = MCPanelHeight(kPanel, 16, 11.5);
+    _titleLabel.frame = NSMakeRect(pad, 10, W - 2 * pad, titleH);
+    _infoLabel.frame = NSMakeRect(pad, 11 + titleH, W - 2 * pad, infoH);
+    const CGFloat top = 11 + titleH + infoH + 5;
+    _scroll.frame = NSMakeRect(pad - 6, top, W - 2 * pad + 6, MAX(0, H - top - 4));
 }
 
 - (void)pageApplySettings {
     AppSettings *cfg = [AppSettings shared];
     _view.layer.backgroundColor = [cfg background:Surface::Editor].CGColor;
     _titleLabel.textColor = [cfg text:Surface::Editor];
+    _titleLabel.font = MCPanelFont(kPanel, 14, NSFontWeightSemibold);
+    _infoLabel.font = MCPanelFont(kPanel, 11.5);
+    [self layout];
     [self render];
 }
 
@@ -1453,8 +1617,8 @@ static NSString *CountLines(NSString *s) {
 
 - (NSAttributedString *)summaryFor:(NSColor *)text {
     NSMutableAttributedString *s = [NSMutableAttributedString new];
-    NSFont *body = [NSFont systemFontOfSize:12.5];
-    NSFont *small = [NSFont systemFontOfSize:11];
+    NSFont *body = MCPanelFont(kPanel, 13);
+    NSFont *small = MCPanelFont(kPanel, 11.5);
     auto add = [&](NSString *str, NSDictionary *attrs) {
         [s appendAttributedString:[[NSAttributedString alloc] initWithString:str ?: @"" attributes:attrs]];
     };
@@ -1480,7 +1644,7 @@ static NSString *CountLines(NSString *s) {
             : [NSString stringWithFormat:@"%ld still in the file, %ld changed since", (long)_standing,
                (long)_gone];
         add([NSString stringWithFormat:@"%@, %@", what, standing],
-            @{NSFontAttributeName: [NSFont systemFontOfSize:12.5 weight:NSFontWeightSemibold],
+            @{NSFontAttributeName: MCPanelFont(kPanel, 13, NSFontWeightSemibold),
               NSForegroundColorAttributeName: _gone ? PHex(0xE8A33D) : text});
         if (refused)
             add([NSString stringWithFormat:@"; %lu refused and not made", (unsigned long)refused],
@@ -1521,17 +1685,17 @@ static NSString *CountLines(NSString *s) {
 
 - (NSAttributedString *)blockFor:(MCFileChange *)c index:(NSUInteger)i color:(NSColor *)text {
     NSMutableAttributedString *s = [NSMutableAttributedString new];
-    NSFont *body = [NSFont systemFontOfSize:12.5];
-    NSFont *bold = [NSFont systemFontOfSize:12.5 weight:NSFontWeightSemibold];
-    NSFont *small = [NSFont systemFontOfSize:11];
-    NSFont *mono = MCMonoFont(11.5, NSFontWeightRegular);
+    NSFont *body = MCPanelFont(kPanel, 13);
+    NSFont *bold = MCPanelFont(kPanel, 13, NSFontWeightSemibold);
+    NSFont *small = MCPanelFont(kPanel, 11.5);
+    NSFont *mono = MCMonoFont(12.5, NSFontWeightRegular);   // a diff keeps its size, as the review page's
     NSMutableParagraphStyle *first = [NSMutableParagraphStyle new];
     first.paragraphSpacingBefore = 16;
-    first.headIndent = 28;
-    first.tabStops = @[[[NSTextTab alloc] initWithTextAlignment:NSTextAlignmentLeft location:28 options:@{}]];
+    first.headIndent = EntryIndent();
+    first.tabStops = @[[[NSTextTab alloc] initWithTextAlignment:NSTextAlignmentLeft location:EntryIndent() options:@{}]];
     NSMutableParagraphStyle *indented = [first mutableCopy];
     indented.paragraphSpacingBefore = 0;
-    indented.firstLineHeadIndent = 28;
+    indented.firstLineHeadIndent = EntryIndent();
     auto add = [&](NSString *str, NSDictionary *attrs) {
         [s appendAttributedString:[[NSAttributedString alloc] initWithString:str ?: @"" attributes:attrs]];
     };
@@ -1646,7 +1810,7 @@ static NSString *CountLines(NSString *s) {
     NSMutableAttributedString *all = [NSMutableAttributedString new];
     if (!_loaded) {
         [all appendAttributedString:[[NSAttributedString alloc] initWithString:@"Reading the transcript…"
-            attributes:@{NSFontAttributeName: [NSFont systemFontOfSize:12.5],
+            attributes:@{NSFontAttributeName: MCPanelFont(kPanel, 13),
                          NSForegroundColorAttributeName: Muted()}]];
     } else {
         [all appendAttributedString:[self summaryFor:text]];
@@ -1678,6 +1842,13 @@ static NSString *CountLines(NSString *s) {
     if (!c) { NSBeep(); return; }
     [c prepare];
     if (self.onShowComparison) self.onShowComparison(c);
+}
+
+- (NSMenu *)textView:(NSTextView *)tv menu:(NSMenu *)menu forEvent:(NSEvent *)event
+             atIndex:(NSUInteger)charIndex {
+    (void)event; (void)charIndex;
+    MCAddAdjustSettingsItem(menu, @"agents", tv);
+    return menu;
 }
 
 - (BOOL)textView:(NSTextView *)tv clickedOnLink:(id)link atIndex:(NSUInteger)charIndex {

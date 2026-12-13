@@ -182,6 +182,19 @@ static NSString *MCGroupedCount(long long n) {
     cell.toolTip = [tip componentsJoinedByString:@"\n"];
 }
 
+// tree.font-size: the rows as tall as their names need, which the system's
+// own medium row (24) is at 13 points.
+- (void)applyTreeFontSize {
+    if (MCPanelResized(FontElement::Tree)) {
+        const CGFloat h = MCPanelHeight(FontElement::Tree, 24, 13, 18);
+        self.outline.rowSizeStyle = NSTableViewRowSizeStyleCustom;
+        if (self.outline.rowHeight != h) self.outline.rowHeight = h;
+    } else if (self.outline.rowSizeStyle != NSTableViewRowSizeStyleMedium) {
+        self.outline.rowSizeStyle = NSTableViewRowSizeStyleMedium;
+    }
+    [self refreshTreeCells];
+}
+
 // The rows on screen again, in place: new colors, sizes or ages.
 - (void)refreshTreeCells {
     [self.outline enumerateAvailableRowViewsUsingBlock:^(NSTableRowView *rv, NSInteger row) {

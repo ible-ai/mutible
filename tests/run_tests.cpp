@@ -73,6 +73,7 @@
 #include "FindHistory.h"
 #include "FindRules.h"
 #include "PageMeasure.h"
+#include "PanelText.h"
 #include "HintsSearch.h"
 #include "TermDrop.h"
 #include "MultiSelect.h"
