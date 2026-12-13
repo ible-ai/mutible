@@ -289,7 +289,9 @@ found through that list.
   macOS; the split view is in every pane's responder chain, so Cmd+B did
   nothing anywhere (the owner's report, 1.5.6). It is
   `toggleSidebarVisibility:` now, and the zoomfit suite checks every
-  registry selector against AppKit's views and windows.
+  registry selector against AppKit's views and windows, but for those
+  meant for AppKit (Undo, Copy, Close, the Window menu's Minimize, Zoom
+  and Bring All to Front, ...), which it lists.
 - `_liveHighlight` must be off whenever the storage holds something that is not
   source (previews, messages); set it before every `setAttributedString:`.
 - **Large-file mode** (2026-11-06, +LargeFile, `LargeFile.h`): VS Code's

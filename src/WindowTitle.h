@@ -20,6 +20,15 @@
 //   window's folder's name.
 // - The browser has the keyboard: the page's title, else the folder's name.
 // Nothing to show at all: "mutible".
+//
+// With `nameFolder` (the Mac's, since 2026-12-12) the window's folder's
+// name follows what the window shows, as VS Code's default title
+// ("${activeEditorShort} — ${rootName}"): "prep/a.json — work — mutible",
+// "shop dashboard — ws3 — mutible", or "work — mutible" alone with no
+// tab. Round 13's walker had eight windows, one per worktree, every one
+// titled by its front tab ("shop dashboard"), so the Window menu and
+// Mission Control could not tell them apart. The GTK window does not set
+// it yet.
 #pragma once
 
 #include <string>
@@ -43,6 +52,8 @@ struct Input {
     // shown after what the window shows ("main.c — pi:~/proj — mutible"),
     // or alone in place of the folder's name.
     std::string remote;
+    // The folder's name after what the window shows (see above).
+    bool nameFolder = false;
 };
 
 namespace detail {
@@ -79,6 +90,19 @@ inline std::string displayPath(const std::string &path, const std::string &folde
     return p;
 }
 
+// Whether what the window shows is only the folder's name (no tab, or a
+// pane with no title of its own), so nothing need follow it.
+inline bool showsFolderOnly(const Input &in) {
+    switch (in.focus) {
+    case Focus::Terminal:
+    case Focus::Browser:
+        return in.pane.empty();
+    case Focus::Document:
+        break;
+    }
+    return in.name.empty() && !in.untitled && in.path.empty();
+}
+
 // What the window shows, without " — mutible": "" when there is nothing.
 inline std::string subject(const Input &in) {
     const std::string folderName = in.folder.empty() ? "" : detail::lastPart(in.folder);
@@ -101,9 +125,11 @@ inline std::string subject(const Input &in) {
 // The whole title.
 inline std::string title(const Input &in) {
     std::string s = subject(in);
+    const std::string folderName = in.folder.empty() ? "" : detail::lastPart(in.folder);
     if (!in.remote.empty()) {
-        const std::string folderName = in.folder.empty() ? "" : detail::lastPart(in.folder);
         s = s.empty() || s == folderName ? in.remote : s + " — " + in.remote;
+    } else if (in.nameFolder && !folderName.empty() && !s.empty() && !showsFolderOnly(in)) {
+        s += " — " + folderName;
     }
     if (s.empty()) return "mutible";
     const bool document = in.focus == Focus::Document;

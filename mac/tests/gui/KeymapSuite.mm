@@ -30,25 +30,6 @@ NSMenuItem *FindItem(NSMenu *menu, SEL action, NSInteger tag, BOOL hidden) {
 NSMenuItem *Item(SEL action) { return FindItem(NSApp.mainMenu, action, 0, NO); }
 NSMenuItem *HiddenItem(SEL action) { return FindItem(NSApp.mainMenu, action, 0, YES); }
 
-// "mask:key" of every item with a key equivalent, for finding two on one key.
-void CollectKeys(NSMenu *menu, NSMutableDictionary<NSString *, NSMutableArray *> *out) {
-    for (NSMenuItem *item in menu.itemArray) {
-        if (item.submenu) CollectKeys(item.submenu, out);
-        if (!item.keyEquivalent.length || item.isAlternate) continue;
-        // AppKit's own Edit menu additions (Emoji & Symbols, Start Dictation),
-        // which a menu update can add more than once.
-        if (item.action == NSSelectorFromString(@"orderFrontCharacterPalette:") ||
-            item.action == NSSelectorFromString(@"startDictation:"))
-            continue;
-        NSEventModifierFlags m = item.keyEquivalentModifierMask &
-            (NSEventModifierFlagCommand | NSEventModifierFlagShift | NSEventModifierFlagOption |
-             NSEventModifierFlagControl);
-        NSString *k = [NSString stringWithFormat:@"%lu:%@", (unsigned long)m, item.keyEquivalent];
-        if (!out[k]) out[k] = [NSMutableArray array];
-        [out[k] addObject:item.title];
-    }
-}
-
 NSTextView *Text(EditorController *c) { return [c valueForKey:@"textView"]; }
 NSUInteger TerminalCount(EditorController *c) {
     MCTerminalPanel *panel = [c valueForKey:@"terminalPanel"];
@@ -96,8 +77,7 @@ MC_GUI_SUITE(keymap) {
             GCHECK(explained);
         }
         // No two items on one key, the hidden second keys included.
-        NSMutableDictionary<NSString *, NSMutableArray *> *keys = [NSMutableDictionary dictionary];
-        CollectKeys(NSApp.mainMenu, keys);
+        NSDictionary<NSString *, NSArray<NSString *> *> *keys = MCGuiMenuKeys();
         for (NSString *k in keys)
             if (keys[k].count > 1) {
                 MCGuiNote(@"two items on %@: %@", k, keys[k]);
@@ -171,7 +151,11 @@ MC_GUI_SUITE(keymap) {
         // make them, is matched without its Shift, so Cmd+B ran Toggle
         // Browser once Shift+Cmd+B's item came first. Each item whose key is
         // another's with Shift added comes after that other, but for five
-        // pairs older than the order (2026-11-28) that no such press uses.
+        // pairs older than the order (2026-11-28) that no such press uses,
+        // and the Window menu's Minimize (Cmd+M, 2026-12-12), last in the
+        // menu bar by the Mac's convention, after Problems' Shift+Cmd+M:
+        // nothing presses Cmd+M that way, and the problems suite's
+        // Shift+Cmd+M, made that way, still finds Problems first.
         const NSEventModifierFlags kMods = NSEventModifierFlagCommand | NSEventModifierFlagShift |
                                            NSEventModifierFlagOption | NSEventModifierFlagControl;
         NSString *(^keyOf)(NSEventModifierFlags, NSString *) = ^(NSEventModifierFlags m, NSString *k) {
@@ -180,28 +164,15 @@ MC_GUI_SUITE(keymap) {
         const NSEventModifierFlags cmdOnly = NSEventModifierFlagCommand;
         NSSet<NSString *> *older = [NSSet setWithArray:@[
             keyOf(cmdOnly, @"k"), keyOf(cmdOnly, @"p"), keyOf(cmdOnly, @"t"),
-            keyOf(cmdOnly | NSEventModifierFlagOption, @"t"), keyOf(NSEventModifierFlagControl, @"g")]];
-        NSMutableArray<NSMenuItem *> *keyed = [NSMutableArray array];
-        __block void (^collect)(NSMenu *) = nil;
-        __block __weak void (^weakCollect)(NSMenu *) = nil;
-        weakCollect = collect = ^(NSMenu *menu) {
-            for (NSMenuItem *it in menu.itemArray) {
-                if (it.submenu) weakCollect(it.submenu);
-                if (!it.keyEquivalent.length || it.isAlternate || !it.action ||
-                    it.action == NSSelectorFromString(@"orderFrontCharacterPalette:") ||
-                    it.action == NSSelectorFromString(@"startDictation:"))
-                    continue;
-                [keyed addObject:it];
-            }
-        };
-        collect(NSApp.mainMenu);
-        collect = nil;
+            keyOf(cmdOnly | NSEventModifierFlagOption, @"t"), keyOf(NSEventModifierFlagControl, @"g"),
+            keyOf(cmdOnly, @"m")]];
+        NSArray<NSMenuItem *> *keyed = [MCGuiMenuKeyItems()
+            filteredArrayUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(NSMenuItem *it, NSDictionary *) {
+                return it.action != nil;
+            }]];
         NSMutableDictionary<NSString *, NSNumber *> *firstAt = [NSMutableDictionary dictionary];
         NSString *(^itemKey)(NSMenuItem *) = ^(NSMenuItem *it) {
-            NSEventModifierFlags m = it.keyEquivalentModifierMask & kMods;
-            NSString *k = it.keyEquivalent.lowercaseString;
-            if (![k isEqualToString:it.keyEquivalent]) m |= NSEventModifierFlagShift;
-            return keyOf(m, k);
+            return MCGuiMenuKeyName(it.keyEquivalentModifierMask, it.keyEquivalent);
         };
         for (NSUInteger i = 0; i < keyed.count; i++)
             if (!firstAt[itemKey(keyed[i])]) firstAt[itemKey(keyed[i])] = @(i);
@@ -367,8 +338,7 @@ MC_GUI_SUITE(keymap) {
         GCHECK_EQ_STR(Item(@selector(newTerminal:)).keyEquivalent, @"`");
         GCHECK_EQ_STR(HiddenItem(@selector(toggleTerminal:)).keyEquivalent, @"j");
         GCHECK(MCKeymapMenuProblems().count == 0);
-        NSMutableDictionary<NSString *, NSMutableArray *> *keys = [NSMutableDictionary dictionary];
-        CollectKeys(NSApp.mainMenu, keys);
+        NSDictionary<NSString *, NSArray<NSString *> *> *keys = MCGuiMenuKeys();
         for (NSString *k in keys)
             if (keys[k].count > 1) {
                 MCGuiNote(@"two items on %@: %@", k, keys[k]);

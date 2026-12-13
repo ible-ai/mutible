@@ -91,31 +91,6 @@ static id ParseJSON(NSString *s) {
     return d ? [NSJSONSerialization JSONObjectWithData:d options:0 error:nil] : nil;
 }
 
-// Every menu item with a key equivalent, as "mask:key" -> titles.
-static void CollectKeys(NSMenu *menu, NSMutableDictionary<NSString *, NSMutableArray *> *out) {
-    for (NSMenuItem *item in menu.itemArray) {
-        if (item.submenu) CollectKeys(item.submenu, out);
-        if (!item.keyEquivalent.length || item.isAlternate) continue;
-        // AppKit's own Edit items: once a Control+Command key has reached the
-        // menu it shows them in their Globe-key form (fn E), beside a hidden
-        // twin with the same key. Not mutible's keys to clash.
-        if (item.action == @selector(orderFrontCharacterPalette:) ||
-            item.action == @selector(startDictation:))
-            continue;
-        NSEventModifierFlags m = item.keyEquivalentModifierMask &
-            (NSEventModifierFlagCommand | NSEventModifierFlagShift | NSEventModifierFlagOption |
-             NSEventModifierFlagControl);
-        NSString *key = item.keyEquivalent;
-        if (![key.lowercaseString isEqualToString:key]) {   // "S" means Shift+S
-            m |= NSEventModifierFlagShift;
-            key = key.lowercaseString;
-        }
-        NSString *k = [NSString stringWithFormat:@"%lu:%@", (unsigned long)m, key];
-        if (!out[k]) out[k] = [NSMutableArray array];
-        [out[k] addObject:item.title];
-    }
-}
-
 static NSMenuItem *FindItem(NSMenu *menu, NSString *title) {
     for (NSMenuItem *item in menu.itemArray) {
         if ([item.title isEqualToString:title]) return item;
@@ -731,8 +706,7 @@ MC_GUI_SUITE(control) {
 
     // ------------------------------------------------------------- menus
     MCGuiStep(@"no two menu items share a key; Option+] is the tour's alone", ^{
-        NSMutableDictionary<NSString *, NSMutableArray *> *keys = [NSMutableDictionary dictionary];
-        CollectKeys(NSApp.mainMenu, keys);
+        NSDictionary<NSString *, NSArray<NSString *> *> *keys = MCGuiMenuKeys();
         for (NSString *k in keys)
             if (keys[k].count > 1) {
                 MCGuiNote(@"shared key %@: %@", k, [keys[k] componentsJoinedByString:@", "]);

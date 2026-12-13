@@ -328,24 +328,6 @@ NSEvent *Key(NSWindow *w, unsigned short code, NSString *chars) {
 
 NSString *Arrow(unichar c) { return [NSString stringWithCharacters:&c length:1]; }
 
-void CollectKeys(NSMenu *menu, NSMutableDictionary<NSString *, NSMutableArray *> *out) {
-    for (NSMenuItem *item in menu.itemArray) {
-        if (item.submenu) CollectKeys(item.submenu, out);
-        if (!item.keyEquivalent.length || item.isAlternate) continue;
-        NSEventModifierFlags m = item.keyEquivalentModifierMask &
-            (NSEventModifierFlagCommand | NSEventModifierFlagShift | NSEventModifierFlagOption |
-             NSEventModifierFlagControl);
-        NSString *key = item.keyEquivalent;
-        if (![key.lowercaseString isEqualToString:key]) {
-            m |= NSEventModifierFlagShift;
-            key = key.lowercaseString;
-        }
-        NSString *k = [NSString stringWithFormat:@"%lu:%@", (unsigned long)m, key];
-        if (!out[k]) out[k] = [NSMutableArray array];
-        [out[k] addObject:item.title];
-    }
-}
-
 NSMenuItem *MenuItem(NSMenu *menu, NSString *title) {
     for (NSMenuItem *item in menu.itemArray) {
         if ([item.title isEqualToString:title]) return item;
@@ -394,8 +376,7 @@ MC_GUI_SUITE(agents) {
 
     // ------------------------------------------------------------- the key
     MCGuiStep(@"Shift+Cmd+A is View > Toggle Agents and no other item's key", ^{
-        NSMutableDictionary<NSString *, NSMutableArray *> *keys = [NSMutableDictionary dictionary];
-        CollectKeys(NSApp.mainMenu, keys);
+        NSDictionary<NSString *, NSArray<NSString *> *> *keys = MCGuiMenuKeys();
         NSString *k = [NSString stringWithFormat:@"%lu:a",
                        (unsigned long)(NSEventModifierFlagCommand | NSEventModifierFlagShift)];
         GCHECK([keys[k] isEqualToArray:@[@"Toggle Agents"]]);

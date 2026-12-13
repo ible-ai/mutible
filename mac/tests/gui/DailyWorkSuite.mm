@@ -264,29 +264,35 @@ MC_GUI_SUITE(daily_work) {
 
     // ---- The window's title (WindowTitle.h): the file's path from the
     // window's folder while the editor has the keyboard, the terminal's
-    // title while it has it, ~ for a file outside the folder.
+    // title while it has it, ~ for a file outside the folder, and the
+    // folder's name after each (since 2026-12-12).
     __block TerminalView *titleTerm = nil;
     NSString *nested = [dir stringByAppendingPathComponent:@"nested/deeper/title.txt"];
     NSString *beside = [dir stringByAppendingPathComponent:@"beside.txt"];
     NSString *outside = [NSHomeDirectory() stringByAppendingPathComponent:@"outside-title.txt"];
-    NSString *nestedTitle = @"daily/nested/deeper/title.txt — mutible";
+    // "<what the window shows> — <its folder's name> — mutible".
+    NSString *(^titled)(NSString *) = ^NSString *(NSString *shown) {
+        return [NSString stringWithFormat:@"%@ — %@ — mutible", shown,
+                                          c.rootPath.stringByStandardizingPath.lastPathComponent];
+    };
+    NSString *(^nestedTitle)(void) = ^NSString * { return titled(@"daily/nested/deeper/title.txt"); };
     MCGuiStep(@"the title is the file's path from the window's folder", ^{
         MCGuiWriteFile(nested, @"n\n");
         MCGuiWriteFile(beside, @"b\n");
         GCHECK([c showFile:nested]);
         Caret(c, 0);
         MCGuiNote(@"title: %@ (folder %@)", c.window.title, c.rootPath);
-        GCHECK_EQ_STR(c.window.title, nestedTitle);
+        GCHECK_EQ_STR(c.window.title, nestedTitle());
         // The proxy icon and Cmd+click on the title: the file.
         GCHECK_EQ_STR(c.window.representedURL.lastPathComponent, @"title.txt");
     });
     MCGuiStep(@"another tab shows its path, and back again", ^{
         GCHECK([c showFile:beside]);
         Caret(c, 0);
-        GCHECK_EQ_STR(c.window.title, @"daily/beside.txt — mutible");
+        GCHECK_EQ_STR(c.window.title, titled(@"daily/beside.txt"));
         GCHECK(MenuKey(c, 123, kOptCmd));   // the tab before
         GCHECK_EQ_STR(Path(c), nested);
-        GCHECK_EQ_STR(c.window.title, nestedTitle);
+        GCHECK_EQ_STR(c.window.title, nestedTitle());
     });
     MCGuiStep(@"the terminal takes the keyboard", ^{
         [c newTerminal:nil];
@@ -296,13 +302,13 @@ MC_GUI_SUITE(daily_work) {
     });
     MCGuiWait(@"the window's title is the terminal's", 10, ^BOOL {
         return titleTerm.title.length &&
-               [c.window.title isEqualToString:[titleTerm.title stringByAppendingString:@" — mutible"]];
+               [c.window.title isEqualToString:titled(titleTerm.title)];
     });
     MCGuiStep(@"back in the editor, the file's path again", ^{
         MCGuiNote(@"with the terminal: %@", c.window.title);
         GCHECK(c.window.representedURL == nil);
         Caret(c, 0);
-        GCHECK_EQ_STR(c.window.title, nestedTitle);
+        GCHECK_EQ_STR(c.window.title, nestedTitle());
         GCHECK_EQ_STR(c.window.representedURL.lastPathComponent, @"title.txt");
         GCHECK([Panel(c) closeTerminal:titleTerm]);
     });
@@ -311,7 +317,25 @@ MC_GUI_SUITE(daily_work) {
         GCHECK([c showFile:outside]);
         Caret(c, 0);
         MCGuiNote(@"title: %@", c.window.title);
-        GCHECK_EQ_STR(c.window.title, @"~/outside-title.txt — mutible");
+        GCHECK_EQ_STR(c.window.title, titled(@"~/outside-title.txt"));
+    });
+    MCGuiStep(@"the Window menu is the app's window list, with Minimize on Cmd+M", ^{
+        NSMenu *menu = NSApp.windowsMenu;
+        GCHECK(menu != nil);
+        GCHECK_EQ_STR(menu.title, @"Window");
+        GCHECK([NSApp.mainMenu.itemArray indexOfObjectPassingTest:^BOOL(NSMenuItem *it, NSUInteger i, BOOL *stop) {
+                   (void)i; (void)stop;
+                   return it.submenu == menu;
+               }] != NSNotFound);
+        NSMenuItem *minimize = [menu itemWithTitle:@"Minimize"];
+        GCHECK(minimize.action == @selector(performMiniaturize:));
+        GCHECK_EQ_STR(minimize.keyEquivalent, @"m");
+        GCHECK(minimize.keyEquivalentModifierMask == NSEventModifierFlagCommand);
+        GCHECK([menu itemWithTitle:@"Bring All to Front"].action == @selector(arrangeInFront:));
+        // AppKit's rows for the windows, where it has made them (the
+        // harness keeps windows off screen, so it may have none).
+        for (NSMenuItem *it in menu.itemArray)
+            if (it.action == @selector(makeKeyAndOrderFront:)) MCGuiNote(@"window row: %@", it.title);
     });
 
     // ---- Open Recent and F1

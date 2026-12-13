@@ -243,12 +243,17 @@ MC_GUI_SUITE(zoomfit) {
         // NSSplitView and NSWindow answer toggleSidebar: on current macOS,
         // and the split view is in every pane's responder chain: Cmd+B went
         // there and did nothing. These answer on purpose (or, for the tab
-        // keys, reach the window's tabs anyway; checked below).
+        // keys, reach the window's tabs anyway; checked below). The Window
+        // menu's Minimize, Zoom and Bring All to Front are the Mac's
+        // standard items, whose actions NSWindow (performMiniaturize:,
+        // performZoom:) and NSApplication (arrangeInFront:) are meant to
+        // answer; mutible implements none of them (2026-12-12).
         NSSet *meant = [NSSet setWithArray:@[@"performClose:", @"undo:", @"redo:", @"cut:",
             @"copy:", @"paste:", @"selectAll:", @"performTextFinderAction:",
             @"selectNextTab:", @"selectPreviousTab:", @"terminate:",
             @"orderFrontStandardAboutPanel:", @"editorZoomIn:", @"editorZoomOut:",
-            @"editorZoomReset:", @"terminalZoomIn:", @"terminalZoomOut:", @"terminalZoomReset:"]];
+            @"editorZoomReset:", @"terminalZoomIn:", @"terminalZoomOut:", @"terminalZoomReset:",
+            @"performMiniaturize:", @"performZoom:", @"arrangeInFront:"]];
         NSArray *answerers = @[[[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 10, 10)
                                     styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered
                                         defer:YES],

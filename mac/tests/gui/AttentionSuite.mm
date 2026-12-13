@@ -398,22 +398,8 @@ MC_GUI_SUITE(attention) {
         });
     });
     MCGuiStep(@"Ctrl+Cmd+W is Terminal > Next Waiting Terminal, and no other item's key", ^{
-        NSMutableArray *titles = [NSMutableArray array];
-        __block void (^walk)(NSMenu *) = nil;
-        void (^w)(NSMenu *) = ^(NSMenu *menu) {
-            for (NSMenuItem *item in menu.itemArray) {
-                if (item.submenu) walk(item.submenu);
-                NSEventModifierFlags m = item.keyEquivalentModifierMask &
-                    (NSEventModifierFlagCommand | NSEventModifierFlagShift |
-                     NSEventModifierFlagOption | NSEventModifierFlagControl);
-                if ([item.keyEquivalent isEqualToString:@"w"] && !item.isAlternate &&
-                    m == (NSEventModifierFlagControl | NSEventModifierFlagCommand))
-                    [titles addObject:item.title];
-            }
-        };
-        walk = w;
-        walk(NSApp.mainMenu);
-        walk = nil;
+        NSArray *titles = MCGuiMenuKeys()[MCGuiMenuKeyName(
+            NSEventModifierFlagControl | NSEventModifierFlagCommand, @"w")];
         GCHECK([titles isEqualToArray:@[@"Next Waiting Terminal"]]);
         // From terminal 1, the keyboard in it.
         [Panel(c) selectTab:0];
