@@ -2,6 +2,7 @@
 #import "ProcessesPanel.h"
 #import "AppSettings.h"
 #import "Appearance.h"
+#import "PanelFont.h"
 #import "ProcessMonitor.h"
 
 #include "ProcessTable.h"
@@ -165,6 +166,17 @@ static MCProcItem *MakeItem(const Procs::Node &n, Procs::GroupKind kind, NSInteg
 //   :8123  in web  CPU 0.4%  pid 4242  from terminal 2
 // The ports of processes under it read "child :3001"; an exited process's
 // line starts "exited".
+// Sizes as designed round a 12.5-point name, at processes.font-size now:
+// the lines of a row and its height, a group's or fold's row, Stop's button,
+// and where the list starts.
+static const FontElement kPanel = FontElement::Processes;
+static CGFloat TitleHeight(void) { return MCPanelHeight(kPanel, 17, 12.5); }
+static CGFloat DetailHeight(void) { return MCPanelHeight(kPanel, 15, 10.5); }
+static CGFloat ProcRowHeight(void) { return TitleHeight() + DetailHeight() + 4; }
+static CGFloat GroupLineHeight(void) { return MCPanelHeight(kPanel, 16, 11.5); }
+static CGFloat StopWidth(void) { return MCPanelWidth(kPanel, 40, 32); }
+static CGFloat StopHeight(void) { return MCPanelHeight(kPanel, 18, 10.5); }
+
 static NSMutableParagraphStyle *ProcTruncating() {
     NSMutableParagraphStyle *ps = [NSMutableParagraphStyle new];
     ps.lineBreakMode = NSLineBreakByTruncatingTail;
@@ -176,20 +188,20 @@ static NSAttributedString *ProcTitleLine(MCProcItem *p, NSColor *text) {
     NSColor *muted = PHex(0x9D9D9D);
     NSMutableAttributedString *t = [[NSMutableAttributedString alloc]
         initWithString:p.name ?: @""
-            attributes:@{NSFontAttributeName: [NSFont systemFontOfSize:12.5 weight:NSFontWeightMedium],
+            attributes:@{NSFontAttributeName: MCPanelFont(kPanel, 12.5, NSFontWeightMedium),
                          NSForegroundColorAttributeName: p.alive ? text : muted,
                          NSParagraphStyleAttributeName: ps}];
     if (p.shortArgs.length)
         [t appendAttributedString:[[NSAttributedString alloc]
             initWithString:[@"  " stringByAppendingString:p.shortArgs]
-                attributes:@{NSFontAttributeName: [NSFont systemFontOfSize:11],
+                attributes:@{NSFontAttributeName: MCPanelFont(kPanel, 11),
                              NSForegroundColorAttributeName: muted,
                              NSParagraphStyleAttributeName: ps}]];
     return t;
 }
 
 static NSAttributedString *ProcDetailLine(MCProcItem *p) {
-    NSDictionary *small = @{NSFontAttributeName: [NSFont systemFontOfSize:10.5],
+    NSDictionary *small = @{NSFontAttributeName: MCPanelFont(kPanel, 10.5),
                             NSForegroundColorAttributeName: PHex(0x9D9D9D),
                             NSParagraphStyleAttributeName: ProcTruncating()};
     NSMutableDictionary *accent = [small mutableCopy];
@@ -228,8 +240,6 @@ static NSAttributedString *ProcDetailLine(MCProcItem *p) {
 @property(nonatomic, copy) void (^onStop)(MCProcRowView *row);
 - (void)updateStopButton;
 @end
-
-static const CGFloat kStopWidth = 40;
 
 // A row's Stop as an accessibility element, there whether or not the drawn
 // button shows (it shows only while the row is hovered or selected), so
@@ -321,7 +331,8 @@ static const CGFloat kStopWidth = 40;
 - (NSRect)stopRect {
     if (_stop && !_stop.hidden) return _stop.frame;
     const NSRect b = self.bounds;
-    return NSMakeRect(b.size.width - kStopWidth - 6, round((b.size.height - 18) / 2), kStopWidth, 18);
+    const CGFloat w = StopWidth(), h = StopHeight();
+    return NSMakeRect(b.size.width - w - 6, round((b.size.height - h) / 2), w, h);
 }
 
 // The button is made the first time it shows: a reload makes and sizes
@@ -332,7 +343,6 @@ static const CGFloat kStopWidth = 40;
         _stop = [NSButton buttonWithTitle:@"Stop" target:self action:@selector(stopPressed:)];
         _stop.bezelStyle = NSBezelStyleInline;
         _stop.controlSize = NSControlSizeSmall;
-        _stop.font = [NSFont systemFontOfSize:10.5 weight:NSFontWeightMedium];
         _stop.hidden = YES;
         // The row's MCProcStopElement stands for it, shown or not.
         _stop.accessibilityElement = NO;
@@ -371,9 +381,11 @@ static const CGFloat kStopWidth = 40;
 - (void)layoutStop {
     if (!_stop || _stop.hidden) return;
     const NSRect b = self.bounds;
+    MCPanelButton(_stop, kPanel, 10.5, NSBezelStyleInline);
+    _stop.font = MCPanelFont(kPanel, 10.5, NSFontWeightMedium);
     [_stop sizeToFit];
-    const CGFloat w = MAX(kStopWidth, _stop.frame.size.width);
-    _stop.frame = NSMakeRect(b.size.width - w - 6, round((b.size.height - 18) / 2), w, 18);
+    const CGFloat w = MAX(StopWidth(), _stop.frame.size.width), h = StopHeight();
+    _stop.frame = NSMakeRect(b.size.width - w - 6, round((b.size.height - h) / 2), w, h);
 }
 
 - (void)setFrameSize:(NSSize)size {
@@ -412,32 +424,33 @@ static const CGFloat kStopWidth = 40;
     if ([self.item isKindOfClass:MCProcGroupItem.class]) {
         MCProcGroupItem *g = self.item;
         NSString *mem = PNS(Procs::formatBytes(g.memory));
-        NSDictionary *memAttrs = @{NSFontAttributeName: [NSFont monospacedDigitSystemFontOfSize:10.5
-                                                                                  weight:NSFontWeightRegular],
+        NSDictionary *memAttrs = @{NSFontAttributeName: MCPanelDigitFont(kPanel, 10.5),
                                    NSForegroundColorAttributeName: muted,
                                    NSParagraphStyleAttributeName: right};
         const CGFloat memW = ceil([mem sizeWithAttributes:memAttrs].width) + 4;
-        [mem drawWithRect:NSMakeRect(b.size.width - memW - 6, 5, memW, 14) options:opts
+        const CGFloat line = GroupLineHeight();
+        [mem drawWithRect:NSMakeRect(b.size.width - memW - 6, 4 + MCPanelDrop(kPanel, 11.5, 10.5), memW,
+                                     MCPanelHeight(kPanel, 14, 10.5)) options:opts
                attributes:memAttrs];
         NSMutableAttributedString *t = [[NSMutableAttributedString alloc]
             initWithString:g.title ?: @""
-                attributes:@{NSFontAttributeName: [NSFont systemFontOfSize:11.5 weight:NSFontWeightSemibold],
+                attributes:@{NSFontAttributeName: MCPanelFont(kPanel, 11.5, NSFontWeightSemibold),
                              NSForegroundColorAttributeName: text,
                              NSParagraphStyleAttributeName: ps}];
         if (g.kind == Procs::GroupKind::Terminal)
             [t appendAttributedString:[[NSAttributedString alloc]
                 initWithString:[NSString stringWithFormat:@"  terminal %ld", (long)g.terminal]
-                    attributes:@{NSFontAttributeName: [NSFont systemFontOfSize:10.5],
+                    attributes:@{NSFontAttributeName: MCPanelFont(kPanel, 10.5),
                                  NSForegroundColorAttributeName: muted,
                                  NSParagraphStyleAttributeName: ps}]];
-        [t drawWithRect:NSMakeRect(2, 4, MAX(0, b.size.width - memW - 14), 16) options:opts];
+        [t drawWithRect:NSMakeRect(2, 4, MAX(0, b.size.width - memW - 14), line) options:opts];
         return;
     }
     if ([self.item isKindOfClass:MCProcFoldItem.class]) {
         [((MCProcFoldItem *)self.item).title
-            drawWithRect:NSMakeRect(14, 4, MAX(0, b.size.width - 20), 16)
+            drawWithRect:NSMakeRect(14, 4, MAX(0, b.size.width - 20), GroupLineHeight())
                  options:opts
-              attributes:@{NSFontAttributeName: [NSFont systemFontOfSize:11],
+              attributes:@{NSFontAttributeName: MCPanelFont(kPanel, 11),
                            NSForegroundColorAttributeName: muted,
                            NSParagraphStyleAttributeName: ps}];
         return;
@@ -445,20 +458,22 @@ static const CGFloat kStopWidth = 40;
     MCProcItem *p = self.item;
     NSColor *dot = !p.alive ? PHex(0x858585) : p.orphan ? PHex(0xE8A33D) : PHex(0x73C991);
     [dot setFill];
-    [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(2, 8, 7, 7)] fill];
+    const CGFloat titleH = TitleHeight();
+    [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(2, floor(titleH / 2 - 0.5), 7, 7)] fill];
     NSString *mem = p.alive ? PNS(Procs::formatBytes(p.memory)) : @"";
-    NSDictionary *memAttrs = @{NSFontAttributeName: [NSFont monospacedDigitSystemFontOfSize:11
-                                                                              weight:NSFontWeightRegular],
+    NSDictionary *memAttrs = @{NSFontAttributeName: MCPanelDigitFont(kPanel, 11),
                                NSForegroundColorAttributeName: text,
                                NSParagraphStyleAttributeName: right};
     const CGFloat memW = ceil([mem sizeWithAttributes:memAttrs].width) + 4;
     // The Stop button, when shown, takes the right edge.
     const CGFloat stopW = !_stop || _stop.hidden ? 0 : _stop.frame.size.width + 6;
-    [mem drawWithRect:NSMakeRect(b.size.width - memW - 6 - stopW, 3, memW, 16) options:opts
+    [mem drawWithRect:NSMakeRect(b.size.width - memW - 6 - stopW, 2 + MCPanelDrop(kPanel, 12.5, 11),
+                                 memW, MCPanelHeight(kPanel, 16, 11)) options:opts
            attributes:memAttrs];
-    [ProcTitleLine(p, text) drawWithRect:NSMakeRect(14, 2, MAX(0, b.size.width - memW - 24 - stopW), 17)
+    [ProcTitleLine(p, text) drawWithRect:NSMakeRect(14, 2, MAX(0, b.size.width - memW - 24 - stopW), titleH)
                                  options:opts];
-    [ProcDetailLine(p) drawWithRect:NSMakeRect(14, 19, MAX(0, b.size.width - 20 - stopW), 15) options:opts];
+    [ProcDetailLine(p) drawWithRect:NSMakeRect(14, 2 + titleH, MAX(0, b.size.width - 20 - stopW), DetailHeight())
+                           options:opts];
 }
 @end
 
@@ -591,25 +606,18 @@ static const CGFloat kStopWidth = 40;
 - (void)build {
     __weak MCProcessesPanel *weakSelf = self;
     _heading = [NSTextField labelWithString:@""];
-    _heading.attributedStringValue = [[NSAttributedString alloc]
-        initWithString:@"PROCESSES"
-            attributes:@{NSFontAttributeName: [NSFont systemFontOfSize:10 weight:NSFontWeightSemibold],
-                         NSForegroundColorAttributeName: PHex(0x9D9D9D),
-                         NSKernAttributeName: @0.6}];
     [self addSubview:_heading];
     _summary = [NSTextField labelWithString:@""];
-    _summary.font = [NSFont systemFontOfSize:11];
     _summary.textColor = PHex(0x9D9D9D);
     _summary.alignment = NSTextAlignmentRight;
     _summary.lineBreakMode = NSLineBreakByTruncatingTail;
     [self addSubview:_summary];
     _notice = [NSTextField wrappingLabelWithString:
         @"Nothing is running from this window's terminals, or in this folder."];
-    _notice.font = [NSFont systemFontOfSize:12];
     _notice.textColor = PHex(0x9D9D9D);
     [self addSubview:_notice];
     _help = [NSTextField wrappingLabelWithString:PNS(Procs::helpText())];
-    _help.font = [NSFont systemFontOfSize:10.5];
+    _help.cell.truncatesLastVisibleLine = YES;
     _help.textColor = PHex(0x9D9D9D);
     [self addSubview:_help];
 
@@ -654,13 +662,23 @@ static const CGFloat kStopWidth = 40;
 
 - (NSMenu *)menuForEvent:(NSEvent *)event {
     (void)event;
-    return MCAdjustSettingsMenu(@"tree", self);
+    return MCAdjustSettingsMenu(@"processes", self);
 }
 
 - (void)applySettings {
     AppSettings *cfg = [AppSettings shared];
     self.layer.backgroundColor = [cfg background:Surface::Sidebar].CGColor;
     _text = [cfg text:Surface::Sidebar];
+    // processes.font-size; the rows read it as they are drawn.
+    _heading.attributedStringValue = [[NSAttributedString alloc]
+        initWithString:@"PROCESSES"
+            attributes:@{NSFontAttributeName: MCPanelFont(kPanel, 10, NSFontWeightSemibold),
+                         NSForegroundColorAttributeName: PHex(0x9D9D9D),
+                         NSKernAttributeName: @0.6}];
+    _summary.font = MCPanelFont(kPanel, 11);
+    _notice.font = MCPanelFont(kPanel, 12);
+    _help.font = MCPanelFont(kPanel, 10.5);
+    [self layoutPanel];
     [_outline reloadData];
     [self restoreExpansion];
 }
@@ -672,15 +690,23 @@ static const CGFloat kStopWidth = 40;
 
 - (void)layoutPanel {
     const CGFloat W = self.bounds.size.width, H = self.bounds.size.height, pad = 10;
-    _heading.frame = NSMakeRect(pad, 10, 80, 16);
-    _summary.frame = NSMakeRect(pad + 76, 10, MAX(0, W - 2 * pad - 76), 16);
+    const CGFloat headW = MCPanelWidth(kPanel, 76), headH = MCPanelHeight(kPanel, 16, 11);
+    const CGFloat top = 10 + headH + 6;   // 32: where the list starts
+    _heading.frame = NSMakeRect(pad, 10, headW + 4, headH);
+    _summary.frame = NSMakeRect(pad + headW, 10, MAX(0, W - 2 * pad - headW), headH);
     const CGFloat textW = MAX(40, W - 2 * pad);
     _help.preferredMaxLayoutWidth = textW;
-    const CGFloat helpH = ceil([_help.cell cellSizeForBounds:NSMakeRect(0, 0, textW, 10000)].height) + 2;
-    _help.frame = NSMakeRect(pad, MAX(32, H - helpH - 8), textW, helpH);
+    // Large text takes at most two fifths of the panel, cut at a line's end
+    // (its tooltip has the rest), so the list keeps its place.
+    const CGFloat whole = ceil([_help.cell cellSizeForBounds:NSMakeRect(0, 0, textW, 10000)].height) + 2;
+    const CGFloat most = MCPanelResized(kPanel) ? MAX(0, floor((H - top) * 0.4)) : whole;
+    const CGFloat helpH = MIN(whole, most);
+    _help.toolTip = helpH < whole ? _help.stringValue : nil;
+    _help.frame = NSMakeRect(pad, MAX(top, H - helpH - 8), textW, helpH);
     _notice.preferredMaxLayoutWidth = textW;
-    _notice.frame = NSMakeRect(pad, 34, textW, 60);
-    _scroll.frame = NSMakeRect(0, 32, W, MAX(0, H - 32 - helpH - 16));
+    const CGFloat noticeH = ceil([_notice.cell cellSizeForBounds:NSMakeRect(0, 0, textW, 10000)].height) + 2;
+    _notice.frame = NSMakeRect(pad, top + 2, textW, MAX(60, noticeH));
+    _scroll.frame = NSMakeRect(0, top, W, MAX(0, H - top - helpH - 16));
     // One column as wide as the list, so the memory figures stay in sight.
     NSTableColumn *col = _outline.tableColumns.firstObject;
     const CGFloat colW = MAX(60, _scroll.contentSize.width);
@@ -845,7 +871,7 @@ static const CGFloat kStopWidth = 40;
 }
 - (CGFloat)outlineView:(NSOutlineView *)ov heightOfRowByItem:(id)item {
     (void)ov;
-    return [item isKindOfClass:MCProcItem.class] ? 36 : 24;
+    return [item isKindOfClass:MCProcItem.class] ? ProcRowHeight() : GroupLineHeight() + 8;
 }
 - (NSView *)outlineView:(NSOutlineView *)ov viewForTableColumn:(NSTableColumn *)col item:(id)item {
     (void)col;
@@ -1095,7 +1121,7 @@ static const CGFloat kStopWidth = 40;
             [NSPasteboard.generalPasteboard setString:pid forType:NSPasteboardTypeString];
         }];
     }
-    MCAddAdjustSettingsItem(m, @"tree", _outline);
+    MCAddAdjustSettingsItem(m, @"processes", _outline);
     return m;
 }
 

@@ -108,7 +108,7 @@ BOOL TextIsLarge(NSString *text) {
     if (!show && !_largeFileNote) return;
     if (!_largeFileNote && self.statusBar) {
         MCLspStatusField *note = [[MCLspStatusField alloc] initWithFrame:NSZeroRect];
-        note.font = [NSFont systemFontOfSize:11];
+        note.font = MCPanelFont(FontElement::Statusbar, 11);
         note.alignment = NSTextAlignmentRight;
         note.lineBreakMode = NSLineBreakByTruncatingTail;
         note.autoresizingMask = NSViewMinXMargin;
@@ -138,7 +138,7 @@ BOOL TextIsLarge(NSString *text) {
 - (CGFloat)layoutLargeFileNoteEndingAt:(CGFloat)right {
     if (!_largeFileNote || _largeFileNote.hidden) return right;
     const CGFloat w = ceil(_largeFileNote.attributedStringValue.size.width) + 6;
-    _largeFileNote.frame = NSMakeRect(right - w, 3, w, 16);
+    _largeFileNote.frame = MCStatusTextRect(right - w, w);
     return right - w;
 }
 

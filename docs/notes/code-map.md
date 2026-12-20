@@ -209,6 +209,9 @@ goes here first, with tests; the GUI only displays it.
   ids, an old copy's socket folder, the old hook command and ideName), and
   the first launch's migration paths and rules; `scripts/rename-mutible.sh`
   skips it, so the old names stay.
+- `PanelText.h` (header only): the arithmetic of a panel's text sizes, row
+  heights and column widths under its font-size key; the Mac's `PanelFont`
+  asks it.
 - Agent work: `AgentTranscript`, `AgentIndex`, `AgentEvidence`, `AgentView`,
   `AgentTask` (New Agent Task's names, worktree place and command line),
   `LineHistory` (blame porcelain, the lines a session's edits wrote, each
@@ -240,7 +243,8 @@ goes here first, with tests; the GUI only displays it.
   text container that sets a wrapped line's continuation in), `CodeTextView.mm`, `Gutter`,
   `FoldView`, `SpellMarks` (spell checking's marks and menu items),
   `EditorUrls` (⌘-click on a web address in the text),
-  `EditorFont`, `EditorFind`, `FindWidget` (the find bar's and
+  `EditorFont`, `PanelFont` (the panels' fonts, heights and buttons at their
+  font-size keys), `EditorFind`, `FindWidget` (the find bar's and
   Find in Folder's colors, icon buttons and inputs), `MultiCaretView`, `EditingCommands`
   (AutoIndent and KeepSorted on an NSTextView), `MarkdownCode` (code colors in
   previews), `TestGutter` (the ▶ beside each test).

@@ -69,7 +69,7 @@ found through that list.
   by `fitName` (a label for the name, one for the hint), the wheel and a
   touchpad by `wheelScroll`, a held drag's frames by `dragAutoScroll`,
   the fades by `clipped`; the editor's owners take `tabNames`
-  (Tabs.cpp, Groups.cpp). The strips' titles are `tabs.font-size` points (12 unset; `MCTabStripFont`) in every strip, editor, split group, browser and terminals, and a strip is `MCTabStripHeight()` tall (30, more for a bigger font), which the owners read on every layout and lay out again on a settings change. A tab's
+  (Tabs.cpp, Groups.cpp). The strips' titles are `tabs.font-size` points (else `workbench.font-size`, else 12; `MCTabStripFont`) in every strip, editor, split group, browser and terminals, and a strip is `MCTabStripHeight()` tall (30, more for a bigger font), which the owners read on every layout and lay out again on a settings change. A tab's
   right click (`menuForTabAtIndex:`) has the close commands, copy paths,
   reveal, rename and trash; the File menu repeats them for the active tab so
   the palette finds them.

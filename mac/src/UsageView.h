@@ -34,8 +34,10 @@ extern NSString *const MCUsageModelDidChangeNotification;
 @property(nonatomic, readonly, copy) NSString *fitText;
 // The height changed (lines came or went): the panel lays out again.
 @property(nonatomic, copy) void (^onHeightChange)(void);
+// The height all of it takes; given less, it scrolls.
 - (CGFloat)heightForWidth:(CGFloat)width;
 // The model refreshed, and the action's title for the settings as they are.
 - (void)refresh;
-- (void)applyTextColor:(NSColor *)color;
+// The sidebar's text color, and agents.font-size.
+- (void)applySettingsWithTextColor:(NSColor *)color;
 @end
