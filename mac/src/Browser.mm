@@ -620,9 +620,12 @@ static const CGFloat kBrowserBarHeight = 36;
 // address bar ("Opened in Google Chrome"), as is an app not found.
 - (NSArray<NSString *> *)paneKeeps:(NSArray<NSString *> *)urls from:(MCWebFrom)from {
     __weak BrowserView *weakSelf = self;
-    NSArray<NSString *> *kept = [MCBrowserOpenIn sendOutside:urls from:from note:^(NSString *note) {
-        [weakSelf showAddressNotice:note];
-    }];
+    NSArray<NSString *> *kept =
+        [MCBrowserOpenIn sendOutside:urls
+                                from:from
+                           workspace:self.folderForAddresses ? self.folderForAddresses() : nil
+                              window:self.window
+                                note:^(NSString *note) { [weakSelf showAddressNotice:note]; }];
     if (kept.count < urls.count)
         [self showAddressNotice:[NSString stringWithFormat:@"Opened in %@", [MCBrowserOpenIn appLabel]]];
     return kept;

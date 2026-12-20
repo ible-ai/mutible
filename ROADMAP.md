@@ -44,20 +44,20 @@ says what each built and what is left.
 
 ## For daily work on the Mac
 
-- **Another browser, driven** (browser.open-in, the first half done
-  2026-12-20; `docs/notes/browser.md`, "Pages in another browser"). Web
-  addresses already go to the app the setting names. The second half
-  drives Google Chrome through its AppleScript dictionary from
-  `MCBrowserOpenIn` (mac/src/BrowserOpenIn.h, the one place every address
-  passes): one tab of its own reused for a workspace's pages rather than a
-  new tab each time, that tab reloaded when its files change on disk as
-  the pane's pages are (`PageReload` already says which files a page
-  follows), and its window placed beside mutible's. Agents' `mutible page`
-  reads of a page sent there (Chrome's `execute javascript`) would be part
-  of it. **Linux**: the GTK port has no browser.open-in yet; the core's
-  `WebOpenIn` (the rule, the setting read) is shared, and the port would
-  open with GIO's `g_app_info_launch_default_for_uri` or the named
-  app's desktop file.
+- **Another browser, driven** (browser.open-in, done 2026-12-20 in two
+  halves; `docs/notes/browser.md`, "Pages in another browser" and "Driven
+  by AppleScript"). Web addresses go to the app the setting names, and the
+  Chromium family is driven by AppleScript: a tab per window reused, a
+  local page reloaded there when its files change, a window optionally
+  beside mutible's. Left: agents' `mutible page` reads of a page sent out
+  (Chrome's `execute javascript`, which policy often turns off, so it
+  would be a choice the user makes); Safari's and Arc's dictionaries
+  (`WebDrive::chromiumFamily` names the family; Safari's `document` and
+  `current tab` would be a second set of scripts); remembering the tabs
+  across a restart of mutible. **Linux**: the GTK port has no
+  browser.open-in yet; the core's `WebOpenIn` (the rule, the setting
+  read) is shared, and the port would open with GIO's
+  `g_app_info_launch_default_for_uri` or the named app's desktop file.
 - **One text storage per tab** (M). The window has one text view and swaps
   each tab's text into it, so a switch colors and lays out the file again.
   A long tab shown again far down already lays out only its place and fills

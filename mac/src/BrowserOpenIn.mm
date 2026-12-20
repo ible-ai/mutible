@@ -1,6 +1,7 @@
 // BrowserOpenIn.mm — browser.open-in's dispatch (BrowserOpenIn.h).
 #import "BrowserOpenIn.h"
 #import "AppSettings.h"
+#import "BrowserDriver.h"
 
 #include "WebOpenIn.h"
 
@@ -69,6 +70,14 @@ static BOOL MCIsApp(NSString *path) {
 + (NSArray<NSString *> *)sendOutside:(NSArray<NSString *> *)urls
                                 from:(MCWebFrom)from
                                 note:(void (^)(NSString *))note {
+    return [self sendOutside:urls from:from workspace:nil window:nil note:note];
+}
+
++ (NSArray<NSString *> *)sendOutside:(NSArray<NSString *> *)urls
+                                from:(MCWebFrom)from
+                           workspace:(NSString *)workspace
+                              window:(NSWindow *)window
+                                note:(void (^)(NSString *))note {
     NSMutableArray<NSString *> *pane = [NSMutableArray array];
     NSMutableArray<NSURL *> *out = [NSMutableArray array];
     for (NSString *u in urls) {
@@ -86,6 +95,37 @@ static BOOL MCIsApp(NSString *path) {
                                             label]);
         return urls;
     }
+    // One address at a time goes through the browser's dictionary when it
+    // is driven (BrowserDriver.h): the window's own tab, reused. Several
+    // (Open All in Tabs) open as tabs, the plain way.
+    NSString *bundleId = [NSBundle bundleWithURL:app].bundleIdentifier;
+    MCBrowserDriver *driver = MCBrowserDriver.shared;
+    if (out.count == 1 && [driver drives:bundleId]) {
+        void (^noteCopy)(NSString *) = [note copy];
+        NSURL *url = out.firstObject;
+        [driver open:url
+             bundleId:bundleId
+                label:label
+                agent:from == MCWebFromAgent
+            workspace:workspace
+               window:window
+                 note:noteCopy
+                plain:^{ [self plainOpen:@[ url ] app:app label:label from:from note:noteCopy]; }];
+        return pane;
+    }
+    NSString *stopped = [driver stoppedNote:bundleId label:label];
+    if (stopped && note) note(stopped);
+    [self plainOpen:out app:app label:label from:from note:note];
+    return pane;
+}
+
+// The addresses handed to the app with NSWorkspace, as a double click
+// would: a new tab each in a browser.
++ (void)plainOpen:(NSArray<NSURL *> *)out
+              app:(NSURL *)app
+            label:(NSString *)label
+             from:(MCWebFrom)from
+             note:(void (^)(NSString *))note {
     // A page the user asked for brings the app forward; an agent's does not
     // take the keyboard from what the user is doing.
     NSWorkspaceOpenConfiguration *cfg = [NSWorkspaceOpenConfiguration configuration];
@@ -102,7 +142,6 @@ static BOOL MCIsApp(NSString *path) {
             noteCopy([NSString stringWithFormat:@"“%@” did not open the page: %@", label, why]);
         });
     }];
-    return pane;
 }
 
 @end

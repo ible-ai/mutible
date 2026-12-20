@@ -1393,6 +1393,25 @@ const std::vector<Settings::KeyRule>& Settings::keyTable() {
         MC_KEY("browser.open-in", Path, false,
                s.browserOpenIn_ = lower(v) == "mutible" ? "" : v;
                return true;),
+        MC_KEY("browser.open-in.drive", Word, false,
+               const std::string w = lower(v);
+               if (w == "auto") s.browserDrive_ = BrowserDrive::Auto;
+               else if (w == "on" || w == "true") s.browserDrive_ = BrowserDrive::On;
+               else if (w == "off" || w == "false") s.browserDrive_ = BrowserDrive::Off;
+               else {
+                   e = "'" + v + "' is not auto, on or off";
+                   return false;
+               }
+               return true;),
+        MC_KEY("browser.open-in.place", Word, false,
+               const std::string w = lower(v);
+               if (w == "beside") s.browserPlace_ = BrowserPlace::Beside;
+               else if (w == "off" || w == "false" || w == "none") s.browserPlace_ = BrowserPlace::Off;
+               else {
+                   e = "'" + v + "' is not beside or off";
+                   return false;
+               }
+               return true;),
         MC_KEY("control.page-input", Word, false, return boolValue(v, s.pageInput_, e);),
         MC_KEY("agent.ide-link", Word, false, return boolValue(v, s.ideLink_, e);),
     };
@@ -2196,6 +2215,20 @@ const char* Settings::defaultFileText() {
 # there too. An app that is not found is said in the status bar, and the
 # pane opens the address. macOS only for now.
 # browser.open-in = mutible
+# Whether that browser is driven through AppleScript. auto drives Google
+# Chrome, Chromium, Microsoft Edge, Brave and Vivaldi: each window's pages
+# share one tab of their own (an agent's another), brought forward, and a
+# page from a server on this Mac reloads there when its files change, as
+# in the pane. macOS asks once whether mutible may control the browser;
+# refused, or with any other browser, each address opens in a new tab as a
+# plain open does. on drives any app as Chrome (a renamed Chromium); off
+# never drives.
+# browser.open-in.drive = auto
+# Where a driven browser's first page for a window opens: off for a new
+# tab in its front window, beside for a window of its own beside mutible's
+# (in the room the screen has to its right or left, else over the side the
+# browser pane would take).
+# browser.open-in.place = off
 
 # The status bar along the bottom.
 # statusbar.background = #181818
