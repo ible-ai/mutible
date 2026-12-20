@@ -405,16 +405,33 @@ over JSON-RPC with a tool table, the lock file, the tools' JSON shapes. Mac
   read on its own queue and again on the model's change notification;
   the row menu keeps Open. The Evidence view lists the edits among the
   commands, each a link to that page. The Evidence view
-  (`MCEvidencePage`, an `EditorPage`): the final message beside the last test
-  command's result, then the entries in order, every command with the first
+  (`MCEvidencePage`, an `EditorPage`): under its title, one text view in
+  the page's only scroll (2026-12-13; the message and the last test had a
+  box each before, and the commands a scroller of their own under them):
+  the final message whole, the last test command's result, then the
+  entries in order, every command with the first
   and last 20 lines of output read lazily (Show all up to 1 MB); Open in
-  Terminal types a command at the session's folder. **Each kind its own
+  Terminal types a command at the session's folder. `renderParts` writes
+  again only the parts that changed (the top, and one per entry, compared
+  by what each was made from, `showsAs:`) and puts the line that was at the
+  top of the view back there, so a session at work, read again as its
+  transcript grows, never moves the reader; outputs read before are in the
+  first step of a new read. **Trap**: two attributed strings with text
+  blocks never compare equal unless they hold the same `NSTextBlock`
+  objects, so compare the data a part was made from, not its text.
+  **Trap**: with non-contiguous layout, asking for the glyph at a point can
+  lay out lines above the view, and AppKit then scrolls to keep its place,
+  so a scroll position read before the question is stale after it
+  (`readingPlace` asks again).
+  Everything on the page follows agents.font-size, the fixed-width text
+  too. **Each kind its own
   look** (A6, 2026-11-16, the owner's "hard to skim"; `agents` suite's
   kinds steps): prompts, Claude's messages and messages to and from other
   sessions are Markdown through the window's own builder
   (`MCAgentWorkHost agentMarkdown:width:`, +Markdown's
   `markdownFragmentFor:width:`, which saves and puts back the preview's
-  page state, math left as TeX), fonts scaled to 12.5 and moved to the
+  page state, math left as TeX), fonts scaled to the page's text (13 points, or as
+  agents.font-size makes it) and moved to the
   entries' indent by an outer text block (`FitMarkdown`; a table stays
   page-wide). Built on the main thread a slice of about 12 ms a turn, plain
   text until then, cached per entry with its text (dropped on a settings
@@ -620,3 +637,5 @@ text is in place in its section.
 - The agent workspace (Mac): Trap: once a Control+Command key reaches the main menu, AppKit redraws its own Emoji & Symbols and Start Dictation items in their Globe-key form beside hidden twins with the same key; a menu key clash check must skip them (ControlSuite does).
 - Agent harnesses: Trap: agy refuses a bare argument ("Prompts are read only from -p/--print, -i/--prompt-interactive, or stdin"), so a task's first prompt goes after `-i`, and `-p` takes the prompt as its value; nothing in agy 1.1.22 makes one run read-only.
 - The plan usage forecast (Mac, A13, 2026-11-18): Trap: the status line runs every few seconds, so `mutible statusline` is handled before the command line's parse and reads no more than the last 512 bytes of its log.
+- The agent workspace (Mac): Trap: two attributed strings with text blocks never compare equal unless they hold the same `NSTextBlock` objects, so compare the data a part was made from, not its text.
+- The agent workspace (Mac): Trap: with non-contiguous layout, asking for the glyph at a point can lay out lines above the view and scroll it, so a scroll position read before the question is stale after it.

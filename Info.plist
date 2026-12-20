@@ -233,13 +233,13 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.6.34</string>
+	<string>1.6.35</string>
 	<key>CFBundleVersion</key>
-	<string>1.6.34</string>
+	<string>1.6.35</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>11.0</string>
 	<key>NSAppleEventsUsageDescription</key>
-	<string>Scripts you run in mutible's terminal can control other apps through mutible.</string>
+	<string>mutible opens your web pages in the browser its settings name (browser.open-in), in one tab per window that it reloads when the page's files change. Scripts you run in mutible's terminal can also control other apps through mutible.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Programs you run in mutible's terminal use the camera through mutible.</string>
 	<key>NSDesktopFolderUsageDescription</key>

@@ -2,14 +2,13 @@
 #import "TabStrip.h"
 #import "Appearance.h"
 #import "AppSettings.h"
+#import "PanelFont.h"
 #include "EditorTabs.h"
 #include <cmath>
 #include <vector>
 
-NSFont *MCTabStripFont(void) {
-    const Settings &s = [AppSettings shared].settings;
-    return [NSFont systemFontOfSize:s.tabsFontSizeSet() ? (CGFloat)s.tabsFontSize() : 12];
-}
+// tabs.font-size, else workbench.font-size, else 12 points.
+NSFont *MCTabStripFont(void) { return MCPanelFont(FontElement::Tabs, 12); }
 
 CGFloat MCTabStripHeight(void) {
     NSFont *f = MCTabStripFont();

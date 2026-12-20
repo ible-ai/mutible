@@ -3,6 +3,7 @@
 #import "GitGutter.h"   // MCGitGutterHost, which the Git category adopts
 #import "TestGutter.h"  // MCTestGutterHost, which the Tests category adopts
 #import "EditorLineHistory.h"   // MCLineHistoryHost, which the LineHistory category adopts
+#import "BrowserOpenIn.h"       // MCWebFrom, for the Bookmarks category's paneAddressesOf:from:
 
 @class BrowserView, MCAgentNotes, MCComparison, MCPaletteContext, TerminalView;
 
@@ -466,8 +467,13 @@
 @property(nonatomic, readonly) BOOL isBrowserWindow;
 // Each http or https address in a browser tab of this window's pane (shown,
 // in the browser window over the editor's side while no file is open);
-// `focus` gives the first page the keyboard.
+// `focus` gives the first page the keyboard. While browser.open-in names
+// another browser, they go to it instead (BrowserOpenIn.h).
 - (void)showWebAddresses:(NSArray<NSString *> *)urls focusPage:(BOOL)focus;
+// browser.open-in's hook for this window: of `urls`, those the pane is to
+// take, the rest sent to the app it names (BrowserOpenIn.h); a missing app
+// or a failed open is said in this window's status bar.
+- (NSArray<NSString *> *)paneAddressesOf:(NSArray<NSString *> *)urls from:(MCWebFrom)from;
 // File > Save Page as Bookmark (Cmd+D in the page): the page on show as a
 // .url file in this workspace's .mutible/bookmarks, made on the first save
 // (in the browser window, the tree's selected folder), selected in the
@@ -546,11 +552,14 @@
 - (BrowserView *)agentBrowserPane;
 - (BrowserView *)browserPane;
 // A web address from a terminal (a Cmd+click on a link, or a program
-// through BROWSER and `mutible open-url`): the user's page loads it, the
+// through BROWSER and `mutible open-url`) or from the editor's text (a
+// Cmd+click on a URL, EditorUrls.h): the user's page loads it, the
 // pane shows beside the editor if it was hidden, and the keyboard stays
 // where it was. 0.0.0.0 and [::] are read as localhost
-// (TermLinks::browserAddress).
-- (void)openWebAddressFromTerminal:(NSString *)url;
+// (TermLinks::browserAddress). While browser.open-in names another
+// browser the address goes there instead, and this answers its name (nil
+// when the pane took it).
+- (NSString *)openWebAddressFromTerminal:(NSString *)url;
 // For `mutible state`: each tab (path, title, kind, dirty, active, preview),
 // the editor's selection (path, text up to 64 KB, start and end line and
 // column; nil when no text file shows), the terminals, the browser's page.

@@ -395,6 +395,36 @@ found through that list.
   `MC_GUI_SAMPLE` after another suite, not only alone (`SUITES="language
   large_file"` caught both).
 
+- **Web addresses in the text are links** (2026-12-13, the owner's: "a
+  text file of URLs"; `EditorUrls.{h,mm}`, `CodeTextView urls`, core
+  `TermLinks::urlAt`, `editor-links:*`, `make guitest
+  SUITES=editor_links`; GTK's is HANDOFF item 185). ⌘-click opens one
+  through `openWebAddressFromTerminal:`, ⌘ held underlines it and shows the
+  hand, the rest shows `TermLinks::restHint` in the terminal's
+  `MCHoverHint`; in any editable source, never a page. The core's UTF-16
+  overload reads one window of `kUrlReach` + 1 units either side of the
+  character, so nothing depends on the line's length, and gives the span in
+  the storage's units. `CodeTextView mouseDown:` asks it after the folds'
+  placeholders and before the carets and `onCommandClick` (go to
+  definition), so a URL places no caret and asks no server; only ⌘ alone
+  counts, ⇧⌘-click being the carets' column. The session's hover asks
+  nothing on a URL unless a diagnostic covers it (a "line too long" often
+  does), whose message still shows. The split editor's other group hands a
+  ⌘ press on once the editor has moved there; nothing is underlined in it
+  before. ⌘ comes from a flagsChanged monitor, since the keyboard may be in
+  another pane, and losing the key window drops everything: ⌘Tab's release
+  never arrives. The underline is drawn in `drawRect:`, not an attribute, so
+  the storage, the highlighter and undo never see it. An edit only forgets
+  the span; the redraw and the hint's removal wait for the turn's end,
+  since marking the view inside a storage edit can lay out text being
+  edited.
+- **Trap: `enumerateRectsForRange:` is a selection's shape, not a line's**
+  (2026-12-13). Over three rows or more `enumerateEnclosingRects...` gives
+  one rect for all the rows between the first and the last, and runs the
+  first to the container's edge: a URL wrapped onto seven rows got three
+  underlines. Something drawn under each row reads the line fragments
+  (`EditorUrls linesUnder:`).
+
 ## Folding (Mac)
 
 - `Fold::compute` finds regions as whole lines: brackets for the C-like
@@ -731,6 +761,7 @@ text is in place in its section.
 - The editor's text view (Mac): Word wrap, rows of code end where code breaks: **Trap**: TextKit breaks only at Unicode's line breaks, none of which is inside `self.accounts.insert(id,`; a row narrower than such a run cut it where its room ran out ("self.account", then "s"), and a line whose indentation came first left a row of indentation alone.
 - The editor's text view (Mac): **Trap: a freed large malloc block stays in the footprint** (macOS 27, 2026-11-19).
 - The editor's text view (Mac): **Trap: anything that lays out all of a large text stays.** Two did on every open after a file with diagnostics or a preview: `needsDisplay = YES` on the text view, which NSTextView answers by laying out every glyph of its bounds (CodeTextView's `setNeedsDisplay:` marks only the visible and prepared rects that way, and since 2026-11-18 the bounds too with `avoidAdditionalLayout:YES`, which lays out nothing: tiles past them kept an older page's ink, see the Markdown notes; clearing ...
+- The editor's text view (Mac): **Trap: `enumerateRectsForRange:` is a selection's shape, not a line's** (2026-12-13).
 - Folding (Mac): Trap: one region at a time was quadratic (6 s and 18 s for Fold All and Unfold All of 50,000); they go in as one sorted merge and one invalidation (`collapseAll`).
 - The palette, symbols and Go Back (Mac): a row's run gives the keyboard back to what had it before opening, so an open that focuses nothing (Quick Open, until 2026-11-20) left typing in the tree.
 - Several carets and line commands (Mac): **Trap (2026-11-06)**: the window server counts clicks by time alone (HIDClickSpace is (0,0)), so a second click within 0.5 s is clickCount 2 wherever it lands; the old `clickCount > 1` bail sent the owner's quick second Cmd+Shift click to NSTextView.

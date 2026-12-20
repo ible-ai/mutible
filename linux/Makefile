@@ -36,7 +36,7 @@ CORE := ../src/SyntaxHighlighter.cpp ../src/MarkdownParser.cpp ../src/MarkdownEm
         ../src/LspFeatures.cpp ../src/LspEdits.cpp ../src/LspSharing.cpp \
         ../src/GitStatus.cpp ../src/GitGraph.cpp ../src/GitModel.cpp \
         ../src/FileDetails.cpp ../src/FolderPicker.cpp ../src/Commands.cpp ../src/CommandsLinux.cpp \
-        ../src/EditorTabs.cpp ../src/Backups.cpp ../src/TabSessions.cpp ../src/SavePlan.cpp ../src/BrowserTabs.cpp ../src/WebBookmark.cpp \
+        ../src/EditorTabs.cpp ../src/Backups.cpp ../src/TabSessions.cpp ../src/SavePlan.cpp ../src/BrowserTabs.cpp ../src/WebBookmark.cpp ../src/WebOpenIn.cpp \
         ../src/LineIndex.cpp ../src/PieceTable.cpp ../src/QuickDiff.cpp ../src/SideBySide.cpp ../src/LineDiff.cpp ../src/AgentEdits.cpp ../src/LineHistory.cpp \
         ../src/MergeConflicts.cpp ../src/ChangeReview.cpp ../src/ChangeReviewRead.cpp \
         ../src/RightAreaLayout.cpp ../src/TerminalLayout.cpp ../src/TermDockRecord.cpp \

@@ -14,12 +14,8 @@ const CGFloat kGap = 8;   // between the name and the counts
     if ((self = [super initWithFrame:frame])) {
         _name = [self part:@selector(nameClicked:)];
         _counts = [self part:@selector(countsClicked:)];
-        // A branch, drawn as the system draws one (SF Symbols, macOS 11).
-        NSImage *glyph = [NSImage imageWithSystemSymbolName:@"arrow.triangle.branch"
-                                   accessibilityDescription:@"Branch"];
-        NSImageSymbolConfiguration *cfg =
-            [NSImageSymbolConfiguration configurationWithPointSize:10 weight:NSFontWeightRegular];
-        _name.image = [glyph imageWithSymbolConfiguration:cfg] ?: glyph;
+        _fontSize = 11;
+        [self makeGlyph];
         _name.imagePosition = NSImageLeading;
         _name.imageHugsTitle = YES;
         self.hidden = YES;
@@ -30,11 +26,28 @@ const CGFloat kGap = 8;   // between the name and the counts
 - (NSButton *)part:(SEL)action {
     NSButton *b = [NSButton buttonWithTitle:@"" target:self action:action];
     b.bordered = NO;
-    b.font = [NSFont systemFontOfSize:11];
     b.lineBreakMode = NSLineBreakByTruncatingTail;
     b.hidden = YES;
     [self addSubview:b];
     return b;
+}
+
+// A branch, drawn as the system draws one (SF Symbols, macOS 11), a point
+// under the text.
+- (void)makeGlyph {
+    NSImage *glyph = [NSImage imageWithSystemSymbolName:@"arrow.triangle.branch"
+                               accessibilityDescription:@"Branch"];
+    NSImageSymbolConfiguration *cfg =
+        [NSImageSymbolConfiguration configurationWithPointSize:_fontSize - 1
+                                                        weight:NSFontWeightRegular];
+    _name.image = [glyph imageWithSymbolConfiguration:cfg] ?: glyph;
+}
+
+- (void)setFontSize:(CGFloat)size {
+    if (size == _fontSize || size <= 0) return;
+    _fontSize = size;
+    [self makeGlyph];
+    [self render];
 }
 
 - (NSButton *)nameButton { return _name; }
@@ -56,7 +69,7 @@ const CGFloat kGap = 8;   // between the name and the counts
 
 - (void)render {
     NSColor *color = _textColor ?: [NSColor labelColor];
-    NSDictionary *attrs = @{NSFontAttributeName: [NSFont systemFontOfSize:11],
+    NSDictionary *attrs = @{NSFontAttributeName: [NSFont systemFontOfSize:_fontSize],
                             NSForegroundColorAttributeName: color};
     _name.attributedTitle = [[NSAttributedString alloc] initWithString:_nameText ?: @""
                                                             attributes:attrs];

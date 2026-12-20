@@ -15,6 +15,25 @@ std::string urlUnder(const std::string& line, const std::string& needle, size_t 
     return TermLinks::urlAt(line, p + at, l) ? l.target : std::string();
 }
 
+// The same through the UTF-16 overload: the text the span covers, and in
+// *units the most it read in one lookup.
+std::string urlUnder16(const std::u16string& text, size_t offset, size_t* units = nullptr) {
+    TermLinks::Link l;
+    size_t read = 0;
+    const bool found = TermLinks::urlAt(
+        text.size(),
+        [&](size_t start, size_t n, char16_t* out) {
+            read += n;
+            if (start + n <= text.size()) std::copy_n(text.data() + start, n, out);
+        },
+        offset, l);
+    if (units) *units = std::max(*units, read);
+    if (!found) return "";
+    // What the port underlines is what it opens.
+    const std::string span = Model::utf8FromUtf16(text.substr(l.start, l.length));
+    return span == l.target ? span : "<span " + span + " for " + l.target + ">";
+}
+
 }  // namespace
 
 void testEditorLinks() {
@@ -188,6 +207,104 @@ void testEditorLinks() {
         std::printf("  editor-links:bounded: 100 lookups in 4 MB lines, %.1f ms CPU\n", ms);
         // The minified line is one run longer than the reach: no URL.
         CHECK(found == 0);
+        CHECK_TIME(ms, 500);
+    }
+
+    GROUP("editor-links:utf16");
+    {
+        // Two lines; the second has an emoji (two units, four bytes), accents
+        // composed (one unit, two bytes) and combining, and CJK before its
+        // URL, and a full stop after it.
+        const std::u16string s =
+            u"first https://a.io/1\n\U0001F680 caf\u00E9 e\u0301t\u00E9 \u53C2 https://x.y/p?q=1. fin";
+        const size_t p = s.find(u"https://x.y");
+        const std::string url = "https://x.y/p?q=1";
+        CHECK(urlUnder16(s, p) == url);
+        CHECK(urlUnder16(s, p + url.size() - 1) == url);
+        CHECK(urlUnder16(s, p + url.size()).empty());   // the full stop
+        CHECK(urlUnder16(s, p - 1).empty());            // the space
+        TermLinks::Link l;
+        const auto read = [&](size_t start, size_t n, char16_t* out) {
+            std::copy_n(s.data() + start, n, out);
+        };
+        CHECK(TermLinks::urlAt(s.size(), read, p + 4, l));
+        CHECK(l.kind == Link::Url && l.start == p && l.length == url.size());
+        // The line before ends at its newline.
+        CHECK(urlUnder16(s, 6) == "https://a.io/1");
+        CHECK(urlUnder16(s, s.find(u'\n')).empty());
+        CHECK(urlUnder16(s, s.size()).empty());
+        CHECK(urlUnder16(u"", 0).empty());
+    }
+    {
+        // Characters of more than one unit or byte inside the URL: the span
+        // covers them whole, from either half of a pair.
+        const std::u16string s = u"voir https://x.y/\u00E9t\u00E9/\U0001F600/fin ici";
+        const std::string url = Model::utf8FromUtf16(u"https://x.y/\u00E9t\u00E9/\U0001F600/fin");
+        const size_t e = s.find(u"\U0001F600");
+        CHECK(urlUnder16(s, e) == url);
+        CHECK(urlUnder16(s, e + 1) == url);
+        CHECK(urlUnder16(s, s.find(u"/fin") + 3) == url);
+        // One that ends in a pair.
+        CHECK(urlUnder16(u"https://x.y/\U0001F600 a", 13) ==
+              Model::utf8FromUtf16(u"https://x.y/\U0001F600"));
+        // Half a pair (a text view may hold one) neither breaks the count
+        // nor hides a URL after it.
+        std::u16string lone = u"? https://x.y/z";
+        lone[0] = (char16_t)0xD83D;
+        CHECK(urlUnder16(lone, 5) == "https://x.y/z");
+    }
+    // Every place a line ends.
+    for (const char16_t* eol : {u"\n", u"\r", u"\r\n", u"\u2028", u"\u2029"}) {
+        const std::u16string s = std::u16string(u"https://a.io/1") + eol + u"https://b.io/2";
+        CHECK(urlUnder16(s, 10) == "https://a.io/1");
+        CHECK(urlUnder16(s, s.size() - 1) == "https://b.io/2");
+    }
+
+    GROUP("editor-links:utf16-window");
+    {
+        using TermLinks::kUrlReach;
+        const size_t window = 2 * (kUrlReach + 1) + 1;
+        // A line of four million characters: one window is read, and a URL
+        // far into it is found at its place in the whole text, after
+        // characters of two units too.
+        std::u16string line;
+        while (line.size() < 2000000) line += u"\U0001F680 mot ";
+        const size_t p = line.size();
+        line += u"https://x.y/far";
+        const size_t end = line.size();
+        while (line.size() < 4000000) line += u" caf\u00E9";
+        size_t units = 0;
+        CHECK(urlUnder16(line, p, &units) == "https://x.y/far");
+        CHECK(urlUnder16(line, end - 1, &units) == "https://x.y/far");
+        CHECK(urlUnder16(line, 10, &units).empty());
+        CHECK(urlUnder16(line, line.size() - 1, &units).empty());
+        CHECK(units <= window);
+        // With no blank in it (a minified file) no URL is found in reach of
+        // none, as in the byte overload, and no more is read.
+        std::u16string run(4000000, u'z');
+        run.replace(2000000, 13, u"\"https://x.y/");
+        CHECK(urlUnder16(run, 2000004, &units).empty());
+        CHECK(units <= window);
+        // A window that starts inside a pair.
+        std::u16string pairs;
+        while (pairs.size() < 2 * kUrlReach) pairs += u"\U0001F680";
+        pairs += u" https://x.y/p";
+        CHECK(urlUnder16(pairs, pairs.size() - 1) == "https://x.y/p");
+        CHECK(urlUnder16(pairs, pairs.size() - 2) == "https://x.y/p");
+        // The reach is the byte overload's, whichever side is long.
+        const std::u16string at = u"https://x.y/" + std::u16string(kUrlReach - 100, u'a');
+        CHECK(urlUnder16(at, 0) == Model::utf8FromUtf16(at));
+        CHECK(urlUnder16(at, at.size() - 1) == Model::utf8FromUtf16(at));
+        const std::u16string past = u"https://x.y/" + std::u16string(kUrlReach + 10, u'a');
+        CHECK(urlUnder16(past, 0).empty());
+        CHECK(urlUnder16(past, past.size() - 1).empty());
+        const double t0 = cpuMs();
+        for (int i = 1; i <= 50; i++) {
+            urlUnder16(line, (size_t)i * (line.size() / 51));
+            urlUnder16(run, (size_t)i * (run.size() / 51));
+        }
+        const double ms = cpuMs() - t0;
+        std::printf("  editor-links:utf16-window: 100 lookups in lines of 4,000,000 units, %.1f ms CPU\n", ms);
         CHECK_TIME(ms, 500);
     }
 }

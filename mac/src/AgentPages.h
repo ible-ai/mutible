@@ -1,9 +1,9 @@
 // AgentPages.h — Objective-C++. Two pages for the editor's slot
 // (EditorPage.h), opened from the Agents panel and the file tree:
 //
-// MCEvidencePage, a session's Evidence view (R3.1-R3.5): its final message
-// at the top beside the result of its last test command, then the session
-// item by item (A6, AgentEvidence::Entry): what was asked and what Claude
+// MCEvidencePage, a session's Evidence view (R3.1-R3.5), one text view in
+// one scroll under its title: its final message, the result of its last
+// test command, then the session item by item (A6, AgentEvidence::Entry): what was asked and what Claude
 // said, as Markdown in the preview's look; every shell command it ran, in
 // order, with the description the agent gave, the command in its own
 // color, whether its result was an error, a mark and the runner's own
@@ -14,7 +14,9 @@
 // and subagents, named; background tasks ending and what hooks said.
 // Nothing is concluded from any of it. Markdown is built a slice at a time
 // on the main thread (the window's builder lives there), the newest text
-// shown plain until its turn, and kept per entry. Outputs
+// shown plain until its turn, and kept per entry. As the transcript grows
+// only the parts that changed are written again, so the reader's place
+// stays. agents.font-size sizes everything on it. Outputs
 // are read lazily from the transcript on a background queue (the core reads
 // only the first and last 64 KB of an output, however large), so a 1 MB
 // output never holds up the window. "Open in Terminal" types a command into
@@ -60,7 +62,7 @@
 @property(nonatomic, readonly) BOOL outputsLoaded;       // and every output's ends
 @property(nonatomic, readonly) NSUInteger commandCount;
 @property(nonatomic, readonly, copy) NSString *finalMessageText;
-@property(nonatomic, readonly, copy) NSString *lastTestText;   // the box beside it, as text
+@property(nonatomic, readonly, copy) NSString *lastTestText;   // the last test command's part, as text
 @property(nonatomic, readonly) NSTextView *commandsView;
 @property(nonatomic, copy) void (^onUpdate)(void);       // after each change on screen
 - (NSString *)commandText:(NSUInteger)index;             // one command's block, as shown

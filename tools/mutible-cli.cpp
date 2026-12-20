@@ -28,6 +28,8 @@
 #include "SessionServer.h"
 #include "ShellIntegration.h"
 #include "SessionWeb.h"
+#include "Settings.h"
+#include "WebOpenIn.h"
 #ifdef __APPLE__
 #include "ProcessTable.h"
 #endif
@@ -439,10 +441,29 @@ int runStatusLine(const std::vector<std::string> &args) {
     return kExitOK;
 }
 
+// browser.open-in as the settings file has it ($MUTIBLE_SETTINGS, else
+// ~/.config/mutible/settings.conf; WebOpenIn.h): whether pages go to
+// another browser than mutible's pane, and which.
+WebOpenIn::Choice openInChoice() {
+    const char *home = getenv("HOME");
+    std::string path;
+    if (const char *s = Rename::getenvOrOld("MUTIBLE_SETTINGS"); s && *s)
+        path = WebOpenIn::expandHome(s, home ? home : "");
+    else if (home)
+        path = std::string(home) + "/.config/mutible/settings.conf";
+    std::ifstream in(path);
+    if (path.empty() || !in) return {};
+    std::stringstream ss;
+    ss << in.rdbuf();
+    return WebOpenIn::parse(Settings::parse(ss.str()).browserOpenIn());
+}
+
 // open-url's way out: the address goes to the default browser through
 // /usr/bin/open, or xdg-open on Linux ($MUTIBLE_OPEN_FALLBACK in the GUI
-// checks, which record instead of opening anything).
-int openInDefaultBrowser(const std::string &url) {
+// checks, which record instead of opening anything). On the Mac, the app
+// browser.open-in names takes it first (`open -a` or `-b`); should that
+// fail (no such app), the default browser does.
+int openInDefaultBrowser(const std::string &url, const WebOpenIn::Choice &openIn = {}) {
     if (url.empty() || url[0] == '-') {
         std::fprintf(stderr, "mutible: not an address: %s\n", url.c_str());
         return kExitUsage;
@@ -450,7 +471,23 @@ int openInDefaultBrowser(const std::string &url) {
     const char *fallback = getenv("MUTIBLE_OPEN_FALLBACK");
 #ifdef __APPLE__
     const std::string program = fallback && *fallback ? fallback : "/usr/bin/open";
+    const char *home = getenv("HOME");
+    const std::vector<std::string> app = WebOpenIn::openArguments(openIn, home ? home : "");
+    if (!app.empty()) {
+        std::vector<char *> argv = {const_cast<char *>(program.c_str())};
+        for (const std::string &a : app) argv.push_back(const_cast<char *>(a.c_str()));
+        argv.push_back(const_cast<char *>(url.c_str()));
+        argv.push_back(nullptr);
+        pid_t pid;
+        int status = 0;
+        if (posix_spawn(&pid, program.c_str(), nullptr, nullptr, argv.data(), environ) == 0 &&
+            waitpid(pid, &status, 0) == pid && WIFEXITED(status) && WEXITSTATUS(status) == 0)
+            return kExitOK;
+        std::fprintf(stderr, "mutible: browser.open-in: %s did not open it; the default browser "
+                             "does\n", WebOpenIn::label(openIn).c_str());
+    }
 #else
+    (void)openIn;
     const std::string program = fallback && *fallback ? fallback : "xdg-open";
 #endif
     std::vector<char *> argv = {const_cast<char *>(program.c_str()), const_cast<char *>(url.c_str()),
@@ -967,8 +1004,11 @@ int mutibleCliMain(int argc, char **argv) {
     // mutible, and prints nothing when the page opened.
     const bool openUrl = c.cmd == "open-url";
     const std::string url = openUrl ? c.args["url"].asString() : "";
+    // While browser.open-in names another browser, every page goes to the
+    // running mutible, which sends it there (or keeps it, the app missing).
+    const WebOpenIn::Choice openIn = openUrl ? openInChoice() : WebOpenIn::Choice{};
     if (openUrl) {
-        if (!opensInPane(url)) return openInDefaultBrowser(url);
+        if (!opensInPane(url) && !openIn.outside()) return openInDefaultBrowser(url);
         if (!c.pid) c.pid = ClaudeHooks::parsePositive(getenv("MUTIBLE_PID"));
         const int terminal = ClaudeHooks::parsePositive(getenv("MUTIBLE_TERMINAL_ID"));
         if (!c.args.has("terminal") && terminal > 0) c.args.set("terminal", terminal);
@@ -997,7 +1037,7 @@ int mutibleCliMain(int argc, char **argv) {
 
     std::vector<Candidate> sockets = findSockets(c.pid);
     if (sockets.empty() && notify) return kExitOK;
-    if (sockets.empty() && openUrl) return openInDefaultBrowser(url);
+    if (sockets.empty() && openUrl) return openInDefaultBrowser(url, openIn);
     if (sockets.empty()) {
         if (c.pid) {
             std::fprintf(stderr, "mutible: no mutible is running as process %d\n", c.pid);
@@ -1041,7 +1081,7 @@ int mutibleCliMain(int argc, char **argv) {
     }
     if (!sent) {
         if (notify) return kExitOK;
-        if (openUrl) return openInDefaultBrowser(url);
+        if (openUrl) return openInDefaultBrowser(url, openIn);
         std::fprintf(stderr, "mutible: %s\n", error.c_str());
         return kExitNoApp;
     }
@@ -1053,7 +1093,7 @@ int mutibleCliMain(int argc, char **argv) {
     }
     if (!reply["ok"].asBool()) {
         std::fprintf(stderr, "mutible: %s\n", reply["error"].asString("failed").c_str());
-        if (openUrl) return openInDefaultBrowser(url);
+        if (openUrl) return openInDefaultBrowser(url, openIn);
         return kExitFailed;
     }
     const Json &result = reply["result"];
@@ -1063,6 +1103,10 @@ int mutibleCliMain(int argc, char **argv) {
     if (result["pane_busy"].asBool())
         std::fprintf(stderr, "mutible: the user is using the browser pane, so the agent page "
                              "loaded without being shown; it shows when they pick Agent there\n");
+    if (c.cmd == "browse" && result["page"].asString() == "outside")
+        std::fprintf(stderr, "mutible: browser.open-in sends pages that are not local to %s, so it "
+                             "opened there and not in the agent page; `mutible page` cannot read it\n",
+                     result["app"].asString().c_str());
     if (result["timed_out"].asBool())
         std::fprintf(stderr, "mutible: the page was still loading after 15 seconds\n");
     if (result["dropped"].asInt() > 0)

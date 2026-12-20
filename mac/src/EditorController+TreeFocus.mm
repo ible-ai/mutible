@@ -239,7 +239,7 @@ BOOL MCPathAtOrBelow(NSString *path, FileItem *folder) {
     }
     if (!_treeFocusBar) {
         _treeFocusBar = [[MCTreeFocusBar alloc]
-            initWithFrame:NSMakeRect(0, 0, self.sidebarScroll.bounds.size.width, kMCTreeFocusBarHeight)];
+            initWithFrame:NSMakeRect(0, 0, self.sidebarScroll.bounds.size.width, MCTreeFocusBarHeight())];
         __weak EditorController *weakSelf = self;
         _treeFocusBar.onPick = ^(NSString *focus) {
             EditorController *s = weakSelf;
@@ -260,6 +260,7 @@ BOOL MCPathAtOrBelow(NSString *path, FileItem *folder) {
         self.sidebarScroll.topBar = _treeFocusBar;
     }
     _treeFocusBar.textColor = [[AppSettings shared] text:Surface::Sidebar];
+    [_treeFocusBar setFrameSize:NSMakeSize(NSWidth(_treeFocusBar.frame), MCTreeFocusBarHeight())];
     if (_treeFocusItems.count == 1) {
         NSString *name = _root.path.lastPathComponent.length ? _root.path.lastPathComponent : _root.path;
         [_treeFocusBar setRootName:name focus:_treeFocusPaths.firstObject ?: @""];

@@ -5,6 +5,7 @@
 #import "CompareView.h"
 #import "EditorFont.h"
 #import "GitPanel.h"
+#import "PanelFont.h"
 #import <ImageIO/ImageIO.h>
 #include "ChangeReview.h"
 #include "ChangeReviewRead.h"
@@ -620,7 +621,13 @@ CGFloat ReviewRowHeight() {
 }
 
 const CGFloat kReviewGutter = 80;   // two columns of line numbers
-const CGFloat kTopBarHeight = 34;
+
+// The bar over the rows (the title, what is there, the buttons, a commit's
+// message) is the Source Control panel's own text, at git.font-size; the
+// rows, the files' headings among them, are a diff at one height and keep
+// the diff's size.
+const FontElement kBar = FontElement::Git;
+CGFloat TopBarHeight() { return MCPanelHeight(kBar, 34, 13); }
 
 enum Act { ActStage, ActUnstage, ActDiscard, ActSide, ActOpen, ActDiscardFile, ActStageFile,
            ActUnstageFile, ActKeepCurrent, ActKeepIncoming, ActKeepBoth, ActMarkResolved };
@@ -1388,20 +1395,17 @@ NSString *LabelOf(Act act, NSString *title, const ChangeReview::FileDiff &fd, co
         _titleLabel.lineBreakMode = NSLineBreakByTruncatingMiddle;
         _applyButton = [NSButton buttonWithTitle:@"Apply to Main…" target:self
                                           action:@selector(applyFromButton:)];
-        _applyButton.bezelStyle = NSBezelStyleRounded;
         _applyButton.controlSize = NSControlSizeSmall;
-        _applyButton.font = [NSFont systemFontOfSize:NSFont.smallSystemFontSize];
         _applyButton.toolTip = @"Bring these changes into the main checkout as uncommitted changes";
         _applyButton.hidden = YES;
         [_view addSubview:_applyButton];
         _sourceButton = [NSButton buttonWithTitle:@"Show in Source Control" target:self
                                            action:@selector(showSourceControl:)];
-        _sourceButton.bezelStyle = NSBezelStyleRounded;
         _sourceButton.controlSize = NSControlSizeSmall;
-        _sourceButton.font = [NSFont systemFontOfSize:NSFont.smallSystemFontSize];
         _sourceButton.toolTip = @"The main checkout's uncommitted changes, with Source Control beside them";
         _sourceButton.hidden = YES;
         [_view addSubview:_sourceButton];
+        [self applyBarFonts];
     }
     return self;
 }
@@ -1427,11 +1431,20 @@ NSString *LabelOf(Act act, NSString *title, const ChangeReview::FileDiff &fd, co
 
 - (std::shared_ptr<ReviewData>)data { return _data; }
 
-- (NSTextField *)label:(CGFloat)size weight:(NSFontWeight)w {
+- (NSTextField *)label {
     NSTextField *f = [NSTextField labelWithString:@""];
-    f.font = [NSFont systemFontOfSize:size weight:w];
     f.lineBreakMode = NSLineBreakByTruncatingTail;
     return f;
+}
+
+- (void)applyBarFonts {
+    _titleLabel.font = MCPanelFont(kBar, 13, NSFontWeightSemibold);
+    _summaryLabel.font = MCPanelFont(kBar, 12);
+    _messageLabel.font = MCPanelFont(kBar, 11.5);
+    _bodyLabel.font = MCPanelFont(kBar, 12);
+    MCPanelButton(_undoButton, kBar, NSFont.smallSystemFontSize);
+    MCPanelButton(_applyButton, kBar, NSFont.smallSystemFontSize);
+    MCPanelButton(_sourceButton, kBar, NSFont.smallSystemFontSize);
 }
 
 - (void)build {
@@ -1442,25 +1455,22 @@ NSString *LabelOf(Act act, NSString *title, const ChangeReview::FileDiff &fd, co
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(layoutView)
                                                  name:NSViewFrameDidChangeNotification
                                                object:_view];
-    _titleLabel = [self label:13 weight:NSFontWeightSemibold];
+    _titleLabel = [self label];
     _titleLabel.stringValue = @"Uncommitted Changes";
-    _summaryLabel = [self label:12 weight:NSFontWeightRegular];
-    _messageLabel = [self label:11.5 weight:NSFontWeightRegular];
+    _summaryLabel = [self label];
+    _messageLabel = [self label];
     _messageLabel.alignment = NSTextAlignmentRight;
     _undoButton = [NSButton buttonWithTitle:@"Undo Discard" target:self action:@selector(undoDiscard:)];
-    _undoButton.bezelStyle = NSBezelStyleRounded;
     _undoButton.controlSize = NSControlSizeSmall;
-    _undoButton.font = [NSFont systemFontOfSize:NSFont.smallSystemFontSize];
     _undoButton.hidden = YES;
     _bodyLabel = [NSTextField wrappingLabelWithString:@""];
-    _bodyLabel.font = [NSFont systemFontOfSize:12];
     _bodyLabel.maximumNumberOfLines = 12;
     _bodyLabel.selectable = YES;
     _bodyLabel.hidden = YES;
     for (NSView *v in @[_titleLabel, _summaryLabel, _messageLabel, _undoButton, _bodyLabel])
         [_view addSubview:v];
 
-    _scroll = [[MCReviewScrollView alloc] initWithFrame:NSMakeRect(0, kTopBarHeight, 600, 366)];
+    _scroll = [[MCReviewScrollView alloc] initWithFrame:NSMakeRect(0, TopBarHeight(), 600, 366)];
     _scroll.hasVerticalScroller = YES;
     _scroll.hasHorizontalScroller = YES;
     _scroll.autohidesScrollers = YES;
@@ -1513,32 +1523,33 @@ NSString *LabelOf(Act act, NSString *title, const ChangeReview::FileDiff &fd, co
 
 - (void)layoutView {
     const NSRect b = _view.bounds;
-    const CGFloat W = NSWidth(b);
+    const CGFloat W = NSWidth(b), topH = TopBarHeight();
+    const CGFloat titleH = MCPanelHeight(kBar, 17, 13), lineH = MCPanelHeight(kBar, 16, 12);
     [_undoButton sizeToFit];
     CGFloat right = W - 10;
     if (_applyButton && !_applyButton.hidden) {
         [_applyButton sizeToFit];
         const NSSize sz = _applyButton.frame.size;
         right -= sz.width;
-        _applyButton.frame = NSMakeRect(right, floor((kTopBarHeight - sz.height) / 2), sz.width, sz.height);
+        _applyButton.frame = NSMakeRect(right, floor((topH - sz.height) / 2), sz.width, sz.height);
         right -= 8;
     }
     if (!_undoButton.hidden) {
         const NSSize sz = _undoButton.frame.size;
         right -= sz.width;
-        _undoButton.frame = NSMakeRect(right, floor((kTopBarHeight - sz.height) / 2), sz.width, sz.height);
+        _undoButton.frame = NSMakeRect(right, floor((topH - sz.height) / 2), sz.width, sz.height);
         right -= 8;
     }
-    CGFloat barH = kTopBarHeight;
+    CGFloat barH = topH;
     if (_commitMode) {
         // The subject on its line, the author and date under it, then the
         // rest of the message.
-        _titleLabel.frame = NSMakeRect(12, 9, MAX(0, W - 24), 17);
-        _summaryLabel.frame = NSMakeRect(12, 29, MAX(0, W - 24), 16);
-        CGFloat y = 49;
+        _titleLabel.frame = NSMakeRect(12, 9, MAX(0, W - 24), titleH);
+        _summaryLabel.frame = NSMakeRect(12, 12 + titleH, MAX(0, W - 24), lineH);
+        CGFloat y = 16 + titleH + lineH;
         if (!_bodyLabel.hidden) {
-            const CGFloat h = MIN(200.0, ceil([_bodyLabel.cell cellSizeForBounds:
-                                                    NSMakeRect(0, 0, MAX(0, W - 24), 400)].height));
+            const CGFloat h = MIN(MCPanelWidth(kBar, 200), ceil([_bodyLabel.cell cellSizeForBounds:
+                                                    NSMakeRect(0, 0, MAX(0, W - 24), 2000)].height));
             _bodyLabel.frame = NSMakeRect(12, y + 2, MAX(0, W - 24), h);
             y += h + 6;
         }
@@ -1546,10 +1557,10 @@ NSString *LabelOf(Act act, NSString *title, const ChangeReview::FileDiff &fd, co
         barH = y + 4;
     } else {
         const CGFloat titleW = MIN(ceil(_titleLabel.fittingSize.width), MAX(0, (right - 12) * 0.6));
-        _titleLabel.frame = NSMakeRect(12, 9, titleW, 17);
+        _titleLabel.frame = NSMakeRect(12, 9, titleW, titleH);
         const CGFloat sumX = 12 + titleW + 10;
         const CGFloat sumW = MIN(ceil(_summaryLabel.fittingSize.width), MAX(0, right - sumX));
-        _summaryLabel.frame = NSMakeRect(sumX, 10, sumW, 16);
+        _summaryLabel.frame = NSMakeRect(sumX, 9 + MCPanelDrop(kBar, 13, 12), sumW, lineH);
         const CGFloat msgX = sumX + sumW + 12;
         const CGFloat need = _message.length ? ceil(_messageLabel.fittingSize.width) : 0;
         const BOOL sourceShown = _sourceButton && !_sourceButton.hidden;
@@ -1558,20 +1569,21 @@ NSString *LabelOf(Act act, NSString *title, const ChangeReview::FileDiff &fd, co
             // to go with it: the note gets a line of its own under the bar,
             // so what an action did is always there to read.
             CGFloat lineRight = W - 10;
+            const CGFloat noteH = MCPanelHeight(kBar, 24, 11.5);
             if (sourceShown) {
                 [_sourceButton sizeToFit];
                 const NSSize sz = _sourceButton.frame.size;
                 _sourceButton.frame = NSMakeRect(MIN(12 + need + 10, lineRight - sz.width),
-                                                 kTopBarHeight - 4 + floor((24 - sz.height) / 2),
+                                                 topH - 4 + floor((noteH - sz.height) / 2),
                                                  sz.width, sz.height);
                 lineRight = NSMinX(_sourceButton.frame) - 10;
             }
             _messageLabel.alignment = NSTextAlignmentLeft;
-            _messageLabel.frame = NSMakeRect(12, kTopBarHeight, MAX(0, lineRight - 12), 16);
-            barH = kTopBarHeight + 24;
+            _messageLabel.frame = NSMakeRect(12, topH, MAX(0, lineRight - 12), lineH);
+            barH = topH + noteH;
         } else {
             _messageLabel.alignment = NSTextAlignmentRight;
-            _messageLabel.frame = NSMakeRect(msgX, 10, MAX(0, right - msgX), 16);
+            _messageLabel.frame = NSMakeRect(msgX, 9 + MCPanelDrop(kBar, 13, 11.5), MAX(0, right - msgX), lineH);
         }
     }
     _scroll.frame = NSMakeRect(0, barH, W, MAX(0, NSHeight(b) - barH));
@@ -1632,6 +1644,8 @@ NSString *LabelOf(Act act, NSString *title, const ChangeReview::FileDiff &fd, co
     _text.numberColor = [text colorWithAlphaComponent:0.4];
     _text.textColor = text;
     _text.insertionPointColor = text;
+    [self applyBarFonts];
+    [self layoutView];
     if (_data && [self onShow]) [self fillText];
     else if (_data) _stale = YES;
     _text.needsDisplay = YES;
@@ -1833,8 +1847,12 @@ NSString *LabelOf(Act act, NSString *title, const ChangeReview::FileDiff &fd, co
                                               : @"No uncommitted changes.";
         s = [[NSMutableAttributedString alloc] initWithString:why attributes:base];
         [s addAttribute:NSForegroundColorAttributeName value:muted range:NSMakeRange(0, s.length)];
-        [s addAttribute:NSFontAttributeName value:[NSFont systemFontOfSize:12.5]
-                  range:NSMakeRange(0, s.length)];
+        // The page's only words: the panel's, in a line as tall as they need.
+        NSMutableParagraphStyle *line = [rows mutableCopy];
+        line.maximumLineHeight = 0;
+        [s addAttributes:@{NSFontAttributeName: MCPanelFont(kBar, 12.5),
+                           NSParagraphStyleAttributeName: line}
+                   range:NSMakeRange(0, s.length)];
         [self setPageText:s];
         [self fitText];
         return;

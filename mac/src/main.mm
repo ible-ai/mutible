@@ -610,8 +610,12 @@ static NSArray<NSString *> *MCTakeOpenRequest(NSURL *url, BOOL *reuse,
 // `mutible https://...` and bookmarks opened from Finder: tabs in the
 // browser window, the window on the bookmark folder (made, with the
 // folder, when there is none). Should the folder not be made, the window
-// in front's browser pane takes them.
+// in front's browser pane takes them. While browser.open-in names another
+// browser they go there, and no window is made (BrowserOpenIn.h); an app
+// not found leaves them to the window, which says so.
 - (void)openWebAddressesInBrowserWindow:(NSArray<NSString *> *)urls {
+    urls = [MCBrowserOpenIn sendOutside:urls from:MCWebFromOutside note:nil];
+    if (!urls.count) return;
     NSString *folder = MCBookmarksFolder();
     NSString *err = nil;
     EditorController *c = nil;

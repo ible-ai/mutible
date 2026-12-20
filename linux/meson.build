@@ -158,6 +158,7 @@ core_sources = [
   core_dir / 'SavePlan.cpp',
   core_dir / 'BrowserTabs.cpp',
   core_dir / 'WebBookmark.cpp',
+  core_dir / 'WebOpenIn.cpp',
   # The gutter's line index, and the change bars it moves with the lines.
   core_dir / 'LineIndex.cpp',
   core_dir / 'PieceTable.cpp',
