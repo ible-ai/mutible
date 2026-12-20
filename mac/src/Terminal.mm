@@ -61,6 +61,7 @@
 #include "TerminalStream.h"
 #include "TerminalScreen.h"
 #include "TermLinks.h"
+#include "AgentHarness.h"
 #include "AgentIndex.h"
 #include "AttentionBoard.h"
 #include "ClaudeHooks.h"
@@ -3008,14 +3009,17 @@ static NSString *MCBrowserHelperPath(void) {
 - (BOOL)programHasTerminal { return [self foregroundIsOther]; }
 - (BOOL)programTakesBracketedPaste { return [self foregroundIsOther] && _screen.bracketedPaste(); }
 
-- (BOOL)runsClaudeCode {
+- (BOOL)runsAgent:(AgentHarness::Kind)kind {
     if (_closed || ![self foregroundIsOther]) return NO;
-    if (ClaudeHooks::startsClaude(_runningCommand.UTF8String ?: "")) return YES;
+    if (AgentHarness::startsAgent(kind, _runningCommand.UTF8String ?: "")) return YES;
     if (_remote) return NO;
     const pid_t fg = [self ptyForeground];
     char path[PROC_PIDPATHINFO_MAXSIZE] = {0};
-    return fg > 0 && proc_pidpath(fg, path, sizeof path) > 0 && ClaudeHooks::isClaudeProgramPath(path);
+    return fg > 0 && proc_pidpath(fg, path, sizeof path) > 0 &&
+           AgentHarness::isAgentProgramPath(kind, path);
 }
+- (BOOL)runsClaudeCode { return [self runsAgent:AgentHarness::Kind::ClaudeCode]; }
+- (BOOL)runsAntigravity { return [self runsAgent:AgentHarness::Kind::Antigravity]; }
 
 - (BOOL)sendToProgram:(NSString *)text bracketed:(BOOL)bracketed {
     if (![self foregroundIsOther]) return NO;

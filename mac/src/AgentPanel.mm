@@ -5,6 +5,7 @@
 #import "ChangePanel.h"   // MCRemoveStalePromptFiles
 #import "EditorFont.h"    // MCMonoFont
 #import "Lsp.h"   // MCSearchDirs
+#include "AgentHarness.h"
 #include "ChangeRequest.h"
 #include "InlineAgent.h"
 #include "LineDiff.h"
@@ -40,7 +41,13 @@ static const NSTimeInterval kProgressEvery = 0.08;
 @implementation MCAgentContext
 @end
 
-// ------------------------------------------------------------ running Claude
+// The agent the settings name (agent.harness, agent.command), as the bar
+// calls it: "Claude Code", "Antigravity".
+static NSString *MCAgentName(void) {
+    return NS(AgentHarness::info([AppSettings shared].settings.agentKind()).name);
+}
+
+// ------------------------------------------------------------ running the agent
 @implementation MCAgentRun {
     NSTask *_task;
     BOOL _cancelled, _finished;
@@ -104,14 +111,20 @@ static const NSTimeInterval kProgressEvery = 0.08;
 }
 
 - (void)startWithPrompt:(NSString *)prompt folder:(NSString *)folder {
-    const std::string command = [AppSettings shared].settings.agentCommand();
+    const Settings &settings = [AppSettings shared].settings;
+    const std::string command = settings.agentCommand();
+    // Which agent it is decides the flags, how the prompt reaches it and
+    // the stream it prints (AgentHarness.h).
+    const AgentHarness::Kind kind = settings.agentKind();
+    const AgentHarness::Info *agent = &AgentHarness::info(kind);
+    NSString *agentName = NS(agent->name);
+    _stream = InlineAgent::Stream(kind);
+    prompt = NS(AgentHarness::inlinePrompt(kind, Std(prompt)));
     NSTask *task = [NSTask new];
     task.executableURL = [NSURL fileURLWithPath:@"/bin/zsh"];
-    // A login shell, so the PATH the user's .zprofile sets finds claude; exec,
-    // so the task is Claude itself and stopping it stops Claude.
-    task.arguments = @[@"-l", @"-c",
-                       [NSString stringWithFormat:@"exec %@ %s", NS(command),
-                                                  InlineAgent::kPrintFlags]];
+    // A login shell, so the PATH the user's .zprofile sets finds the agent;
+    // exec, so the task is the agent itself and stopping it stops it.
+    task.arguments = @[@"-l", @"-c", NS(AgentHarness::inlineShellLine(kind, command))];
     BOOL isDir = NO;
     if (!folder.length || ![[NSFileManager defaultManager] fileExistsAtPath:folder
                                                                 isDirectory:&isDir] || !isDir)
@@ -200,19 +213,20 @@ static const NSTimeInterval kProgressEvery = 0.08;
         NSString *e = [[NSString alloc] initWithData:errData ?: [NSData data]
                                             encoding:NSUTF8StringEncoding] ?: @"";
         if (timedOut) {
-            [self finishOutput:nil error:@"Claude Code did not answer within five minutes, "
-                                         @"so it was stopped."];
+            [self finishOutput:nil error:[NSString stringWithFormat:
+                @"%@ did not answer within five minutes, so it was stopped.", agentName]];
             return;
         }
         if (status == 127 || [e containsString:@"command not found"]) {
             [self finishOutput:nil error:[NSString stringWithFormat:
-                @"Claude Code (%@) was not found. Install it from claude.com/claude-code, "
-                @"or name the command in the settings file's agent.command.", NS(command)]];
+                @"%@ (%@) was not found. Install it from %s, "
+                @"or name the command in the settings file's agent.command.", agentName,
+                NS(command), agent->installHint]];
             return;
         }
         if (status != 0 || failed) {
             NSString *reason = [e stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
-            // Claude Code's own account of it, from the stream, before what
+            // The agent's own account of it, from the stream, before what
             // the shell printed; never the stream's JSON itself.
             if (sawJson && !why.empty()) reason = NS(why);
             if (!reason.length && !sawJson)
@@ -222,7 +236,7 @@ static const NSTimeInterval kProgressEvery = 0.08;
                 reason = [[lines subarrayWithRange:NSMakeRange(lines.count - 6, 6)]
                              componentsJoinedByString:@"\n"];
             [self finishOutput:nil error:reason.length ? reason
-                : [NSString stringWithFormat:@"Claude Code stopped with status %d.", status]];
+                : [NSString stringWithFormat:@"%@ stopped with status %d.", agentName, status]];
             return;
         }
         [self finishOutput:o error:nil];
@@ -260,7 +274,7 @@ static const NSTimeInterval kProgressEvery = 0.08;
                                     NSForegroundColorAttributeName:
                                         self.placeholderColor ?: NSColor.grayColor}];
 }
-// Cmd+Return hands the request to Claude Code in a terminal. It arrives as a
+// Cmd+Return hands the request to the agent (Claude Code) in a terminal. It arrives as a
 // key equivalent first, before any menu item can take it.
 - (BOOL)isCommandReturn:(NSEvent *)e {
     const NSEventModifierFlags f = e.modifierFlags & NSEventModifierFlagDeviceIndependentFlagsMask;
@@ -454,7 +468,8 @@ static NSTextView *MCAgentMakeTextView(NSRect frame, Class cls) {
         _primary.title = @"Ask";
         _primary.toolTip = @"Ask the agent (Return)";
         _text.placeholder = @"Ask for a change, or ask a question";
-        _keysLabel.stringValue = @"Return asks · ⌘Return hands it to Claude Code in a terminal · Esc closes";
+        _keysLabel.stringValue = [NSString stringWithFormat:
+            @"Return asks · ⌘Return hands it to %@ in a terminal · Esc closes", MCAgentName()];
         break;
     case MCAgentBarWorking:
         _primary.title = @"Stop";
@@ -467,13 +482,15 @@ static NSTextView *MCAgentMakeTextView(NSRect frame, Class cls) {
         _secondary.title = @"Discard";
         _secondary.toolTip = @"Leave the file as it is (Esc)";
         _text.placeholder = @"Ask for more, or press Return to keep the change";
-        _keysLabel.stringValue = @"Return keeps · Esc discards · ⌘Return hands it to Claude Code";
+        _keysLabel.stringValue = [NSString stringWithFormat:
+            @"Return keeps · Esc discards · ⌘Return hands it to %@", MCAgentName()];
         break;
     case MCAgentBarAnswer:
         _primary.title = @"Close";
         _primary.toolTip = @"Close (Esc)";
         _text.placeholder = @"Ask again, or ask something more";
-        _keysLabel.stringValue = @"Return asks · ⌘Return hands it to Claude Code in a terminal · Esc closes";
+        _keysLabel.stringValue = [NSString stringWithFormat:
+            @"Return asks · ⌘Return hands it to %@ in a terminal · Esc closes", MCAgentName()];
         break;
     }
     _text.needsDisplay = YES;
@@ -805,11 +822,16 @@ static CGFloat MCAgentTextHeight(NSAttributedString *text, NSFont *font, CGFloat
 // it the reply as it arrives.
 - (void)showWorking {
     const int secs = (int)(-[_started timeIntervalSinceNow]);
-    NSString *what = _ctx.target == MCAgentTargetCommand ? @"Writing a command" : @"Asking Claude Code";
+    NSString *name = MCAgentName();
+    NSString *what = _ctx.target == MCAgentTargetCommand
+        ? @"Writing a command" : [@"Asking " stringByAppendingString:name];
     if (_activity.length) what = _activity;
-    else if (_streamed.length) what = @"Claude Code is answering";
+    else if (_streamed.length) what = [name stringByAppendingString:@" is answering"];
     NSString *status = secs < 1 ? [what stringByAppendingString:@"…"]
                                 : [NSString stringWithFormat:@"%@… %d s", what, secs];
+    // An agent the run cannot hold to reading says so while it works.
+    NSString *note = NS(AgentHarness::inlineNote([AppSettings shared].settings.agentKind()));
+    if (note.length) status = [NSString stringWithFormat:@"%@\n%@", status, note];
     _bar.message = _streamed.length ? [NSString stringWithFormat:@"%@\n\n%@", status, _streamed]
                                     : status;
     _bar.messageIsError = NO;
@@ -1002,7 +1024,7 @@ static size_t MCAgentBytes(NSString *text, NSUInteger utf16) {
         std::string note;
         std::string command = InlineAgent::commandFrom(Std(output), &note);
         if (command.empty()) {
-            [self showAnswer:note.empty() ? @"Claude Code gave no command." : NS(note) error:NO];
+            [self showAnswer:note.empty() ? [MCAgentName() stringByAppendingString:@" gave no command."] : NS(note) error:NO];
             return;
         }
         NSString *cmd = NS(command);
@@ -1020,7 +1042,7 @@ static size_t MCAgentBytes(NSString *text, NSUInteger utf16) {
     // An edit, or an answer.
     InlineAgent::Reply reply = InlineAgent::parseReply(Std(output));
     if (reply.edits.empty()) {
-        [self showAnswer:reply.answer.empty() ? @"Claude Code gave no answer." : NS(reply.answer)
+        [self showAnswer:reply.answer.empty() ? [MCAgentName() stringByAppendingString:@" gave no answer."] : NS(reply.answer)
                    error:NO];
         [_bar clearRequest];
         return;
@@ -1044,7 +1066,8 @@ static size_t MCAgentBytes(NSString *text, NSUInteger utf16) {
     if ([proposed isEqualToString:now]) {
         [self forgetPending];
         if (_ctx.tint) _ctx.tint(nil);
-        [self showAnswer:@"Claude's edit leaves the file as it is." error:NO];
+        [self showAnswer:[MCAgentName() stringByAppendingString:@"'s edit leaves the file as it is."]
+                   error:NO];
         return;
     }
     [_earlier addObject:_asked ?: @""];
@@ -1100,12 +1123,14 @@ static size_t MCAgentBytes(NSString *text, NSUInteger utf16) {
     NSString *file = [dir stringByAppendingPathComponent:
         [NSString stringWithFormat:@"task-%d-%lu.txt", getpid(), (unsigned long)++_taskCount]];
     if (![NS(prompt) writeToFile:file atomically:YES encoding:NSUTF8StringEncoding error:nil]) {
-        [self showAnswer:@"Could not write the request for Claude Code." error:YES];
+        [self showAnswer:[NSString stringWithFormat:@"Could not write the request for %@.",
+                                                    MCAgentName()] error:YES];
         return;
     }
     NSString *root = _ctx.root.length ? _ctx.root : NSHomeDirectory();
+    const Settings &settings = [AppSettings shared].settings;
     const std::string command = ChangeRequest::startCommand(
-        [AppSettings shared].settings.agentCommand(), Std(root), Std(file));
+        settings.agentCommand(), Std(root), Std(file), settings.agentKind());
     id<MCAgentHost> host = _host;
     [self finish:YES keepFocus:YES];
     [host agentRunInTerminal:NS(command)];

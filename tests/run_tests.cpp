@@ -63,6 +63,7 @@
 #include "AgentEvidence.h"
 #include "AgentView.h"
 #include "AgentTask.h"
+#include "AgentHarness.h"
 #include "Folding.h"
 #include "FileSniff.h"
 #include "HtmlPage.h"
@@ -4130,8 +4131,8 @@ void testSettings() {
     // lsp.share-servers, and editor.tab-size, editor.insert-spaces and
     // editor.detect-indentation with editor.tab-size.yaml and
     // editor.insert-spaces.go, and browser.open-in with
-    // browser.open-in.drive and browser.open-in.place.
-    CHECK(std::count(keys.begin(), keys.end(), '\n') == 169);
+    // browser.open-in.drive and browser.open-in.place, and agent.harness.
+    CHECK(std::count(keys.begin(), keys.end(), '\n') == 170);
     {
         GROUP("settings:key-table");
         // Every key of the table is documented in the default file (a new
@@ -11940,6 +11941,7 @@ static void testMultiCaretOccurrences() {
 #include "line_history_tests.inc"
 #include "agent_view_tests.inc"
 #include "agent_task_tests.inc"
+#include "agent_harness_tests.inc"
 #include "fold_tests.inc"
 #include "previews_tests.inc"
 #include "folder_picker_tests.inc"
@@ -12182,6 +12184,7 @@ int main() {
     testLineHistory();
     testAgentView();
     testAgentTask();
+    testAgentHarness();
     testFolding();
     testFileSniff();
     testHtmlPage();

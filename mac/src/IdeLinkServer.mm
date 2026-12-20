@@ -5,6 +5,7 @@
 #import "AppSettings.h"
 #import "CompareView.h"
 #import "Lsp.h"
+#include "AgentHarness.h"
 #include "IdeLink.h"
 #include <algorithm>
 #include <arpa/inet.h>
@@ -1066,9 +1067,13 @@ NSArray<NSString *> *MCIdeLinkTerminalEnvironment(NSString *dir) {
     }
 }
 - (BOOL)validateMenuItem:(NSMenuItem *)item {
-    if (item.action == @selector(toggleIdeLink:))
-        item.state = [AppSettings shared].settings.ideLink() ? NSControlStateValueOn
-                                                             : NSControlStateValueOff;
+    if (item.action == @selector(toggleIdeLink:)) {
+        const Settings &settings = [AppSettings shared].settings;
+        item.state = settings.ideLink() ? NSControlStateValueOn : NSControlStateValueOff;
+        // Claude Code's alone: hidden while the agent is one without it
+        // (agent.harness, AgentHarness.h).
+        item.hidden = !AgentHarness::info(settings.agentKind()).ideLink;
+    }
     return YES;
 }
 @end
@@ -1082,5 +1087,16 @@ NSMenuItem *MCIdeLinkMenuItem(void) {
     item.target = target;
     item.toolTip = @"Lets Claude Code's /ide see this window's selection and problems, open files "
                    @"and offer diffs to accept or reject (agent.ide-link).";
+    // Hidden while the agent has no IDE link (Antigravity), and shown again
+    // when the settings name Claude Code.
+    item.hidden = !AgentHarness::info([AppSettings shared].settings.agentKind()).ideLink;
+    __weak NSMenuItem *weakItem = item;
+    [[NSNotificationCenter defaultCenter]
+        addObserverForName:MCSettingsDidChangeNotification object:nil queue:nil
+                usingBlock:^(NSNotification *n) {
+                    (void)n;
+                    weakItem.hidden =
+                        !AgentHarness::info([AppSettings shared].settings.agentKind()).ideLink;
+                }];
     return item;
 }

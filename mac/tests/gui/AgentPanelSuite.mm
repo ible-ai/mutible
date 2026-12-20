@@ -13,7 +13,14 @@
 // lines it replaces tinted, the file untouched; Return keeps it as one undo
 // step, Esc discards it; a second request builds on the edit waiting; a
 // SEARCH part found in two places changes nothing and says so; an answer
-// and a reported error from the stream.
+// and a reported error from the stream. Then the same bar with a stand-in
+// `agy` (Antigravity, AgentHarness.h; tests/fixtures/antigravity/stream):
+// it is run as `agy --output-format stream-json --sandbox -p <prompt>`, the
+// prompt asking it to change nothing, the bar says it is not read-only, and
+// the stream's text, tool step and edit show as they come, the edit waiting
+// as Claude Code's does; its error result's message is shown, and a run
+// whose command agy refused (tests/fixtures/antigravity/stream/denied.jsonl,
+// recorded from agy 1.1.22) says so.
 #import "Harness.h"
 #import "AgentPanel.h"
 #import "EditorController.h"
@@ -28,6 +35,36 @@ MCAgentSession *Agent(EditorController *c) { return [c valueForKey:@"agentSessio
 NSString *Fixture(NSString *name) {
     return [MCGuiBuildDir().stringByDeletingLastPathComponent
         stringByAppendingPathComponent:[@"tests/fixtures/claude/stream" stringByAppendingPathComponent:name]];
+}
+NSString *AgyFixture(NSString *name) {
+    return [MCGuiBuildDir().stringByDeletingLastPathComponent
+        stringByAppendingPathComponent:[@"tests/fixtures/antigravity/stream" stringByAppendingPathComponent:name]];
+}
+
+// A stand-in agy: keeps its arguments, one a line (the prompt is -p's
+// value, read from stdin by the line that runs it), then prints `body`.
+void WriteAgy(NSString *script, NSString *body) {
+    NSString *dir = script.stringByDeletingLastPathComponent;
+    MCGuiWriteFile(script, [NSString stringWithFormat:
+        @"#!/bin/sh\nprintf '%%s\\n' \"$@\" > '%@/args.txt'\n%@\n", dir, body]);
+    chmod(script.fileSystemRepresentation, 0755);
+}
+
+// GatedStream for agy's lines: held after a tool step starts and before
+// the result.
+NSString *AgyGatedStream(NSString *file, NSString *dir) {
+    return [NSString stringWithFormat:
+        @"gate() {\n"
+        @"  n=0\n"
+        @"  while [ ! -e '%@/go-'\"$1\" ] && [ ! -e '%@/go-all' ] && [ $n -lt 600 ]; do\n"
+        @"    sleep 0.05; n=$((n + 1))\n"
+        @"  done\n"
+        @"}\n"
+        @"while IFS= read -r line; do\n"
+        @"  case \"$line\" in '{\"event\":\"result\"'*) gate result;; esac\n"
+        @"  printf '%%s\\n' \"$line\"\n"
+        @"  case \"$line\" in *'\"state\":\"ACTIVE\",\"step_type\":\"tool\"'*) gate tool;; *) sleep 0.03;; esac\n"
+        @"done < '%@'", dir, dir, file];
 }
 
 // A stand-in agent: keeps its arguments and prompt, then prints `body`.
@@ -399,6 +436,96 @@ MC_GUI_SUITE(agent_panel) {
         GCHECK(agent.bar.messageIsError);
         GCHECK_EQ_STR(agent.bar.message, @"Credit balance is too low");
         [agent close];
+    });
+
+    // Antigravity: the same bar with a stand-in agy, found as agy by its
+    // name (agent.harness = auto).
+    NSString *agy = [MCGuiScratch() stringByAppendingPathComponent:@"agent-panel-agy/agy"];
+    NSString *agyDir = agy.stringByDeletingLastPathComponent;
+    void (^askAgy)(NSString *) = ^(NSString *request) {
+        [s.seen removeAllObjects];
+        for (NSString *g in @[@"go-tool", @"go-result", @"go-all"])
+            [[NSFileManager defaultManager]
+                removeItemAtPath:[agyDir stringByAppendingPathComponent:g] error:nil];
+        [s.c focusEditor:nil];
+        [s.c inlineAgent:nil];
+        GCHECK(Agent(s.c).shown);
+        [Agent(s.c) send:request];
+        GCHECK(Agent(s.c).bar.mode == MCAgentBarWorking);
+    };
+    MCGuiStep(@"agent.command names a stand-in agy that streams an edit", ^{
+        WriteAgy(agy, AgyGatedStream(AgyFixture(@"edit.jsonl"), agyDir));
+        MCGuiSetSettings([NSString stringWithFormat:@"lsp.enabled = false\nagent.command = %@\n", agy]);
+        GCHECK([s.c showFile:file]);
+        GCHECK_EQ_STR(Text(s.c).string, original);
+        Text(s.c).selectedRange = NSMakeRange([original rangeOfString:@"return"].location, 0);
+        askAgy(@"triple it");
+    });
+    MCGuiWait(@"agy's tool step in the bar, and the note that it is not read-only", 20, ^BOOL {
+        return !note() || [Agent(s.c).bar.message hasPrefix:@"Reading util.py…"];
+    });
+    MCGuiStep(@"the stand-in agy goes on past its gate: tool", ^{
+        NSString *m = Agent(s.c).bar.message;
+        MCGuiNote(@"agy, at the tool step: %@", m);
+        GCHECK([m hasPrefix:@"Reading util.py…"]);
+        GCHECK([m containsString:@"Antigravity has no read-only mode"]);
+        GCHECK([m containsString:@"I'll look at the helper first."]);
+        Gate(agyDir, @"tool");
+    });
+    MCGuiWait(@"agy's edit, before the run ends", 20, ^BOOL {
+        return !note() || [Agent(s.c).bar.message containsString:@"Edit 1, in place of 1 line:\n    return x * 3"];
+    });
+    MCGuiStep(@"the stand-in agy goes on past its gate: result", ^{ Gate(agyDir, @"result"); });
+    waitForReply(@"agy's streamed edit");
+    MCGuiStep(@"agy was asked in print mode, with the prompt as -p's value; the edit waits", ^{
+        MCGuiNote(@"messages while working: %@", [s.seen componentsJoinedByString:@" | "]);
+        NSString *args = [NSString stringWithContentsOfFile:[agyDir stringByAppendingPathComponent:@"args.txt"]
+                                                   encoding:NSUTF8StringEncoding error:nil];
+        GCHECK([args hasPrefix:@"--output-format\nstream-json\n--sandbox\n-p\nYou are the inline agent of mutible"]);
+        GCHECK([args containsString:@"triple it"]);
+        GCHECK([args containsString:@"create, edit and delete no file"]);
+        GCHECK(![args containsString:@"--tools"]);
+        BOOL sawEdit = NO;
+        for (NSString *m in s.seen) sawEdit |= [m containsString:@"Edit 1, in place of 1 line:\n    return x * 3"];
+        GCHECK(sawEdit);
+        MCAgentSession *agent = Agent(s.c);
+        GCHECK(agent.bar.mode == MCAgentBarReview && agent.editPending);
+        GCHECK_EQ_STR(agent.pendingText, @"def double(x):\n    return x * 3\n");
+        GCHECK_EQ_STR(Text(s.c).string, original);
+        GCHECK_EQ_STR(disk(), original);
+        [agent.bar.textView doCommandBySelector:@selector(insertNewline:)];
+        GCHECK(!agent.shown);
+        GCHECK_EQ_STR(Text(s.c).string, @"def double(x):\n    return x * 3\n");
+        [Text(s.c).undoManager undo];
+        GCHECK_EQ_STR(Text(s.c).string, original);
+    });
+    MCGuiStep(@"agy reports an error", ^{
+        WriteAgy(agy, [NSString stringWithFormat:@"cat '%@'\nexit 1", AgyFixture(@"error.jsonl")]);
+        askAgy(@"anything");
+    });
+    waitForReply(@"agy's failure");
+    MCGuiStep(@"its message, not the JSON", ^{
+        MCAgentSession *agent = Agent(s.c);
+        GCHECK(agent.bar.messageIsError);
+        GCHECK_EQ_STR(agent.bar.message, @"You have used all your AI credits for now");
+        [agent close];
+    });
+    // agy 1.1.22's run whose command was refused (-p cannot ask): status
+    // SUCCESS, no response, denied_actions; the bar says what was refused.
+    MCGuiStep(@"agy is refused a command it cannot ask about", ^{
+        WriteAgy(agy, [NSString stringWithFormat:@"cat '%@'", AgyFixture(@"denied.jsonl")]);
+        askAgy(@"change it and run it");
+    });
+    waitForReply(@"agy's refused command");
+    MCGuiStep(@"the bar says what agy was not allowed to do", ^{
+        MCAgentSession *agent = Agent(s.c);
+        MCGuiNote(@"agy refused: %@", agent.bar.message);
+        GCHECK(agent.bar.messageIsError);
+        GCHECK_EQ_STR(agent.bar.message, @"Antigravity gave no answer: it was not allowed to run a "
+                                         @"command, which it cannot ask about when the bar runs it.");
+        [agent close];
+        MCGuiSetSettings([NSString stringWithFormat:@"lsp.enabled = false\nagent.command = %@\n", script]);
+        GCHECK([s.c showFile:file2]);
     });
 
     // Esc while it works stops it.

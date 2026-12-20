@@ -20,6 +20,7 @@
 // text, and the JSON shapes each tool answers with. IdeLink.mm (macOS) does
 // the sockets and maps the tools onto the editor.
 #pragma once
+#include "AgentHarness.h"
 #include "Json.h"
 #include <cstddef>
 #include <cstdint>
@@ -250,5 +251,12 @@ std::string pathFrom(const std::string &path, const std::string &base);
 // read as another mention, one holding # or " (the extension refuses those
 // too).
 std::string mentionText(const std::string &path, const std::string &base, const MentionLines &lines);
+// The mention as `kind`'s prompt reads it: Claude Code's as above;
+// Antigravity's prompt takes `@path` and says nothing of lines, so
+// "@src/a.ts" and the lines in words after it, "@src/a.ts (lines 40-45)",
+// a path with white space in quotes (@"my notes/a.md"), "" for one holding
+// a quote or a line break.
+std::string mentionText(AgentHarness::Kind kind, const std::string &path, const std::string &base,
+                        const MentionLines &lines);
 
 }  // namespace IdeLink

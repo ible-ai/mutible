@@ -52,7 +52,7 @@ CORE_SRC := src/SyntaxHighlighter.cpp src/MarkdownParser.cpp src/MarkdownEmoji.c
             src/PythonEnvs.cpp \
             src/AutoIndent.cpp src/KeepSorted.cpp src/FileDetails.cpp \
             src/ChangeRequest.cpp src/MultiCaret.cpp src/AutoClose.cpp src/CommandPalette.cpp src/CommandPaletteSymbols.cpp src/FolderPicker.cpp src/ThemePicker.cpp src/Backups.cpp src/TabSessions.cpp src/SavePlan.cpp \
-            src/InlineAgent.cpp src/LineIndex.cpp src/PieceTable.cpp src/BracketMatch.cpp src/BracketPairs.cpp \
+            src/InlineAgent.cpp src/AgentHarness.cpp src/LineIndex.cpp src/PieceTable.cpp src/BracketMatch.cpp src/BracketPairs.cpp \
             src/ControlProtocol.cpp src/SideBySide.cpp src/ChangeReview.cpp src/ChangeReviewRead.cpp src/MergeConflicts.cpp src/PreviewScroll.cpp \
             src/AgentTranscript.cpp src/AgentIndex.cpp src/AgentEvidence.cpp src/AgentView.cpp src/AgentTask.cpp src/AgentEdits.cpp src/LineHistory.cpp \
             src/SymbolOutline.cpp src/NavHistory.cpp src/NavRecorder.cpp src/ViewZoom.cpp \
@@ -79,7 +79,7 @@ SESSION_HOST_SRC := src/SessionServer.cpp src/SessionHost.cpp src/SessionClient.
             src/EditSpans.cpp src/FolderSearch.cpp src/EditorTabs.cpp src/TextFind.cpp src/TextScan.cpp \
             src/Regex.cpp src/MarkdownTasks.cpp src/MarkdownParser.cpp src/MarkdownEmoji.cpp \
             src/SessionWeb.cpp src/SessionWebPage.cpp src/SessionWebAccess.cpp src/IdeLink.cpp src/MarkdownHtml.cpp \
-            src/SyntaxHighlighter.cpp src/Settings.cpp src/AutoIndent.cpp src/LineComments.cpp \
+            src/SyntaxHighlighter.cpp src/Settings.cpp src/AgentHarness.cpp src/AutoIndent.cpp src/LineComments.cpp \
             src/SessionFiles.cpp src/SessionSearch.cpp src/SessionGit.cpp src/SessionLsp.cpp src/SessionFormat.cpp src/SessionTypeset.cpp src/LatexScratch.cpp src/Formatter.cpp src/FormatRun.cpp src/InstallHints.cpp src/LspServers.cpp src/LspFeatures.cpp src/LspText.cpp src/LspProtocol.cpp src/LspSync.cpp src/LspCompletion.cpp src/CommandPalette.cpp src/FileDetails.cpp src/FileSniff.cpp src/Backups.cpp src/SavePlan.cpp src/Csv.cpp \
             src/SessionWebViewers.cpp src/SessionWebTypeset.cpp src/SessionWebGit.cpp src/SqliteRead.cpp src/Notebook.cpp \
             src/ChangeReview.cpp src/ChangeReviewRead.cpp src/SideBySide.cpp src/LineDiff.cpp src/MergeConflicts.cpp \

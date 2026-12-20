@@ -1377,6 +1377,12 @@ const std::vector<Settings::KeyRule>& Settings::keyTable() {
                s.developSource_ = lower(v) == "auto" ? "" : v;
                return true;),
         MC_KEY("agent.command", CommandLine, false, s.agentCommand_ = v; return true;),
+        MC_KEY("agent.harness", Word, false,
+               if (!AgentHarness::parseChoice(v, s.agentHarness_)) {
+                   e = "'" + v + "' is not auto, claude, or antigravity";
+                   return false;
+               }
+               return true;),
         MC_KEY("git.autofetch", Word, false, return boolValue(v, s.gitAutoFetch_, e);),
         MC_KEY("git.autofetch-period", Word, false,
                long seconds;
@@ -2513,6 +2519,16 @@ const char* Settings::defaultFileText() {
 # the command it runs (add flags such as --model here); the answers in the
 # bar run it in print mode, allowed to read the project but not to change it.
 # agent.command = claude
+#
+# agent.harness says which agent those commands are: claude for Claude Code,
+# antigravity for Google's Antigravity CLI (agy), or auto to go by the
+# program agent.command and develop.command name. With antigravity and no
+# command set, both run agy. Antigravity starts tasks, Request a Change and
+# the inline agent, and takes @-mentions; it has no read-only mode, so the
+# inline agent only asks it not to change files, and the IDE link, the
+# waiting dots, the Agents panel's sessions and the plan usage are Claude
+# Code's alone for now.
+# agent.harness = auto
 
 # The Claude Code IDE link: Claude Code's /ide command, which VS Code and
 # JetBrains answer, answered by each mutible window (macOS only for now).

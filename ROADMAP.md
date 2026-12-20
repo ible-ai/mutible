@@ -58,6 +58,23 @@ says what each built and what is left.
   browser.open-in yet; the core's `WebOpenIn` (the rule, the setting
   read) is shared, and the port would open with GIO's
   `g_app_info_launch_default_for_uri` or the named app's desktop file.
+- **Antigravity as the agent, the rest of the way** (2026-12-20: the
+  owner's employer asks for Google's Antigravity CLI, `agy`, for agentic
+  work). The first change made the harness a choice (`agent.harness`,
+  core `AgentHarness.{h,cpp}`, `docs/notes/agents.md` "Agent harnesses")
+  and has agy start tasks and Request a Change, answer the inline agent
+  and take @-mentions. Left, each turning on one of `AgentHarness::Info`'s
+  flags: the Agents panel's sessions and Evidence pages from agy's
+  transcripts (`transcripts`: a second `AgentTranscript::Format`, read from
+  `transcriptRoot`, `brain/<conversationId>/.system_generated/logs/transcript.jsonl`,
+  whose schema is undocumented and must be read from a real session first),
+  the waiting dots from agy's hooks (`hooks`: `<workspace>/.agents/hooks.json`
+  or `~/.gemini/config/hooks.json`, written only on the user's two presses,
+  as Claude Code's are), and the plan usage (`planUsage`). A task agy starts
+  stays a "starting" row until the transcripts come. Worth a look then: `agy
+  acp` (the Agent Client Protocol, in versions after 1.1.22) for the inline
+  agent, which might give a read-only run that print mode does not.
+
 - **One text storage per tab** (M). The window has one text view and swaps
   each tab's text into it, so a switch colors and lays out the file again.
   A long tab shown again far down already lays out only its place and fills
@@ -143,6 +160,13 @@ untried.
 
 Real key presses and a person's eyes on the Linux-only pieces are listed in
 `BUILD-LINUX.md` under "Not verified".
+
+The agent harness (2026-12-20, `AgentHarness.h`) is the Mac's: the GTK
+port's inline agent picks Antigravity's flags and stream by agent.command's
+program (`agy`), and its tasks start `agy -i`, but it does not read
+agent.harness, has no New Agent Task or Request a Change, and its
+@-mention and the hidden Claude-only parts are still to do. Its change was
+written blind (no GTK here) and is checked by the Linux build alone.
 
 ## Android parity
 

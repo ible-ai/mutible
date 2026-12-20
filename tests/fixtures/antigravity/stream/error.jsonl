@@ -1,0 +1,3 @@
+{"event":"init","conversation_id":"0a1b2c3d-0000-4000-8000-00000000a6e1","init":{"cwd":"/Users/user/Code/demo","tools":["view_file","list_dir","grep_search","find_by_name","run_command","write_to_file","replace_file_content"],"permission_mode":"request-review"}}
+{"event":"step_update","step_update":{"conversation_id":"0a1b2c3d-0000-4000-8000-00000000a6e1","step_index":0,"state":"DONE","step_type":"user_input"}}
+{"event":"result","result":{"conversation_id":"0a1b2c3d-0000-4000-8000-00000000a6e1","status":"ERROR","response":"","duration_seconds":4.1,"num_turns":2,"usage":{"input_tokens":2048,"output_tokens":70},"error":{"type":"QUOTA_EXHAUSTED","message":"You have used all your AI credits for now"}}}

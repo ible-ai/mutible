@@ -1,5 +1,7 @@
 // ClaudeHooks.cpp — see ClaudeHooks.h.
 #include "ClaudeHooks.h"
+
+#include "AgentHarness.h"
 #include "Rename.h"
 #include "ControlProtocol.h"
 #include <cerrno>
@@ -701,81 +703,13 @@ InstallResult install(const std::string &path, const std::string &command, long 
 }
 
 // ------------------------------------------------------- seeing Claude Code
-namespace {
-
-std::string baseName(const std::string &word) {
-    const size_t slash = word.rfind('/');
-    return slash == std::string::npos ? word : word.substr(slash + 1);
-}
-
-bool isAssignment(const std::string &w) {
-    const size_t eq = w.find('=');
-    if (eq == std::string::npos || eq == 0) return false;
-    for (size_t i = 0; i < eq; i++) {
-        const char c = w[i];
-        const bool ok = c == '_' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
-                        (i > 0 && c >= '0' && c <= '9');
-        if (!ok) return false;
-    }
-    return true;
-}
-
-// The line's words, quotes taken off; stops at the first ; & | or newline,
-// since only the line's first command is looked at.
-std::vector<std::string> firstCommandWords(const std::string &line) {
-    std::vector<std::string> words;
-    std::string w;
-    bool in = false;
-    char quote = 0;
-    for (size_t i = 0; i < line.size(); i++) {
-        const char c = line[i];
-        if (quote) {
-            if (c == quote) quote = 0;
-            else w += c;
-            continue;
-        }
-        if (c == '\'' || c == '"') { quote = c; in = true; continue; }
-        if (c == '\\' && i + 1 < line.size()) { w += line[++i]; in = true; continue; }
-        if (c == ';' || c == '&' || c == '|' || c == '\n' || c == '(' || c == ')') break;
-        if (c == ' ' || c == '\t') {
-            if (in) words.push_back(w);
-            w.clear();
-            in = false;
-            continue;
-        }
-        w += c;
-        in = true;
-    }
-    if (in) words.push_back(w);
-    return words;
-}
-
-}  // namespace
-
+// The words are AgentHarness's, which sees every agent the same way.
 bool startsClaude(const std::string &line) {
-    const std::vector<std::string> words = firstCommandWords(line);
-    size_t i = 0;
-    while (i < words.size()) {
-        const std::string &w = words[i];
-        if (isAssignment(w)) { i++; continue; }
-        if (w == "exec" || w == "command" || w == "builtin" || w == "noglob" || w == "nohup" ||
-            w == "time" || w == "env" || w == "caffeinate") {
-            i++;
-            // Their own options (env -i, exec -a name, caffeinate -i).
-            while (i < words.size() && !words[i].empty() && words[i][0] == '-') {
-                if ((w == "exec" && words[i] == "-a") || (w == "env" && words[i] == "-u")) i++;
-                i++;
-            }
-            continue;
-        }
-        return baseName(w) == "claude";
-    }
-    return false;
+    return AgentHarness::startsAgent(AgentHarness::Kind::ClaudeCode, line);
 }
 
 bool isClaudeProgramPath(const std::string &path) {
-    if (baseName(path) == "claude") return true;
-    return path.find("/claude/versions/") != std::string::npos;
+    return AgentHarness::isAgentProgramPath(AgentHarness::Kind::ClaudeCode, path);
 }
 
 bool shouldOffer(bool muted, bool installed, bool offeredThisLaunch, bool barShown) {

@@ -214,6 +214,9 @@ goes here first, with tests; the GUI only displays it.
   asks it.
 - Agent work: `AgentTranscript`, `AgentIndex`, `AgentEvidence`, `AgentView`,
   `AgentTask` (New Agent Task's names, worktree place and command line),
+  `AgentHarness` (which agent CLI: Claude Code or Antigravity's `agy`,
+  agent.harness; its lines, inline flags, prompt note and capability flags;
+  the stream parser for each is `InlineAgent::Stream(kind)`),
   `LineHistory` (blame porcelain, the lines a session's edits wrote, each
   line's answer), `ClaudeUsage` (the plan usage forecast: transcript
   tokens, prices, blocks, burn rate, status line samples, the fit) and

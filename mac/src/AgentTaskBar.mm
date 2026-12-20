@@ -8,6 +8,7 @@
 #import "Terminal.h"
 #import "WorktreeMaker.h"
 
+#include "AgentHarness.h"
 #include "AgentTask.h"
 #include "LspClient.h"    // Lsp::splitCommand
 
@@ -109,8 +110,6 @@ static const CGFloat kMaxLines = 8;
     _text.autoresizingMask = NSViewWidthSizable;
     _text.minSize = NSMakeSize(0, 0);
     _text.maxSize = NSMakeSize(CGFLOAT_MAX, CGFLOAT_MAX);
-    _text.placeholder = @"What should Claude Code do? Return starts it on a worktree of its own; "
-                        @"Shift Return adds a line, Esc closes.";
     _text.delegate = self;
     _box = [[NSScrollView alloc] initWithFrame:NSMakeRect(0, 0, 200, 24)];
     _box.hasVerticalScroller = YES;
@@ -133,7 +132,6 @@ static const CGFloat kMaxLines = 8;
     _start.controlSize = NSControlSizeSmall;
     _start.font = [NSFont systemFontOfSize:11];
     _start.bezelStyle = NSBezelStyleRounded;
-    _start.toolTip = @"Make the worktree and start Claude Code in a terminal (Return)";
     _close = [NSButton buttonWithTitle:@"×" target:self action:@selector(closePressed:)];
     _close.bordered = NO;
     _close.toolTip = @"Close (Esc)";
@@ -153,6 +151,15 @@ static const CGFloat kMaxLines = 8;
 - (NSTextView *)textView { return _text; }
 - (NSTextField *)nameField { return _name; }
 - (NSButton *)startButton { return _start; }
+
+- (void)setAgentName:(NSString *)name {
+    _text.placeholder = [NSString stringWithFormat:
+        @"What should %@ do? Return starts it on a worktree of its own; "
+        @"Shift Return adds a line, Esc closes.", name];
+    _start.toolTip = [NSString stringWithFormat:
+        @"Make the worktree and start %@ in a terminal (Return)", name];
+    _text.needsDisplay = YES;
+}
 
 - (void)clear {
     _text.string = @"";
@@ -358,17 +365,24 @@ static const CGFloat kMaxLines = 8;
 static BOOL MCAgentProgramFound(const std::string &command) {
     if (MCResolveCommand(command, nil)) return YES;
     const std::vector<std::string> words = Lsp::splitCommand(command);
-    if (!words.empty() && words[0] == "claude") {
+    if (!words.empty() && words[0] == AgentHarness::info(AgentHarness::Kind::ClaudeCode).program) {
         NSString *local = [NSHomeDirectory() stringByAppendingPathComponent:@".claude/local/claude"];
         if ([NSFileManager.defaultManager isExecutableFileAtPath:local]) return YES;
     }
     return NO;
 }
 
+// The agent the settings name (agent.harness, agent.command).
+static const AgentHarness::Info &MCTaskAgent(void) {
+    return AgentHarness::info([AppSettings shared].settings.agentKind());
+}
+
 static NSString *MCNotInstalledText(const std::string &command) {
+    const AgentHarness::Info &agent = MCTaskAgent();
     return [NSString stringWithFormat:
-        @"Claude Code (%@) was not found. Install it from claude.com/claude-code, "
-        @"or name the command in the settings file's agent.command.", TNS(command)];
+        @"%s (%@) was not found. Install it from %s, "
+        @"or name the command in the settings file's agent.command.", agent.name, TNS(command),
+        agent.installHint];
 }
 
 // What a look at the repository found, on the queue.
@@ -447,6 +461,7 @@ static TaskRepoLook MCLookAtRepository(NSString *root) {
     MCAgentTaskBar *bar = self.bar;
     _barShown = YES;
     _lastProblem = nil;
+    [bar setAgentName:@(MCTaskAgent().name)];
     [_host agentTaskBarDidChange];
     [_host.window makeFirstResponder:bar.textView];
     if (_busy) return;
@@ -515,11 +530,13 @@ static TaskRepoLook MCLookAtRepository(NSString *root) {
     _lastProblem = nil;
     if (prompt.empty()) {
         NSBeep();
-        [self setProblem:@"Type what Claude Code should do first."];
+        [self setProblem:[NSString stringWithFormat:@"Type what %s should do first.",
+                                                    MCTaskAgent().name]];
         [self finish];
         return;
     }
     const std::string command = [AppSettings shared].settings.agentCommand();
+    const AgentHarness::Kind kind = [AppSettings shared].settings.agentKind();
     if (!MCAgentProgramFound(command)) {
         [self setProblem:MCNotInstalledText(command)];
         [self finish];
@@ -575,13 +592,13 @@ static TaskRepoLook MCLookAtRepository(NSString *root) {
                 [s finish];
                 return;
             }
-            [s launchName:TNS(name) path:TNS(path) prompt:prompt command:command];
+            [s launchName:TNS(name) path:TNS(path) prompt:prompt command:command kind:kind];
         });
     });
 }
 
 - (void)launchName:(NSString *)name path:(NSString *)path prompt:(const std::string &)prompt
-           command:(const std::string &)command {
+           command:(const std::string &)command kind:(AgentHarness::Kind)kind {
     NSString *file = @"";
     if (!AgentTask::promptFitsOnLine(prompt)) {
         // A long prompt is read from a file, as Request a Change's is.
@@ -601,7 +618,7 @@ static TaskRepoLook MCLookAtRepository(NSString *root) {
             return;
         }
     }
-    NSString *line = TNS(AgentTask::startCommand(command, TStd(path), prompt, TStd(file)));
+    NSString *line = TNS(AgentTask::startCommand(command, TStd(path), prompt, TStd(file), kind));
     MCAgentTask *task = [MCAgentTask new];
     task.name = name;
     task.path = path;
@@ -613,7 +630,8 @@ static TaskRepoLook MCLookAtRepository(NSString *root) {
     task.terminal = [_host changeTerminalRunning:line focus:YES];
     [_model addTask:task];
     [_host showStatusNote:[NSString stringWithFormat:
-        @"Claude Code is starting on %@ in .claude/worktrees/%@; the Agents panel lists it", name, name]];
+        @"%s is starting on %@ in .claude/worktrees/%@; the Agents panel lists it",
+        AgentHarness::info(kind).name, name, name]];
     [self finish];
 }
 @end
