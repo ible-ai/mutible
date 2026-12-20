@@ -408,8 +408,8 @@ session has a display. Check first.
   changing). **New user-visible behaviour gets a committed check here.**
 - **The GUI suites**, by area (each an `MC_GUI_SUITE` in `mac/tests/gui`; the
   core's `docs:gui-suites` holds this list to them, both ways):
-  editing: keystroke, multiedit, editor_keys, auto_close, bracket_pairs,
-  folding, foldperf, multicaretclick, multicaret_rows, find_bar,
+  editing: keystroke, multiedit, editor_keys, editor_links, auto_close,
+  bracket_pairs, folding, foldperf, multicaretclick, multicaret_rows, find_bar,
   large_file, save, paste, zoomfit, spell_check, indent_settings;
   files and windows: tree, tree_hidden, tree_focus, folder_picker, preview_tabs, split_editor, search,
   replace_in_folder, backups, window_restore, new_window, palette, symbols, keymap, config_writes,

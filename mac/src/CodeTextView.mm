@@ -5,6 +5,7 @@
 #import "SourceStorage.h"
 #import "SnippetSession.h"
 #import "EditorConflicts.h"
+#import "EditorUrls.h"
 #import "LayoutCatchUp.h"
 #import "SpellMarks.h"
 #import "SessionLink.h"
@@ -112,6 +113,7 @@ static std::u16string MCU16(NSString *s) {
     MCSnippetSession *_snippets;
     MCEditorConflicts *_conflicts;
     MCSpellMarks *_spell;
+    MCEditorUrls *_urls;
     NSEvent *_keyEvent;   // the key being interpreted, during keyDown:
     // The caret moved left of a hint's room (placeCaretBesideHints): by
     // how much, and the x it was given.
@@ -132,6 +134,7 @@ static std::u16string MCU16(NSString *s) {
 - (MCSnippetSession *)snippets { return _snippets; }
 - (MCEditorConflicts *)conflicts { return _conflicts; }
 - (MCSpellMarks *)spellMarks { return _spell; }
+- (MCEditorUrls *)urls { return _urls; }
 - (NSEvent *)currentKeyEvent { return _keyEvent; }
 - (BOOL)multiCaretActive { return _multi.active; }
 - (NSInteger)sessionTyping { return _sessionTyping; }
@@ -233,6 +236,7 @@ struct Counting {
         _snippets = [[MCSnippetSession alloc] initWithTextView:self];
         _conflicts = [[MCEditorConflicts alloc] initWithTextView:self];
         _spell = [[MCSpellMarks alloc] initWithTextView:self];
+        _urls = [[MCEditorUrls alloc] initWithTextView:self];
         [[NSNotificationCenter defaultCenter]
             addObserver:self selector:@selector(storageEdited:)
                    name:NSTextStorageDidProcessEditingNotification
@@ -395,6 +399,7 @@ struct Counting {
         [_multi clear];
     if (!(ts.editedMask & NSTextStorageEditedCharacters)) return;
     [_spell textEdited:ts];
+    [_urls textChanged];
     if (_diagnostics.count) {
         _diagnostics = MCMarksAfterEdit(_diagnostics, ts);
         self.needsDisplay = YES;
@@ -483,6 +488,7 @@ NSColor *MCDiagnosticColor(NSInteger severity) { return SeverityColor(severity);
     [_inlays drawInRect:dirty];
     [_multi drawInRect:dirty];
     [_spell drawInRect:dirty];
+    [_urls drawInRect:dirty];
     if (_drawOverText) _drawOverText(dirty);
     if (_diagnostics.count == 0) return;
     NSRange visible = [self visibleCharacterRange];
@@ -622,6 +628,7 @@ static BOOL MCIsSpellingMenu(NSMenu *submenu) {
 
 - (void)mouseMoved:(NSEvent *)event {
     [super mouseMoved:event];
+    [_urls mouseMoved:event];
     NSPoint p = [self convertPoint:event.locationInWindow fromView:nil];
     if (self.onPointerMoved) self.onPointerMoved(p, YES);
     if (!self.onMouseHover) return;
@@ -630,8 +637,25 @@ static BOOL MCIsSpellingMenu(NSMenu *submenu) {
 
 - (void)mouseExited:(NSEvent *)event {
     [super mouseExited:event];
+    [_urls pointerLeft];
     if (self.onPointerMoved) self.onPointerMoved(NSZeroPoint, NO);
     if (self.onMouseHover) self.onMouseHover(NSNotFound);
+}
+
+- (void)cursorUpdate:(NSEvent *)event {
+    if (![_urls cursorUpdate]) [super cursorUpdate:event];
+}
+
+// NSTextView may set its own pointer for a modifier (Option's crosshair):
+// the hand ⌘ put up over a URL stays up.
+- (void)flagsChanged:(NSEvent *)event {
+    [super flagsChanged:event];
+    [_urls cursorUpdate];
+}
+
+- (void)viewDidMoveToWindow {
+    [super viewDidMoveToWindow];
+    [_urls viewMovedToWindow];
 }
 
 - (void)scrollWheel:(NSEvent *)event {
@@ -1264,6 +1288,7 @@ static BOOL MCPlaceInserted(NSString *text, NSArray<NSString *> *inserted, NSArr
     const BOOL was = self.editable;
     [super setEditable:editable];
     if (was == editable) return;
+    [_urls textChanged];
     // Shown as source (or no longer): the conflicts are read once the
     // text that goes with it is in.
     __weak MCEditorConflicts *conflicts = _conflicts;
@@ -1284,6 +1309,9 @@ static BOOL MCPlaceInserted(NSString *text, NSArray<NSString *> *inserted, NSArr
     if (self.onMouseDownFirst && self.onMouseDownFirst(event)) return;   // Line History's words
     if (self.editable && [_conflicts mouseDown:event]) return;   // Keep Current, ...
     if (self.editable && [_folds mouseDown:event]) return;   // a fold's placeholder
+    // ⌘-click on a URL opens it: ahead of the carets and of go to
+    // definition, so it places no caret and asks no server.
+    if ([_urls mouseDown:event]) return;
     if ([_multi mouseDown:event]) return;
     NSEventModifierFlags mods = event.modifierFlags &
         NSEventModifierFlagDeviceIndependentFlagsMask;
