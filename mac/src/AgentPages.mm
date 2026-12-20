@@ -32,6 +32,13 @@ static NSString *PNS(const std::string &s) {
                                   encoding:NSUTF8StringEncoding] ?: @"";
 }
 static std::string PU8(NSString *s) { return s.UTF8String ? std::string(s.UTF8String) : ""; }
+// Whose transcript it is, by its path (AgentTranscript::formatFor): the
+// agent as the page names it, and who wrote its messages.
+static BOOL IsAgy(NSString *transcript) {
+    return AgentTranscript::isAntigravityTranscript(PU8(transcript));
+}
+static NSString *AgentOf(NSString *transcript) { return IsAgy(transcript) ? @"Antigravity" : @"Claude Code"; }
+static NSString *AuthorOf(NSString *transcript) { return IsAgy(transcript) ? @"Antigravity" : @"Claude"; }
 
 static NSColor *Muted() { return PHex(0x9D9D9D); }
 static NSColor *Red() { return PHex(0xF14C4C); }
@@ -595,7 +602,10 @@ static std::string OutputKey(const AgentEvidence::Command &c) {
             s->_edits = edits;
             s->_entries = entries;
             s->_subagent = subagent;
-            [s showCommands:cmds final:final cwd:cwd versions:versions lastTest:lastTest
+            // agy's lines name no folder: its session's, from the model.
+            NSString *folder = cwd.length ? cwd
+                : ([s->_model sessionForTranscript:s->_transcript].cwd ?: @"");
+            [s showCommands:cmds final:final cwd:folder versions:versions lastTest:lastTest
                    badLines:bad outputs:done];
         });
     };
@@ -624,10 +634,11 @@ static std::string OutputKey(const AgentEvidence::Command &c) {
     for (MCEvEntry *e in _entries)
         if (e.kind == AgentEvidence::EntryKind::Message) messages++;
     if (messages)
-        [info addObject:[NSString stringWithFormat:@"%lu %@ from Claude", (unsigned long)messages,
-                         messages == 1 ? @"message" : @"messages"]];
+        [info addObject:[NSString stringWithFormat:@"%lu %@ from %@", (unsigned long)messages,
+                         messages == 1 ? @"message" : @"messages", AuthorOf(_transcript)]];
     if (versions.count)
-        [info addObject:[@"Claude Code " stringByAppendingString:[versions componentsJoinedByString:@", "]]];
+        [info addObject:[NSString stringWithFormat:@"%@ %@", AgentOf(_transcript),
+                         [versions componentsJoinedByString:@", "]]];
     if (bad > 0)
         [info addObject:[NSString stringWithFormat:@"%d unreadable %@ skipped", bad,
                          bad == 1 ? @"line" : @"lines"]];
@@ -942,7 +953,7 @@ static NSParagraphStyle *EntryStyle(CGFloat before) {
         whoColor = PeerColor();
         break;
     default:
-        who = @"Claude";
+        who = AuthorOf(_transcript);
         whoColor = text;
         break;
     }
@@ -1558,7 +1569,8 @@ static NSString *CountLines(NSString *s) {
     NSString *note = nil;
     NSColor *noteColor = Muted();
     if (c.refused) {
-        note = @"Refused: Claude Code reported an error and did not make this change.";
+        note = [NSString stringWithFormat:@"Refused: %@ reported an error and did not make this change.",
+                AgentOf(_transcript)];
         noteColor = Red();
     } else if (c.standing == AgentEdits::Standing::Gone) {
         note = c.tool == AgentEdits::Tool::Write
@@ -1566,8 +1578,9 @@ static NSString *CountLines(NSString *s) {
             : @"No longer in the file: something changed this text since.";
         noteColor = PHex(0xE8A33D);
     } else if (!c.answered) {
-        note = @"No result yet in the transcript: Claude Code may be waiting for permission, so this "
-               @"is not counted as made.";
+        note = [NSString stringWithFormat:@"No result yet in the transcript: %@ may be waiting for "
+                                          @"permission, so this is not counted as made.",
+                AgentOf(_transcript)];
     }
     if (note)
         add([note stringByAppendingString:@"\n"],

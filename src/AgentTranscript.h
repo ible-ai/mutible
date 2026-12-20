@@ -12,9 +12,10 @@
 //   into a `Line` of the few things Mutible uses (who wrote it, when, in
 //   which folder, and its text, tool calls and tool results); anything else in
 //   the line is ignored, and a line that is not one well-formed JSON object is
-//   skipped and counted, never fatal. `claudeCode()` is the only format so
-//   far; another agent's transcripts would be a second Format, and the index
-//   and evidence code would not change.
+//   skipped and counted, never fatal. `claudeCode()` reads Claude Code's;
+//   `antigravity()` reads Antigravity's agy (its transcript.jsonl), naming
+//   agy's tools as Claude Code's (read_file is Read, edit_file Edit,
+//   run_command Bash), so the index and evidence code read both alike.
 // - Nothing large is kept. A line is skimmed, not parsed into a tree: values
 //   Mutible does not need (a Write's whole file, a Bash command's output, the
 //   copies of each request Claude Code logs) are stepped over without being
@@ -175,6 +176,20 @@ public:
 
 // Claude Code's JSONL.
 const Format &claudeCode();
+// Antigravity's: `<home>/.gemini/antigravity-cli/brain/<conversation>/
+// .system_generated/logs/transcript.jsonl`, one step a line (step_index,
+// source, type USER_INPUT | PLANNER_RESPONSE | GENERIC, status, created_at,
+// content, tool_calls [{name, args}], error), as agy 1.1.22 writes it. A
+// prompt is its <USER_REQUEST>; a call's id is "agy-step-<n>", the step
+// that answers it (see AgentTranscript.cpp); a tool's output is its
+// result step's content. Lines carry no session id or folder: the
+// session's list (AntigravitySessions.h) has them.
+const Format &antigravity();
+// Is this path an agy transcript (it ends in
+// /.system_generated/logs/transcript.jsonl)?
+bool isAntigravityTranscript(const std::string &path);
+// The format a transcript is in, by its path.
+const Format &formatFor(const std::string &path);
 
 // ------------------------------------------------------------- incremental
 struct ReadStats {

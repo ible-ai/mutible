@@ -254,8 +254,9 @@ found through that list.
 - **What hides**: View > Claude Code IDE Link (hidden while the harness has
   no link, on each settings change) and the Agents panel's plan usage. The
   Agents panel's hooks line offers agy's hook while the harness is
-  Antigravity (below). The Agents panel still reads Claude Code's
-  transcripts, and an agy task stays a "starting" row. The hints panel's row says "@-mention in Antigravity";
+  Antigravity (below). The Agents panel lists agy's sessions beside
+  Claude Code's ("Antigravity's sessions in the Agents panel", below). The
+  hints panel's row says "@-mention in Antigravity";
   the menu item keeps the registry's title.
 - Trap: agy refuses a bare argument ("Prompts are read only from
   -p/--print, -i/--prompt-interactive, or stdin"), so a task's first
@@ -340,6 +341,104 @@ found through that list.
   reply, so with agy a session at a permission prompt shows no dot and a
   turn that ends by asking in prose shows done; say so wherever the dots
   are offered for it.
+
+## Antigravity's sessions in the Agents panel (Mac, 2026-12-20)
+
+- **Read from two real sessions** of agy 1.1.22 the owner ran
+  (2026-12-20; copies, paths made `@FOLDER@`, in
+  `tests/fixtures/antigravity/cli`): `brain/<id>/.system_generated/logs/`
+  holds `transcript.jsonl` and `transcript_full.jsonl` (the same steps;
+  the first has each tool argument JSON-encoded in a string,
+  `"Path":"\"/p/a.py\""`, `"WaitMsBeforeAsync":"5000"`, the second the
+  values themselves) and `chunks/` (a copy, one chunk so far); steps also
+  leave `steps/<n>/output.txt`. mutible reads `transcript.jsonl`; both
+  decode alike. **A step a line**: `step_index`, `source` (USER_EXPLICIT,
+  MODEL), `type` (USER_INPUT, PLANNER_RESPONSE, GENERIC), `status` (DONE,
+  ERROR, with `error`), `created_at` (Z), `model`, token counts,
+  `content`, `tool_calls [{name, args}]`. A USER_INPUT's content is the
+  prompt in `<USER_REQUEST>`, then `<ADDITIONAL_METADATA>` and
+  `<USER_SETTINGS_CHANGE>` blocks nobody typed. A tool's result is the
+  next step, a GENERIC whose content starts "Created At: ...\nCompleted
+  At: ...". Tools seen: `read_file {Path}`, `edit_file {Path, Target,
+  Replacement}` (its result "Made 1 replacement in <path> starting at
+  line 1 (+1/-1 lines)."), `run_command {CommandLine, WaitMsBeforeAsync,
+  toolSummary}` (refused: status ERROR, "Encountered error in step
+  execution: permission check failed ... user denied permission to run
+  command"). **The list**: `conversation_summaries.db`, table
+  conversation_summaries (conversation_id, title, preview, step_count,
+  last_modified_time, workspace_uris, status, source, project_id,
+  agent_name, parent_conversation_id, nesting_depth, not_fully_idle,
+  killed, last_user_input_time, raw_summary, ...); title was "" for both,
+  preview the prompt, status CASCADE_RUN_STATUS_IDLE, workspace_uris
+  `["file:///<cwd>"]`, times text "2026-12-20 21:17:39.679758+00:00";
+  WAL, with -wal and -shm beside it while agy runs.
+- **Core**: `AgentTranscript::antigravity()` (a second Format; agy's tools
+  named as Claude Code's, read_file Read, edit_file and
+  replace_file_content Edit, multi_replace_file_content MultiEdit,
+  write_to_file Write, run_command Bash, grep_search Grep, find_by_name
+  Glob, so `AgentIndex`, `AgentEvidence` and `AgentEdits` read both
+  alike; calls carry no id, so the k-th call of step i is answered by step
+  i + 1 + k, ids `agy-step-<n>`; `formatFor(path)` picks the format by the
+  path's `/.system_generated/logs/transcript.jsonl`, so
+  `AgentEvidence::Reader(transcript)` and `AgentEdits::collect` need no
+  change at their callers). `AgentEdits::changesFromInput` reads
+  edit_file's Target and Replacement (and, unseen, the docs'
+  TargetContent, ReplacementContent, AllowMultiple, ReplacementChunks,
+  CodeContent), each through one more JSON decode. `AgentIndex::Options::
+  catalog`: sessions another agent lists itself, each with its folders,
+  ids, title, preview, times and whether it is done; a catalogued
+  session's folder comes from the list on every refresh (its lines have
+  none), its transcript is read from where the last read stopped, a
+  subagent carries its parent's id as its session id and its own as its
+  agent id, as Claude Code's do. `AgentIndex::mergeRows` puts two
+  indexes' rows in one list, groups kept. `AntigravitySessions`
+  (`agysessions:*`): the database read through `SqliteRead::Database`
+  (mode=ro, query_only, the read-only authorizer; immutable=1 when no
+  -shm is beside it), its path resolved first (SqliteRead's
+  SQLITE_OPEN_NOFOLLOW refuses a path through any symlink, /tmp
+  included); columns by name; `workspacePaths` (whole URIs from a list
+  the 2,000-byte cell cap cut short), `finished` (killed, or IDLE and
+  not not_fully_idle, or a status that says it ended), `isInlineRun` (a
+  preview that starts with the inline agent's preamble: the Cmd+I bar's
+  own `agy -p` runs are left out), `catalog`, `catalogReader`.
+  `AgentView::taskMatches`: a task's "starting" row goes when a session
+  works in its worktree (Claude Code's cwd, agy's workspace) or, for a
+  workspace wider than the worktree, when the session's first prompt is
+  the task's and it began at most a minute before the task.
+- **Mac**: `MCAgentModel` keeps a second index for agy
+  (`$MUTIBLE_ANTIGRAVITY_DIR`, else `~/.gemini/antigravity-cli`), always,
+  whatever agent.harness says, since agy may run in a terminal anyway;
+  FSEvents watch its folder with the others (a write to the database's
+  -wal is an event), or ~/.gemini until agy makes it, never further up
+  (the Claude folders' "nearest folder that exists" would have watched
+  the whole home folder on a Mac without agy). Rows merge newest first; `MCAgentWork.agent` is
+  "Antigravity" for its rows, and `whereText` leads with it ("Antigravity
+  · branch"), so the detail line says whose session it is. The empty
+  panel's note names the harness's folder. The Evidence page says
+  "Antigravity" where it said "Claude" (who wrote, the info line, a
+  refused edit's note) and takes its folder from the model's session,
+  since agy's lines name none.
+- Checked by `agysessions:*` (the fixture tree built in a scratch folder,
+  its database made by sqlite3 in WAL mode: the rows, read-only with no
+  file made beside it, a row agy has not checkpointed seen while its
+  writer is open; the format on both recorded transcripts; the index's
+  rows, nesting, counts and incremental reads; the Evidence entries and
+  the refused command's output; the edit's before and after) and the
+  `agents` suite's last steps (a scratch HOME's ~/.gemini/antigravity-cli
+  from the fixtures, a window on its folder: two rows named Antigravity,
+  the subagent under its session, a task's starting row gone, the edit's
+  Evidence and the read session's answer). Those GUI steps were compiled
+  in this change, not run.
+- **Still guesses** (the reader is tolerant of them): what a command that
+  ran leaves (its output's shape, in a GENERIC's content or in
+  steps/<n>/output.txt), write_to_file's and multi_replace_file_content's
+  arguments, several tool calls in one step answered in order, a
+  subagent's row and transcript (parent_conversation_id, nesting_depth,
+  its USER_INPUT's source), a running session's status, a title agy
+  fills in, and a long session's transcript.jsonl beside its chunks/.
+- Trap: agy's tool arguments in transcript.jsonl are JSON inside JSON
+  strings; read one without the second decode and a path keeps its
+  quotes, and a file never matches.
 
 ## The Claude Code IDE link (Mac, agent.ide-link)
 
@@ -688,5 +787,6 @@ text is in place in its section.
 - The agent workspace (Mac): Trap: Claude Code's Notification for a question or an idle prompt comes a minute after it asks, so "waiting" must come from Stop's reply, PreToolUse and PermissionRequest, and a PostToolUse is an answer only from the tool that asked.
 - The agent workspace (Mac): Trap: once a Control+Command key reaches the main menu, AppKit redraws its own Emoji & Symbols and Start Dictation items in their Globe-key form beside hidden twins with the same key; a menu key clash check must skip them (ControlSuite does).
 - Agent harnesses: Trap: agy refuses a bare argument ("Prompts are read only from -p/--print, -i/--prompt-interactive, or stdin"), so a task's first prompt goes after `-i`, and `-p` takes the prompt as its value; nothing in agy 1.1.22 makes one run read-only.
+- Antigravity's sessions in the Agents panel: Trap: agy's tool arguments in transcript.jsonl are JSON inside JSON strings; read one without the second decode and a path keeps its quotes, and a file never matches.
 - The waiting dots with Antigravity: Trap: agy has no hook event for a permission prompt, and Stop carries no reply, so with agy a session at a permission prompt shows no dot and a turn that ends by asking in prose shows done; say so wherever the dots are offered for it.
 - The plan usage forecast (Mac, A13, 2026-11-18): Trap: the status line runs every few seconds, so `mutible statusline` is handled before the command line's parse and reads no more than the last 512 bytes of its log.

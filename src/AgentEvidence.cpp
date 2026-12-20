@@ -705,6 +705,9 @@ Summary parseSummary(const std::string &text, TestTool hint) {
 }
 
 // ================================================================= reading
+Reader::Reader(std::string transcript)
+    : Reader(transcript, AgentTranscript::formatFor(transcript)) {}
+
 Reader::Reader(std::string transcript, const AgentTranscript::Format &format) : format_(format) {
     tail_.path = transcript;
     ev_.transcript = std::move(transcript);

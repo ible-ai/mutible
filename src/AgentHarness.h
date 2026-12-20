@@ -10,9 +10,10 @@
 // - Claude Code (`claude`), what mutible was written for: every feature.
 // - Google's Antigravity CLI (`agy`, checked against 1.1.22's --help and
 //   antigravity.google/docs/cli): tasks, Request a Change, the inline agent,
-//   @-mentions and the waiting dots (its hooks, AntigravityHooks.h). No IDE
-//   link, transcripts or plan usage yet, so those parts of mutible hide
-//   themselves while it is the harness.
+//   @-mentions, the waiting dots (its hooks, AntigravityHooks.h), and the
+//   Agents panel's sessions and Evidence pages (AntigravitySessions.h). No
+//   IDE link or plan usage yet, so those parts of mutible hide themselves
+//   while it is the harness.
 //
 // The setting agent.harness (auto, claude or antigravity) picks one; auto
 // goes by the program agent.command (develop.command for Request a Change)
@@ -53,8 +54,9 @@ struct Info {
     const char *name;          // "Claude Code", "Antigravity": what the UI calls it
     const char *program;       // "claude", "agy"
     const char *installHint;   // where to get it: "claude.com/claude-code"
-    // What of mutible works with it. Antigravity has hooks; the rest are
-    // false until the change that brings each; the UI hides what is false.
+    // What of mutible works with it. Antigravity has hooks and transcripts;
+    // the rest are false until the change that brings each; the UI hides
+    // what is false.
     bool ideLink;       // /ide (View > Claude Code IDE Link, at_mentioned)
     bool hooks;         // the waiting dots (mutible notify --from-hook, or
                         // --from-agy-hook: AntigravityHooks.h)

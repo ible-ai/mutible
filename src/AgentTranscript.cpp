@@ -7,6 +7,7 @@
 #include <climits>
 #include <cstdlib>
 #include <cstring>
+#include <initializer_list>
 #include <string_view>
 
 #include <dirent.h>
@@ -552,6 +553,236 @@ private:
     }
 };
 
+// ------------------------------------------------------------ Antigravity
+// agy's transcript.jsonl (AgentTranscript.h, antigravity()). Checked
+// against agy 1.1.22's two recorded sessions; what they did not show is
+// read tolerantly and said so below.
+
+// A tool call's argument. transcript.jsonl holds each value JSON-encoded
+// in a string ("Path":"\"/p/a.py\"", "WaitMsBeforeAsync":"5000");
+// transcript_full.jsonl the value itself. Either way, the text: a string
+// whose content is itself one JSON string is decoded again.
+std::string agyArg(const char *vs, const char *ve, size_t cap, bool *cut = nullptr) {
+    if (cut) *cut = false;
+    if (vs >= ve) return "";
+    if (*vs != '"') {
+        // A number or a literal as it is; an object or array is not text.
+        if (*vs == '{' || *vs == '[') return "";
+        return std::string(vs, (size_t)std::min<ptrdiff_t>(ve - vs, (ptrdiff_t)cap));
+    }
+    // Decode the outer string in full up to the cap plus room for the
+    // inner quotes and escapes, then the inner one when it is one.
+    bool outerCut = false;
+    std::string outer = strOf(vs, ve, cap * 2 + 16, &outerCut);
+    if (outer.size() >= 2 && outer.front() == '"') {
+        const char *ie = skipString(outer.data(), outer.data() + outer.size());
+        if (ie && ie == outer.data() + outer.size()) {
+            std::string inner;
+            decodeInto(outer.data() + 1, ie - 1, inner, cap, cut);
+            return inner;
+        }
+        if (outerCut) {
+            // Cut before the inner string ended: decode what there is.
+            std::string inner;
+            decodeInto(outer.data() + 1, outer.data() + outer.size(), inner, cap, cut);
+            if (cut) *cut = true;
+            return inner;
+        }
+    }
+    if (outer.size() > cap) {
+        outer.resize(cap);
+        trimUtf8(outer);
+        outerCut = true;
+    }
+    if (cut) *cut = outerCut;
+    return outer;
+}
+
+// agy's tool names as the readers know them (Claude Code's): the index
+// and the Evidence page count and show them without knowing agy. Seen in
+// 1.1.22's sessions: read_file, edit_file, run_command. The rest are
+// init.tools' names, mapped by what they say they do (a guess until a
+// session shows them).
+const char *agyToolAs(const std::string &n) {
+    if (n == "read_file" || n == "view_file" || n == "view_code_item" || n == "view_file_outline")
+        return "Read";
+    if (n == "edit_file" || n == "replace_file_content" || n == "sed_file") return "Edit";
+    if (n == "multi_replace_file_content") return "MultiEdit";
+    if (n == "write_to_file" || n == "create_file") return "Write";
+    if (n == "notebook_edit") return "NotebookEdit";
+    if (n == "run_command") return "Bash";
+    if (n == "grep_search") return "Grep";
+    if (n == "find_by_name") return "Glob";
+    if (n == "search_web") return "WebSearch";
+    if (n == "read_url_content") return "WebFetch";
+    return nullptr;
+}
+
+bool keyIs(SV k, std::initializer_list<const char *> names) {
+    for (const char *n : names) {
+        const size_t len = std::strlen(n);
+        if (k.size() != len) continue;
+        bool same = true;
+        for (size_t i = 0; same && i < len; i++)
+            same = std::tolower((unsigned char)k[i]) == std::tolower((unsigned char)n[i]);
+        if (same) return true;
+    }
+    return false;
+}
+
+// The text inside <USER_REQUEST>...</USER_REQUEST>, which agy wraps a
+// typed prompt in (followed by <ADDITIONAL_METADATA> and
+// <USER_SETTINGS_CHANGE> blocks that nobody typed); the whole text, trimmed,
+// when there is no such tag.
+std::string agyRequest(const std::string &content) {
+    const std::string open = "<USER_REQUEST>", close = "</USER_REQUEST>";
+    size_t a = content.find(open);
+    std::string t;
+    if (a != std::string::npos) {
+        a += open.size();
+        size_t b = content.find(close, a);
+        t = content.substr(a, b == std::string::npos ? std::string::npos : b - a);
+    } else {
+        t = content;
+    }
+    size_t i = 0, j = t.size();
+    while (i < j && std::isspace((unsigned char)t[i])) i++;
+    while (j > i && std::isspace((unsigned char)t[j - 1])) j--;
+    return t.substr(i, j - i);
+}
+
+class AntigravityFormat : public Format {
+public:
+    const char *name() const override { return "Antigravity"; }
+
+    // One step a line: step_index, source (USER_EXPLICIT, MODEL, ...),
+    // type (USER_INPUT, PLANNER_RESPONSE, GENERIC, ...), status (DONE,
+    // ERROR), created_at, model, token counts, content, tool_calls
+    // [{name, args}], and on an ERROR step error. As Lines:
+    // - USER_INPUT: a "user" prompt, its text the <USER_REQUEST>.
+    // - PLANNER_RESPONSE: an "assistant" line, its content a Text block and
+    //   each tool call a ToolUse (name as agyToolAs gives it, else agy's).
+    // - GENERIC: a tool's result, a "user" line with a ToolResult, an
+    //   error when its status is ERROR, its output the content (or the
+    //   error when there is no content).
+    // Calls carry no id: a result is matched by step, the k-th call of
+    // the response at step i answered by step i + 1 + k (1.1.22's one
+    // call a response was answered by the next step; several calls in
+    // one response, answered in order, is a guess).
+    bool parseLine(const char *data, size_t length, uint64_t offset, Line *out) const override {
+        out->clear();
+        out->span = {offset, (uint64_t)length};
+        const char *e = data + length;
+        const char *p = ws(data, e);
+        if (p >= e || *p != '{') return false;
+        std::string type, source, status, created;
+        long step = -1;
+        const char *conS = nullptr, *conE = nullptr, *callS = nullptr, *callE = nullptr;
+        const char *errS = nullptr, *errE = nullptr;
+        const char *end = members(p, e, 0, [&](SV k, const char *vs, const char *ve) {
+            if (k == "type") type = strOf(vs, ve, 64);
+            else if (k == "source") source = strOf(vs, ve, 64);
+            else if (k == "status") status = strOf(vs, ve, 64);
+            else if (k == "created_at") created = strOf(vs, ve, 64);
+            else if (k == "step_index") {
+                const char *q = vs;
+                long v = 0;
+                bool any = false;
+                while (q < ve && *q >= '0' && *q <= '9' && v < 100000000) { v = v * 10 + (*q - '0'); q++; any = true; }
+                if (any) step = v;
+            } else if (k == "content") { conS = vs; conE = ve; }
+            else if (k == "tool_calls") { callS = vs; callE = ve; }
+            else if (k == "error") { errS = vs; errE = ve; }
+        });
+        // Every agy step has its index; a line without one is not agy's.
+        if (!end || ws(end, e) != e || type.empty() || step < 0) return false;
+        out->time = parseTime(created);
+        const std::string stepId = "agy-step-" + std::to_string(step);
+        auto spanOf = [&](const char *vs, const char *ve) {
+            return Span{offset + (uint64_t)(vs - data), (uint64_t)(ve - vs)};
+        };
+        if (type == "USER_INPUT") {
+            out->type = "user";
+            Block b;
+            b.kind = Block::Kind::Text;
+            if (conS && *conS == '"') b.text = agyRequest(strOf(conS, conE, kTextCap, &b.textCut));
+            out->prompt = !b.text.empty();
+            if (!b.text.empty()) out->blocks.push_back(std::move(b));
+        } else if (type == "PLANNER_RESPONSE") {
+            out->type = "assistant";
+            out->messageId = stepId;
+            if (conS && *conS == '"') {
+                Block b;
+                b.kind = Block::Kind::Text;
+                b.text = strOf(conS, conE, kTextCap, &b.textCut);
+                if (!b.text.empty()) out->blocks.push_back(std::move(b));
+            }
+            if (callS && *callS == '[') {
+                long k = 0;
+                elements(callS, callE, 1, [&](const char *xs, const char *xe) {
+                    if (*xs != '{') return;
+                    Block b;
+                    b.kind = Block::Kind::ToolUse;
+                    b.id = "agy-step-" + std::to_string(step + 1 + k);
+                    k++;
+                    std::string name;
+                    const char *aS = nullptr, *aE = nullptr;
+                    members(xs, xe, 2, [&](SV key, const char *vs, const char *ve) {
+                        if (key == "name") name = strOf(vs, ve, 128);
+                        else if (key == "args" || key == "arguments" || key == "input") { aS = vs; aE = ve; }
+                    });
+                    const char *as = agyToolAs(name);
+                    b.name = as ? as : name;
+                    if (aS && *aS == '{') {
+                        b.input = spanOf(aS, aE);
+                        members(aS, aE, 3, [&](SV key, const char *vs, const char *ve) {
+                            if (keyIs(key, {"Path", "AbsolutePath", "TargetFile", "FilePath",
+                                            "file_path", "File"}) && b.filePath.empty())
+                                b.filePath = agyArg(vs, ve, kInputCap);
+                            else if (keyIs(key, {"CommandLine", "Command"}))
+                                b.command = agyArg(vs, ve, kInputCap, &b.commandCut);
+                            else if (keyIs(key, {"toolSummary", "Description"}))
+                                b.description = agyArg(vs, ve, 1024);
+                            else if (keyIs(key, {"Query", "Pattern", "SearchPattern"}) &&
+                                     b.pattern.empty())
+                                b.pattern = agyArg(vs, ve, kInputCap);
+                            else if (keyIs(key, {"SearchPath", "SearchDirectory", "DirectoryPath",
+                                                 "Directory"}))
+                                b.searchPath = agyArg(vs, ve, kInputCap);
+                            else if (keyIs(key, {"Url", "URL"}) && b.target.empty())
+                                b.target = agyArg(vs, ve, kInputCap);
+                        });
+                        // A web search's query is its target, not a pattern.
+                        if (b.name == "WebSearch" && b.target.empty()) {
+                            b.target = b.pattern;
+                            b.pattern.clear();
+                        }
+                        // A folder listing names its folder as the path.
+                        if (name == "list_dir" && b.filePath.empty()) b.filePath = b.searchPath;
+                    }
+                    out->blocks.push_back(std::move(b));
+                });
+            }
+        } else if (type == "GENERIC") {
+            out->type = "user";
+            Block b;
+            b.kind = Block::Kind::ToolResult;
+            b.id = stepId;
+            b.isError = status == "ERROR";
+            if (conS && *conS == '"') b.output = spanOf(conS, conE);
+            else if (errS && *errS == '"') b.output = spanOf(errS, errE);
+            out->blocks.push_back(std::move(b));
+        } else {
+            // Another kind of step: kept as itself, read by nobody.
+            std::string t = type;
+            for (char &c : t) c = (char)std::tolower((unsigned char)c);
+            out->type = t;
+        }
+        (void)source;
+        return true;
+    }
+};
+
 }  // namespace
 
 void Line::clear() {
@@ -582,6 +813,21 @@ void Line::clear() {
 const Format &claudeCode() {
     static const ClaudeCodeFormat f;
     return f;
+}
+
+const Format &antigravity() {
+    static const AntigravityFormat f;
+    return f;
+}
+
+bool isAntigravityTranscript(const std::string &path) {
+    static const std::string kTail = "/.system_generated/logs/transcript.jsonl";
+    return path.size() > kTail.size() &&
+           path.compare(path.size() - kTail.size(), kTail.size(), kTail) == 0;
+}
+
+const Format &formatFor(const std::string &path) {
+    return isAntigravityTranscript(path) ? antigravity() : claudeCode();
 }
 
 // ============================================================= incremental

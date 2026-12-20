@@ -11948,6 +11948,7 @@ static void testMultiCaretOccurrences() {
 #include "procfs_tests.inc"
 #include "attention_tests.inc"
 #include "antigravity_hooks_tests.inc"
+#include "antigravity_sessions_tests.inc"
 #include "usage_tests.inc"
 #include "ignore_tests.inc"
 #include "page_check_tests.inc"
@@ -12202,6 +12203,7 @@ int main() {
     testNotifyCommandLine();
     testAttentionBoard();
     testAntigravityHooks();
+    testAntigravitySessions();
     testIdeLink();
     testIdeLinkSettings();
     testMermaidDiagram();

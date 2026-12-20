@@ -217,6 +217,10 @@ goes here first, with tests; the GUI only displays it.
   `AntigravityHooks` (the waiting dots from agy's hooks: its hook input,
   what each event means, the `mutible-waiting-dots` entry merged into and
   taken out of ~/.gemini/config/hooks.json; ClaudeHooks' file I/O),
+  `AntigravitySessions` (agy's sessions for the Agents panel: its
+  conversation_summaries.db read through SqliteRead, a session's
+  transcript path, the catalog AgentIndex lists instead of Claude Code's
+  projects folder; `AgentTranscript::antigravity()` reads the transcripts),
   `LineHistory` (blame porcelain, the lines a session's edits wrote, each
   line's answer), `ClaudeUsage` (the plan usage forecast: transcript
   tokens, prices, blocks, burn rate, status line samples, the fit) and

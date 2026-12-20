@@ -20,6 +20,10 @@
 // Where Claude Code's files are: $MUTIBLE_CLAUDE_PROJECTS, else
 // ~/.claude/projects; $MUTIBLE_CLAUDE_TMP, else /private/tmp/claude-<uid>
 // (the GUI checks point both at scratch copies of tests/fixtures/claude).
+// Antigravity's (agy's) sessions are listed beside them, from
+// $MUTIBLE_ANTIGRAVITY_DIR, else ~/.gemini/antigravity-cli: its
+// conversation_summaries.db, opened read-only, and its brain folder's
+// transcripts (AntigravitySessions.h). Its folder is watched with the others.
 #import <Cocoa/Cocoa.h>
 
 @class MCComparison, TerminalView;
@@ -59,9 +63,12 @@
 @property(nonatomic, readonly) NSInteger badLines, filesTouched, bashCommands, depth;
 @property(nonatomic, readonly, copy) NSArray<MCAgentFileGroup *> *groups;
 @property(nonatomic, readonly, copy) NSArray<MCAgentWork *> *subagents;
+// "Antigravity" for an agy session, nil for Claude Code's.
+@property(nonatomic, readonly, copy) NSString *agent;
 // Written in the last two minutes and not marked finished (R2.5).
 - (BOOL)runningAt:(NSDate *)now;
-// Where it worked, for the row: its worktree's branch, else its own branch.
+// Where it worked, for the row: its worktree's branch, else its own branch,
+// after the agent's name for one that is not Claude Code's.
 @property(nonatomic, readonly, copy) NSString *whereText;
 @end
 
@@ -83,9 +90,10 @@
 @property(nonatomic, readonly, copy) NSString *path, *from;   // relative to the worktree
 @end
 
-// A task New Agent Task started (AgentTaskBar.h): Claude Code in a terminal
-// on a worktree of its own. Listed in the panel until a session indexed
-// from the transcripts works in that worktree, which then stands for it.
+// A task New Agent Task started (AgentTaskBar.h): the agent (Claude Code or
+// agy) in a terminal on a worktree of its own. Listed in the panel until a
+// session indexed from the transcripts works in that worktree (for agy, a
+// conversation whose workspace it is), which then stands for it.
 @interface MCAgentTask : NSObject
 @property(nonatomic, copy) NSString *name;      // the branch and the folder's name
 @property(nonatomic, copy) NSString *path;      // <folder>/.claude/worktrees/<name>
@@ -101,9 +109,10 @@ extern NSNotificationName const MCAgentModelWorktreesDidChangeNotification;   //
 - (instancetype)initWithFolder:(NSString *)folder;
 // The window's folder; a new one starts the index afresh.
 @property(nonatomic, copy) NSString *folder;
-@property(nonatomic, readonly, copy) NSString *projectsDir, *tmpRoot;
+@property(nonatomic, readonly, copy) NSString *projectsDir, *tmpRoot, *antigravityDir;
 @property(nonatomic, readonly) BOOL loaded;            // the first refresh has finished
 @property(nonatomic, readonly) BOOL projectsMissing;   // the transcripts folder is not there
+@property(nonatomic, readonly) BOOL antigravityMissing;   // nor ~/.gemini/antigravity-cli
 // Top-level sessions newest first, their subagents nested (R2.5, R2.7).
 @property(nonatomic, readonly, copy) NSArray<MCAgentWork *> *sessions;
 @property(nonatomic, readonly) NSUInteger sessionCount;   // with the subagents
@@ -143,4 +152,5 @@ extern NSNotificationName const MCAgentModelWorktreesDidChangeNotification;   //
 
 + (NSString *)defaultProjectsDir;
 + (NSString *)defaultTmpRoot;
++ (NSString *)defaultAntigravityDir;
 @end
