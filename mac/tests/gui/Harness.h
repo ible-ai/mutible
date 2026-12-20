@@ -15,7 +15,8 @@
 //     orderWindow:relativeTo:, ...), activation, the activation policy
 //     (always Prohibited), child windows, NSAlert's runModal (answered from
 //     MCGuiAnswerAlerts, else the first button), the general pasteboard (a
-//     private one) and NSWorkspace's openURL: are swizzled. keyWindow,
+//     private one) and NSWorkspace's openURL: and openURLs:withApplicationAtURL:
+//     configuration:completionHandler: are swizzled. keyWindow,
 //     mainWindow and isKeyWindow report the test window (the newest editor
 //     window, or MCGuiSetKeyWindow), since an offscreen window is never key.
 //   - mutible_main runs with the scratch project folder as its argument, so
@@ -173,6 +174,10 @@ NSArray<NSString *> *MCGuiSheetsShown(void);
 // Every URL handed to NSWorkspace's openURL: (swizzled: nothing opens), in
 // order, so a check can say a page did not open another app.
 NSArray<NSURL *> *MCGuiOpenedURLs(void);
+// Every URL handed to NSWorkspace's openURLs:withApplicationAtURL:... (also
+// swizzled: nothing opens), in order, each as {url: NSURL, app: NSURL of
+// the application, activates: NSNumber}; browser.open-in's way out.
+NSArray<NSDictionary *> *MCGuiOpenedInApps(void);
 NSWindow *MCGuiLastSheetWindow(void);
 // Writes a file (making folders), UTF-8.
 void MCGuiWriteFile(NSString *path, NSString *text);

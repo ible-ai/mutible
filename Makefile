@@ -64,7 +64,7 @@ CORE_SRC := src/SyntaxHighlighter.cpp src/MarkdownParser.cpp src/MarkdownEmoji.c
             src/LatexLog.cpp \
             src/MarkdownHtml.cpp src/MarkdownPage.cpp src/TerminalLayout.cpp src/TermDockRecord.cpp src/RightAreaLayout.cpp \
             src/Snippet.cpp src/EditBatch.cpp \
-            src/BrowserTabs.cpp src/PageReload.cpp src/WebBookmark.cpp src/SpellCheck.cpp src/ProcessEnv.cpp src/LoginShell.cpp
+            src/BrowserTabs.cpp src/PageReload.cpp src/WebBookmark.cpp src/WebOpenIn.cpp src/SpellCheck.cpp src/ProcessEnv.cpp src/LoginShell.cpp
 
 # Each source file compiles to its own object in build/obj (build/test-obj for
 # the tests), with a dependency file listing the headers it read, so touching
@@ -145,7 +145,7 @@ CLI     := build/mutible-cli
 CLI_OBJ := $(OBJDIR)/tools/mutible-cli.cpp.o $(OBJDIR)/ControlProtocol.cpp.o $(OBJDIR)/Json.cpp.o \
            $(OBJDIR)/ProcessTable.cpp.o $(OBJDIR)/ClaudeHooks.cpp.o \
            $(OBJDIR)/ClaudeUsage.cpp.o $(OBJDIR)/ClaudeStatusLine.cpp.o $(OBJDIR)/AgentTranscript.cpp.o \
-           $(OBJDIR)/PageCheck.cpp.o $(OBJDIR)/TermLinks.cpp.o \
+           $(OBJDIR)/PageCheck.cpp.o $(OBJDIR)/TermLinks.cpp.o $(OBJDIR)/WebOpenIn.cpp.o \
            $(patsubst src/%,$(OBJDIR)/%.o,$(SESSION_HOST_SRC))
 
 $(OBJDIR)/tools/%.cpp.o: tools/%.cpp $(OBJDIR)/flags.txt

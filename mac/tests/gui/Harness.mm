@@ -72,6 +72,7 @@ static NSMutableArray<NSString *> *gPromptTexts;
 static NSMutableArray<NSString *> *gAlerts;
 static NSMutableArray<NSString *> *gSheets;
 static NSMutableArray<NSURL *> *gOpenedURLs;
+static NSMutableArray<NSDictionary *> *gOpenedInApps;
 static NSString *gLastInformative;
 static __weak NSWindow *gLastSheetWindow;
 static __weak NSWindow *gKeyWindow;
@@ -310,6 +311,7 @@ void MCGuiTypeInPrompts(NSArray<NSString *> *texts) {
 NSArray<NSString *> *MCGuiAlertsShown(void) { return [gAlerts copy] ?: @[]; }
 NSArray<NSString *> *MCGuiSheetsShown(void) { return [gSheets copy] ?: @[]; }
 NSArray<NSURL *> *MCGuiOpenedURLs(void) { return [gOpenedURLs copy] ?: @[]; }
+NSArray<NSDictionary *> *MCGuiOpenedInApps(void) { return [gOpenedInApps copy] ?: @[]; }
 NSString *MCGuiLastAlertInformative(void) { return gLastInformative ?: @""; }
 NSWindow *MCGuiLastSheetWindow(void) { return gLastSheetWindow; }
 
@@ -1209,6 +1211,16 @@ static void InstallSwizzles(void) {
         if (!gOpenedURLs) gOpenedURLs = [NSMutableArray array];
         if (url) [gOpenedURLs addObject:url];
         return YES;
+    });
+    Replace(NSWorkspace.class, @selector(openURLs:withApplicationAtURL:configuration:completionHandler:),
+            ^(id, NSArray<NSURL *> *urls, NSURL *app, NSWorkspaceOpenConfiguration *cfg,
+              void (^handler)(NSRunningApplication *, NSError *)) {
+        if (!gOpenedInApps) gOpenedInApps = [NSMutableArray array];
+        for (NSURL *url in urls)
+            [gOpenedInApps addObject:@{@"url": url, @"app": app ?: (id)NSNull.null,
+                                       @"activates": @(cfg ? cfg.activates : YES)}];
+        if (handler)
+            dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{ handler(nil, nil); });
     });
 }
 

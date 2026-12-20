@@ -1390,6 +1390,9 @@ const std::vector<Settings::KeyRule>& Settings::keyTable() {
         MC_KEY("browser.bookmarks", Path, false,
                s.browserBookmarks_ = lower(v) == "auto" ? "" : v;
                return true;),
+        MC_KEY("browser.open-in", Path, false,
+               s.browserOpenIn_ = lower(v) == "mutible" ? "" : v;
+               return true;),
         MC_KEY("control.page-input", Word, false, return boolValue(v, s.pageInput_, e);),
         MC_KEY("agent.ide-link", Word, false, return boolValue(v, s.ideLink_, e);),
     };
@@ -2184,6 +2187,15 @@ const char* Settings::defaultFileText() {
 # page in a browser tab; a .url or .webloc file opened from Finder or this
 # folder's tree loads in the browser. auto is ~/Bookmarks.
 # browser.bookmarks = auto
+# Where web addresses open: mutible for the browser pane, default for the
+# Mac's default browser, or another browser application by its name
+# (Google Chrome), bundle id (com.google.Chrome) or path. Set to one, every
+# address opened from a link, a bookmark, the Processes panel or the
+# command line goes to that app, and no remote page loads in the pane,
+# which keeps local files; an agent's `mutible browse` keeps local pages
+# there too. An app that is not found is said in the status bar, and the
+# pane opens the address. macOS only for now.
+# browser.open-in = mutible
 
 # The status bar along the bottom.
 # statusbar.background = #181818

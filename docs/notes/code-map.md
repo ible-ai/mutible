@@ -225,7 +225,9 @@ goes here first, with tests; the GUI only displays it.
   `SqliteRead` (a SQLite database read-only, with a deadline: tables and a
   page of rows; the system libsqlite3, the one library the core links),
   `WebBookmark` (web bookmarks as .url and .webloc files: reading, writing,
-  names, which addresses may open).
+  names, which addresses may open), `WebOpenIn` (browser.open-in: the
+  setting read, which addresses go to another browser, where a named app
+  may be).
 
 ### The Mac app (`mac/src`, Objective-C++)
 
@@ -285,7 +287,9 @@ goes here first, with tests; the GUI only displays it.
 - `EditorMirror` (the split editor's group without the keyboard).
 - `Browser` (with `MCKeyboardWindow`), `BrowserReload` (the pane's pages
   reloading when their files change: an FSEvents stream with file events
-  on the folders `PageReload` names, the place kept), `Bookmarks` (the bookmark folder,
+  on the folders `PageReload` names, the place kept), `BrowserOpenIn` (browser.open-in's
+  dispatch: every web address the pane would open passes it, and those
+  `WebOpenIn` sends out go to the named app through NSWorkspace), `Bookmarks` (the bookmark folder,
   reading and writing bookmark files), `TabStrip`, `Search` (Find in Folder and
   TODOs window), `GitPanel`, `ChangeReviewPage` (every uncommitted change in
   one tab), `GitGutter` (change bars), `StatusBranchItem` (the status

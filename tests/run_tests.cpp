@@ -28,6 +28,7 @@
 #include "BrowserTabs.h"
 #include "PageReload.h"
 #include "WebBookmark.h"
+#include "WebOpenIn.h"
 #include "Formatter.h"
 #include "InstallHints.h"
 #include "ChangeRequest.h"
@@ -4126,8 +4127,8 @@ void testSettings() {
     // lsp.rust.idle-minutes and lsp.cpp.idle-minutes, and
     // lsp.share-servers, and editor.tab-size, editor.insert-spaces and
     // editor.detect-indentation with editor.tab-size.yaml and
-    // editor.insert-spaces.go.
-    CHECK(std::count(keys.begin(), keys.end(), '\n') == 166);
+    // editor.insert-spaces.go, and browser.open-in.
+    CHECK(std::count(keys.begin(), keys.end(), '\n') == 167);
     {
         GROUP("settings:key-table");
         // Every key of the table is documented in the default file (a new
@@ -12021,6 +12022,7 @@ static void testMultiCaretOccurrences() {
 #include "browser_tabs_tests.inc"
 #include "page_reload_tests.inc"
 #include "bookmark_tests.inc"
+#include "web_open_in_tests.inc"
 #include "snippet_tests.inc"
 #include "terminal_vt_tests.inc"
 #include "getting_around_tests.inc"
@@ -12112,6 +12114,7 @@ int main() {
     testPageReload();
     testMultiSelect();
     testWebBookmarks();
+    testWebOpenIn();
     testSnippets();
     testRunnables();
     testSpellCheck();

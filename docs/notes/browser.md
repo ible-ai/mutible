@@ -189,6 +189,68 @@ found through that list.
   the client world over `innerText`, so it is the visible text's, and no
   "2 of 5" (WebKit does not say which match it is on).
 
+## Pages in another browser (browser.open-in, Mac)
+
+- **The setting** (2026-12-20, for a user whose employer requires a
+  centrally managed Google Chrome for web browsing; `WebOpenIn.{h,cpp}`,
+  `webopenin:*`, `BrowserOpenIn.{h,mm}`, `make guitest
+  SUITES=browser_open_in`): `browser.open-in` is `mutible` (or unset) for
+  the pane, `default` for the Mac's default browser, or an app by name,
+  bundle id or path (`WebOpenIn::parse`). A name is looked for in
+  ~/Applications, /Applications, /Applications/Utilities and the system's
+  two, then by `knownBundleId` (chrome, safari, firefox, edge, brave, arc,
+  chromium) through Launch Services; `MCBrowserOpenIn appURL` looks it up
+  at each open, so installing the app needs no relaunch.
+- **The rule** (`WebOpenIn::goesOutside`, one function for every port):
+  only http and https go out. What the user opens from anywhere but the
+  pane (`From::Outside`) goes, localhost included; the pane's own bar and
+  links (`From::Pane`) and an agent's `browse` (`From::Agent`) send only
+  pages that are not local (`PageCheck::isLocalAddress`), so file pages,
+  local servers typed in the bar, and the agent page's checks stay in
+  WebKit.
+- **One dispatch**: every entry point asks `MCBrowserOpenIn
+  sendOutside:from:note:` and gives the pane only what comes back; the
+  header lists them (openWebAddressFromTerminal:, which terminal and
+  Markdown links, the Processes panel and `open-url` share;
+  showWebAddresses:focusPage: and openBookmarkFromMenu:, which every
+  bookmark path reaches; AppDelegate's openWebAddressesInBrowserWindow:,
+  which then makes no window; openSessionAddress: and Show Session in
+  Browser; `browse`; and BrowserView's loadString:, bookmark menus,
+  decidePolicyForNavigationAction: and createWebViewWithConfiguration:).
+  EditorController's hook is `paneAddressesOf:from:` (+Bookmarks), whose
+  notes go to the status bar; the pane's go over its address bar. The
+  second half (ROADMAP.md, "Another browser, driven") drives Chrome by
+  AppleScript from the same class.
+- **The pane as a backstop**: while an app is named and found, no main
+  frame navigation to a page that is not local is allowed in the pane. A
+  link followed (LinkActivated) or a GET form goes to the app; anything
+  else (a redirect, a script setting location, back and forward, a
+  restored tab loading on show) is refused and said over the bar. A
+  restored tab is never sent: it would open the browser at every launch.
+  A missing app lets everything load, as before the setting.
+- **What stays the pane's**: find in the page, reload on save
+  (`BrowserReload`) and the agent's `page` reads apply to the pages the
+  pane still has (files, local servers typed there, the agent's local
+  pages); a page sent out has none of them until the second half. `browse`
+  of a remote page answers `"page": "outside", "app": ...` at once (no
+  `--wait` load) and the CLI says on stderr that `page` cannot read it;
+  the app is opened without `activates`, so an agent never takes the
+  user's keyboard. `open-url` answers `"page": "outside"` too.
+- **BROWSER without the app**: `mutible-cli open-url` reads the settings
+  file itself (`openInChoice`, `$MUTIBLE_SETTINGS` else
+  ~/.config/mutible/settings.conf). While it names an app every address
+  goes to the running mutible (not only local ones, as with the pane),
+  which sends it out with the same fallback; with no mutible answering it
+  runs `/usr/bin/open -a NAME` (`-b ID`; `WebOpenIn::openArguments`) and,
+  should that fail, plain `open`. `MUTIBLE_OPEN_FALLBACK` gets the same
+  arguments, so the suite's recorder sees `-a Fake Browser URL`.
+- **Checks**: the harness swizzles `openURLs:withApplicationAtURL:
+  configuration:completionHandler:` (`MCGuiOpenedInApps`: url, app,
+  activates), so nothing launches. The suite's app is an empty
+  `~/Applications/Fake Browser.app` folder in the scratch home, found by
+  name; nothing it sends out loads, and the pane loads only files and
+  127.0.0.1's discard port.
+
 ## Traps
 
 Each trap's first sentence, in the order it appears above; the whole
@@ -198,4 +260,5 @@ text is in place in its section.
 - The browser pane: sessions, tabs, bookmarks, the address bar, find: Harness traps: a Command key in a focused web view goes to the page and comes back to the menus a moment later (wait for it);
 - Pages follow their files: never reload a page that is loading; its `URL` is already the next page's, and the reload cancels that navigation.
 - Bookmarks per workspace: `revealPath:andOpen:NO` widens the tree's focus and, for a hidden `.mutible` path, selects the folder where the way ends; a saved bookmark is revealed only when the tree shows it, with `widen:NO`.
+- Pages in another browser: a restored tab's remote page is refused in the pane, never sent to the app, or the browser would open at every launch.
 - Bookmarks per workspace (Linux): GtkPopoverMenu names a submenu's page by its label and opens the first of two alike, so Shared > Reading > Move to This Workspace showed Shared's own list: a label met again in one menu gets zero-width spaces after it.

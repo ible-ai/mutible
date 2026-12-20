@@ -407,7 +407,9 @@ const Help kHelp[] = {
      "    was (the pane's switcher shows Yours and Agent). Takes http, https\n"
      "    and file addresses, host:port (as http) and paths of files; it never\n"
      "    searches. With --wait it returns when the page has loaded, or after\n"
-     "    15 seconds, and prints JSON: url, status (HTTP), title, loading.\n"},
+     "    15 seconds, and prints JSON: url, status (HTTP), title, loading.\n"
+     "    While browser.open-in names another browser, a page that is not\n"
+     "    local opens there instead, and `page` cannot read it.\n"},
     {"open-url",
      "mutible open-url <url>\n"
      "    What BROWSER names in mutible's terminals, so a program that opens a\n"
@@ -416,8 +418,10 @@ const Help kHelp[] = {
      "    *.localhost, 0.0.0.0, a file) loads in the browser pane of the\n"
      "    terminal's window, the user's page, without taking the keyboard;\n"
      "    any other address, or any address when mutible does not answer,\n"
-     "    goes to the default browser through /usr/bin/open. Never starts\n"
-     "    mutible. With several arguments the last is the address.\n"},
+     "    goes to the default browser through /usr/bin/open. While\n"
+     "    browser.open-in names another browser, every address goes there\n"
+     "    (through mutible, or `open -a` when it does not answer). Never\n"
+     "    starts mutible. With several arguments the last is the address.\n"},
     {"page",
      "mutible page --url | --text | --console [--since SEQ] | --reload [--wait]\n"
      "              | --screenshot OUT.png [--full] [--overwrite]   [--yours]\n"

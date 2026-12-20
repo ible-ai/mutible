@@ -106,6 +106,18 @@ void MCControlRegisterPageCommands(Dispatcher &d, id<MCControlAppHost> hostIn) {
         }
         EditorController *c = MCControlTarget(weakHost, a, nil, error);
         if (!c) { respond(Result::failure(error)); return; }
+        // While browser.open-in names another browser, a page that is not
+        // local goes there (BrowserOpenIn.h): nothing loads in the agent
+        // page, so `page` has nothing of it to read.
+        if (![c paneAddressesOf:@[ @(url.c_str()) ] from:MCWebFromAgent].count) {
+            Json out = Json::object();
+            out.set("window", (int)MCControlWindowID(c));
+            out.set("page", "outside");
+            out.set("app", U([MCBrowserOpenIn appLabel]));
+            out.set("url", url);
+            respond(Result::success(out));
+            return;
+        }
         BrowserView *b = [c agentBrowserPane];
         MCPageProbe *probe = [b openAgentPage];
         WKNavigation *nav = [b loadInAgentPage:@(url.c_str())];

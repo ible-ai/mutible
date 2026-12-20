@@ -238,6 +238,7 @@ static BOOL MCSessionBrowserEditableChoice(void) {
 // pane made and shown if need be, a tab already at the address shown again,
 // else a new one, the keyboard left where it was.
 - (void)openSessionAddress:(NSString *)url {
+    if (![self paneAddressesOf:@[ url ] from:MCWebFromOutside].count) return;
     [self agentBrowserPane];
     [self keepKeyboardDuring:^{ [self.browser openAddresses:@[ url ]]; }];
 }
@@ -329,8 +330,18 @@ static BOOL MCSessionBrowserEditableChoice(void) {
     MCSessionBrowser *b = [self startedSessionBrowser:editable];
     if (!b) return;
     NSURL *url = [NSURL URLWithString:[b newLink]];
+    // The default browser, or the one browser.open-in names (BrowserOpenIn.h).
     if (MCSessionBrowserOpener) MCSessionBrowserOpener(url);
-    else [NSWorkspace.sharedWorkspace openURL:url];
+    else if (url && [MCBrowserOpenIn sendOutside:@[ url.absoluteString ] from:MCWebFromOutside
+                                            note:nil].count) {
+        [NSWorkspace.sharedWorkspace openURL:url];
+        if ([MCBrowserOpenIn namesApp]) {
+            [self flashStatus:[NSString stringWithFormat:@"browser.open-in: “%@” was not found, "
+                                                         @"so the default browser opened the page",
+                                                         [MCBrowserOpenIn appLabel]]];
+            return;
+        }
+    }
     [self flashStatus:editable
                           ? @"The session's page opened in the browser; it can edit this window's files, "
                             @"and opens only on this Mac."

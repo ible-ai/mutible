@@ -44,6 +44,20 @@ says what each built and what is left.
 
 ## For daily work on the Mac
 
+- **Another browser, driven** (browser.open-in, the first half done
+  2026-12-20; `docs/notes/browser.md`, "Pages in another browser"). Web
+  addresses already go to the app the setting names. The second half
+  drives Google Chrome through its AppleScript dictionary from
+  `MCBrowserOpenIn` (mac/src/BrowserOpenIn.h, the one place every address
+  passes): one tab of its own reused for a workspace's pages rather than a
+  new tab each time, that tab reloaded when its files change on disk as
+  the pane's pages are (`PageReload` already says which files a page
+  follows), and its window placed beside mutible's. Agents' `mutible page`
+  reads of a page sent there (Chrome's `execute javascript`) would be part
+  of it. **Linux**: the GTK port has no browser.open-in yet; the core's
+  `WebOpenIn` (the rule, the setting read) is shared, and the port would
+  open with GIO's `g_app_info_launch_default_for_uri` or the named
+  app's desktop file.
 - **The panels' font sizes** (the owner's, 2026-11-30: "many things show
   poorly-sized fonts", the Agents panel's tiny beside the others). The core
   has the keys (`Settings::fontSize(FontElement, platformDefault)`,
