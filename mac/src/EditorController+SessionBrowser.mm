@@ -332,8 +332,7 @@ static BOOL MCSessionBrowserEditableChoice(void) {
     NSURL *url = [NSURL URLWithString:[b newLink]];
     // The default browser, or the one browser.open-in names (BrowserOpenIn.h).
     if (MCSessionBrowserOpener) MCSessionBrowserOpener(url);
-    else if (url && [MCBrowserOpenIn sendOutside:@[ url.absoluteString ] from:MCWebFromOutside
-                                            note:nil].count) {
+    else if (url && [self paneAddressesOf:@[ url.absoluteString ] from:MCWebFromOutside].count) {
         [NSWorkspace.sharedWorkspace openURL:url];
         if ([MCBrowserOpenIn namesApp]) {
             [self flashStatus:[NSString stringWithFormat:@"browser.open-in: “%@” was not found, "

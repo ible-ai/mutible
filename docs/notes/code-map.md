@@ -227,7 +227,9 @@ goes here first, with tests; the GUI only displays it.
   `WebBookmark` (web bookmarks as .url and .webloc files: reading, writing,
   names, which addresses may open), `WebOpenIn` (browser.open-in: the
   setting read, which addresses go to another browser, where a named app
-  may be).
+  may be), `WebDrive` (browser.open-in.drive: the Chromium family's
+  AppleScript written and answered, a tab per window kept and reloaded,
+  a window placed beside mutible's).
 
 ### The Mac app (`mac/src`, Objective-C++)
 
@@ -289,7 +291,9 @@ goes here first, with tests; the GUI only displays it.
   reloading when their files change: an FSEvents stream with file events
   on the folders `PageReload` names, the place kept), `BrowserOpenIn` (browser.open-in's
   dispatch: every web address the pane would open passes it, and those
-  `WebOpenIn` sends out go to the named app through NSWorkspace), `Bookmarks` (the bookmark folder,
+  `WebOpenIn` sends out go to the named app through NSWorkspace, or to
+  `BrowserDriver`, which runs `WebDrive`'s scripts with NSAppleScript off
+  the main thread and watches the folders of the pages sent out), `Bookmarks` (the bookmark folder,
   reading and writing bookmark files), `TabStrip`, `Search` (Find in Folder and
   TODOs window), `GitPanel`, `ChangeReviewPage` (every uncommitted change in
   one tab), `GitGutter` (change bars), `StatusBranchItem` (the status

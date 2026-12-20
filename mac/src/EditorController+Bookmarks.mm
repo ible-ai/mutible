@@ -39,9 +39,11 @@ static BOOL gOpenBookmarkAsText = NO;
 
 - (NSArray<NSString *> *)paneAddressesOf:(NSArray<NSString *> *)urls from:(MCWebFrom)from {
     __weak EditorController *weakSelf = self;
-    return [MCBrowserOpenIn sendOutside:urls from:from note:^(NSString *note) {
-        [weakSelf flashStatus:note];
-    }];
+    return [MCBrowserOpenIn sendOutside:urls
+                                   from:from
+                              workspace:self.hasNoFolder ? nil : self.rootPath
+                                 window:self.window
+                                   note:^(NSString *note) { [weakSelf flashStatus:note]; }];
 }
 
 - (void)showWebAddresses:(NSArray<NSString *> *)urls focusPage:(BOOL)focus {

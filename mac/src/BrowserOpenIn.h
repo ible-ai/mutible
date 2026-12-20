@@ -22,7 +22,10 @@
 //
 // An app that cannot be found leaves every address to the pane, and
 // `note` says so. Opening is asynchronous; an app that fails to open one
-// is said through `note` too, later, on the main thread.
+// is said through `note` too, later, on the main thread. A browser of the
+// Chromium family is driven through its AppleScript dictionary
+// (browser.open-in.drive, BrowserDriver.h): one tab per window, reused and
+// reloaded; refused, it is opened as any other app is.
 #import <Cocoa/Cocoa.h>
 
 typedef NS_ENUM(NSInteger, MCWebFrom) {
@@ -33,7 +36,16 @@ typedef NS_ENUM(NSInteger, MCWebFrom) {
 
 @interface MCBrowserOpenIn : NSObject
 // Of `urls`, those the pane is to take; the others went to the app (or,
-// when the app is missing, none did and `note` was told).
+// when the app is missing, none did and `note` was told). `workspace` (the
+// window's folder) and `window` are the window that asked, nil for none:
+// a browser driven by AppleScript (BrowserDriver.h) keeps a tab for each
+// folder and may place its window beside `window`.
++ (NSArray<NSString *> *)sendOutside:(NSArray<NSString *> *)urls
+                                from:(MCWebFrom)from
+                           workspace:(NSString *)workspace
+                              window:(NSWindow *)window
+                                note:(void (^)(NSString *note))note;
+// The same with no window: `mutible https://...` from outside.
 + (NSArray<NSString *> *)sendOutside:(NSArray<NSString *> *)urls
                                 from:(MCWebFrom)from
                                 note:(void (^)(NSString *note))note;

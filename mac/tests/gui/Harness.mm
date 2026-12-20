@@ -73,6 +73,8 @@ static NSMutableArray<NSString *> *gAlerts;
 static NSMutableArray<NSString *> *gSheets;
 static NSMutableArray<NSURL *> *gOpenedURLs;
 static NSMutableArray<NSDictionary *> *gOpenedInApps;
+static NSMutableArray<NSString *> *gAppleScripts;   // under @synchronized(NSAppleScript.class)
+static NSString * (^gAppleScriptAnswer)(NSString *source, int *error);
 static NSString *gLastInformative;
 static __weak NSWindow *gLastSheetWindow;
 static __weak NSWindow *gKeyWindow;
@@ -312,6 +314,12 @@ NSArray<NSString *> *MCGuiAlertsShown(void) { return [gAlerts copy] ?: @[]; }
 NSArray<NSString *> *MCGuiSheetsShown(void) { return [gSheets copy] ?: @[]; }
 NSArray<NSURL *> *MCGuiOpenedURLs(void) { return [gOpenedURLs copy] ?: @[]; }
 NSArray<NSDictionary *> *MCGuiOpenedInApps(void) { return [gOpenedInApps copy] ?: @[]; }
+NSArray<NSString *> *MCGuiAppleScripts(void) {
+    @synchronized(NSAppleScript.class) { return [gAppleScripts copy] ?: @[]; }
+}
+void MCGuiSetAppleScriptAnswer(NSString * (^answer)(NSString *source, int *error)) {
+    @synchronized(NSAppleScript.class) { gAppleScriptAnswer = answer; }
+}
 NSString *MCGuiLastAlertInformative(void) { return gLastInformative ?: @""; }
 NSWindow *MCGuiLastSheetWindow(void) { return gLastSheetWindow; }
 
@@ -1221,6 +1229,33 @@ static void InstallSwizzles(void) {
                                        @"activates": @(cfg ? cfg.activates : YES)}];
         if (handler)
             dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{ handler(nil, nil); });
+    });
+    // No AppleScript runs (browser.open-in.drive): its source is recorded
+    // and the suite's block answers, so no Apple Event reaches an app and
+    // no Automation prompt can show.
+    Replace(NSAppleScript.class, @selector(executeAndReturnError:),
+            ^NSAppleEventDescriptor *(NSAppleScript *script, NSDictionary *__autoreleasing *info) {
+        NSString *source = script.source ?: @"";
+        NSString * (^answer)(NSString *, int *) = nil;
+        @synchronized(NSAppleScript.class) {
+            if (!gAppleScripts) gAppleScripts = [NSMutableArray array];
+            [gAppleScripts addObject:source];
+            answer = gAppleScriptAnswer;
+        }
+        int error = -1743;
+        NSString *text = answer ? answer(source, &error) : nil;
+        if (answer && text && error == 0) return [NSAppleEventDescriptor descriptorWithString:text];
+        if (error == 0) error = -2700;
+        if (info)
+            *info = @{NSAppleScriptErrorNumber: @(error),
+                      NSAppleScriptErrorMessage: @"refused by the GUI checks' harness"};
+        return nil;
+    });
+    Replace(NSAppleScript.class, @selector(compileAndReturnError:),
+            ^BOOL(NSAppleScript *script, NSDictionary *__autoreleasing *info) {
+        (void)script;
+        if (info) *info = @{NSAppleScriptErrorNumber: @(-2700)};
+        return NO;
     });
 }
 

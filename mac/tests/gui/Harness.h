@@ -15,8 +15,9 @@
 //     orderWindow:relativeTo:, ...), activation, the activation policy
 //     (always Prohibited), child windows, NSAlert's runModal (answered from
 //     MCGuiAnswerAlerts, else the first button), the general pasteboard (a
-//     private one) and NSWorkspace's openURL: and openURLs:withApplicationAtURL:
-//     configuration:completionHandler: are swizzled. keyWindow,
+//     private one), NSWorkspace's openURL: and openURLs:withApplicationAtURL:
+//     configuration:completionHandler:, and NSAppleScript's running are
+//     swizzled. keyWindow,
 //     mainWindow and isKeyWindow report the test window (the newest editor
 //     window, or MCGuiSetKeyWindow), since an offscreen window is never key.
 //   - mutible_main runs with the scratch project folder as its argument, so
@@ -178,6 +179,15 @@ NSArray<NSURL *> *MCGuiOpenedURLs(void);
 // swizzled: nothing opens), in order, each as {url: NSURL, app: NSURL of
 // the application, activates: NSNumber}; browser.open-in's way out.
 NSArray<NSDictionary *> *MCGuiOpenedInApps(void);
+// Every AppleScript mutible ran (NSAppleScript's executeAndReturnError:
+// and compileAndReturnError: are swizzled, so no script is compiled or
+// reaches an app: no Apple Event leaves the process), in order, as its
+// source. Their answers come from the block set here, which may run on any
+// thread and gives the script's result as text, or sets *error to an
+// AppleScript error number; with none set every script is refused with
+// -1743, as when the user declines the Automation prompt.
+NSArray<NSString *> *MCGuiAppleScripts(void);
+void MCGuiSetAppleScriptAnswer(NSString * (^answer)(NSString *source, int *error));
 NSWindow *MCGuiLastSheetWindow(void);
 // Writes a file (making folders), UTF-8.
 void MCGuiWriteFile(NSString *path, NSString *text);

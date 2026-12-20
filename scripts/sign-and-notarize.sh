@@ -21,7 +21,11 @@ make app RELEASE=1   # no demo scenes or benchmark (Makefile, RELEASE)
 
 # Sign with the hardened runtime (required for notarization). Mutible uses no
 # private APIs, so no special entitlements are needed; if a future change needs
-# one, add --entitlements scripts/entitlements.plist here.
+# one, add --entitlements scripts/entitlements.plist here. One already would:
+# browser.open-in.drive sends Apple Events from the app itself (NSAppleScript,
+# mac/src/BrowserDriver.mm), which the hardened runtime refuses without
+# com.apple.security.automation.apple-events. The Makefile's own signing has
+# no hardened runtime, so the builds people install need none.
 codesign --force --deep --options runtime --timestamp \
     --sign "$DEV_ID" Mutible.app
 codesign --verify --strict --verbose=2 Mutible.app

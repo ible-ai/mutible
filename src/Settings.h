@@ -649,6 +649,16 @@ public:
     // browser.open-in: where web addresses open, as written (WebOpenIn.h
     // reads it); empty for the browser pane ("mutible").
     const std::string& browserOpenIn() const { return browserOpenIn_; }
+    // browser.open-in.drive: whether the browser browser.open-in names is
+    // driven through its AppleScript dictionary (WebDrive.h): Auto for the
+    // Chromium family by bundle id, On for any app as one of them, Off for
+    // a plain open of every address.
+    enum class BrowserDrive { Auto, On, Off };
+    BrowserDrive browserDrive() const { return browserDrive_; }
+    // browser.open-in.place: where a window the driven browser opens for a
+    // workspace goes; Beside puts it beside mutible's window (WebDrive.h).
+    enum class BrowserPlace { Off, Beside };
+    BrowserPlace browserPlace() const { return browserPlace_; }
     // control.page-input: whether `mutible page --paste` may type Cmd+A and
     // Cmd+V into the field the user clicked into on the agent page (off by
     // default; PageCheck.h).
@@ -761,6 +771,8 @@ private:
     bool pageAnyOrigin_ = false;
     std::string browserBookmarks_;
     std::string browserOpenIn_;
+    BrowserDrive browserDrive_ = BrowserDrive::Auto;
+    BrowserPlace browserPlace_ = BrowserPlace::Off;
     bool pageInput_ = false;
 
     bool apply(const std::string& key, const std::string& value,
