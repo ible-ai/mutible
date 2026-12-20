@@ -554,12 +554,21 @@ void Stream::claudeLine(const Json& j) {
 
 namespace {
 
-// The first of `keys` a tool's parameters have as a string. Antigravity's
-// tools name theirs in their own way (view_file's AbsolutePath,
-// grep_search's Query, run_command's CommandLine), so several spellings.
+// The first of `keys` a tool's parameters have as a string, the key's case
+// ignored. Antigravity's tools name theirs in their own way (1.1.22's
+// read_file has Path, its docs' view_file AbsolutePath, grep_search Query,
+// run_command CommandLine), so several spellings.
 std::string param(const Json& params, std::initializer_list<const char*> keys) {
+    if (!params.isObject()) return "";
     for (const char* k : keys)
-        if (params[k].isString() && !params[k].asString().empty()) return params[k].asString();
+        for (const auto& kv : params.items()) {
+            if (!kv.second.isString() || kv.second.asString().empty()) continue;
+            const std::string& n = kv.first;
+            bool same = n.size() == std::char_traits<char>::length(k);
+            for (size_t i = 0; same && i < n.size(); i++)
+                same = std::tolower((unsigned char)n[i]) == std::tolower((unsigned char)k[i]);
+            if (same) return kv.second.asString();
+        }
     return "";
 }
 
@@ -571,8 +580,8 @@ std::string describeAntigravityTool(const std::string& name, const Json& given) 
         Json parsed;
         if (Json::parse(given.asString(), parsed)) params = parsed;
     }
-    const std::string file = param(params, {"AbsolutePath", "TargetFile", "file_path", "path",
-                                            "FilePath", "absolute_path", "target_file"});
+    const std::string file = param(params, {"Path", "AbsolutePath", "TargetFile", "file_path",
+                                            "FilePath", "absolute_path", "target_file", "File"});
     const std::string query = param(params, {"Query", "query", "Pattern", "pattern", "SearchQuery"});
     const std::string dir = param(params, {"DirectoryPath", "SearchDirectory", "SearchPath",
                                            "directory", "dir_path"});
@@ -582,7 +591,7 @@ std::string describeAntigravityTool(const std::string& name, const Json& given) 
     auto has = [&](const char* w) { return n.find(w) != std::string::npos; };
     if (has("view_file") || has("read_file") || has("view_code_item"))
         return file.empty() ? "Reading a file" : "Reading " + fileName(file);
-    if (has("write") || has("replace") || has("edit"))
+    if (has("write") || has("replace") || has("edit") || has("sed_file"))
         return file.empty() ? "Changing a file" : "Changing " + fileName(file);
     if (has("grep") || has("search"))
         return query.empty() ? "Searching the project" : "Searching for " + shortened(query, 40);
@@ -608,7 +617,9 @@ void Stream::antigravityLine(const Json& j) {
         const Json& st = j["step_update"];
         const std::string type = st["step_type"].asString();
         const long index = (long)st["step_index"].asInt(-1);
-        const bool stepDone = st["state"].asString() == "DONE";
+        // ACTIVE while it works; DONE, or ERROR for a tool that failed or
+        // was refused (1.1.22: a denied run_command, tool_info.error).
+        const bool stepActive = st["state"].asString() == "ACTIVE";
         if (type == "agent_response" || (type.empty() && st["text_delta"].isString())) {
             // A new response step: what an earlier one said gives way, as
             // a later Claude turn's text does.
@@ -616,21 +627,20 @@ void Stream::antigravityLine(const Json& j) {
                 step_ = index;
                 setText("");
             }
+            // Every line's text_delta, the DONE line's too, is a piece
+            // that follows the last: agy 1.1.22's DONE line carries only
+            // the step's last piece (a "\n"), never the whole text.
             const std::string d = st["text_delta"].asString();
             if (!d.empty()) {
                 setActivity("");
-                // A step's last line may carry its whole text again.
-                if (stepDone && d.size() >= text_.size() && d.compare(0, text_.size(), text_) == 0)
-                    setText(d);
-                else
-                    setText(text_ + d);
+                setText(text_ + d);
                 lastText_ = text_;
             }
         } else if (type == "tool") {
             const Json& info = st["tool_info"];
             std::string name = info["name"].asString();
             if (name.empty()) name = st["tool_name"].asString();
-            setActivity(stepDone ? "" : describeAntigravityTool(name, info["parameters"]));
+            setActivity(stepActive ? describeAntigravityTool(name, info["parameters"]) : "");
         }
     } else if (event == "result") {
         const Json& r = j["result"];
@@ -640,6 +650,19 @@ void Stream::antigravityLine(const Json& j) {
         result_ = r["response"].asString();
         const Json& err = r["error"];
         errorText_ = err.isString() ? err.asString() : err["message"].asString();
+        // What agy refused without asking: -p cannot ask, so a tool that
+        // needs a permission is denied (1.1.22: [{"action":"command",
+        // "display_name":"Bash"}], status still SUCCESS). With no answer
+        // besides, the run failed for the bar's purposes.
+        denied_.clear();
+        for (const Json& d : r["denied_actions"].elements()) {
+            std::string a = d.isString() ? d.asString() : d["action"].asString();
+            if (a.empty()) a = d["display_name"].asString();
+            if (!a.empty() && std::find(denied_.begin(), denied_.end(), a) == denied_.end())
+                denied_.push_back(a);
+        }
+        if (!failed_ && !denied_.empty() && trim(result_).empty() && trim(lastText_).empty())
+            failed_ = true;
         setActivity("");
         changed_ = true;
     }
@@ -656,6 +679,18 @@ std::string Stream::error() const {
     const std::string agent = AgentHarness::info(kind_).name;
     if (failed_ && kind_ == AgentHarness::Kind::Antigravity) {
         if (!trim(errorText_).empty()) return trim(errorText_);
+        if (!denied_.empty()) {
+            std::string what;
+            for (size_t i = 0; i < denied_.size(); i++) {
+                const std::string w = denied_[i] == "command" ? "run a command"
+                                      : denied_[i] == "edit" || denied_[i] == "write"
+                                          ? "change a file"
+                                          : "use " + denied_[i];
+                what += i == 0 ? w : (i + 1 == denied_.size() ? " and " : ", ") + w;
+            }
+            return agent + " gave no answer: it was not allowed to " + what +
+                   ", which it cannot ask about when the bar runs it.";
+        }
         if (subtype_ == "CANCELED" || subtype_ == "INTERRUPTED")
             return agent + " stopped: the run was " + lowerWord(subtype_) + ".";
         if (subtype_ == "WAITING")

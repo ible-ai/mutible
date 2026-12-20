@@ -4,9 +4,13 @@
 // Antigravity, and its @-mentions). Included after agent_task_tests.inc,
 // whose agentTaskShellOutput it uses.
 //
-// tests/fixtures/antigravity/stream holds agy's stream-json as its docs
-// (antigravity.google/docs/cli/headless) give the shapes: written to them,
-// not recorded from a run.
+// tests/fixtures/antigravity/stream holds agy's stream-json: read.jsonl
+// recorded from agy 1.1.22 (`agy --output-format stream-json --sandbox -p
+// "Read a.py and say what it prints. Change nothing."`, its folder's path
+// made neutral), denied.jsonl from the same version with --mode
+// accept-edits ("Change a.py to print hello instead of hi, then run
+// python3 a.py to check it.": edit_file went through, run_command was
+// refused, since -p cannot ask), the others written in their shapes.
 
 #include "ClaudeHooks.h"
 
@@ -199,7 +203,10 @@ static void testAgentHarness() {
         const std::string edit = slurp("tests/fixtures/antigravity/stream/edit.jsonl");
         const std::string answer = slurp("tests/fixtures/antigravity/stream/answer.jsonl");
         const std::string error = slurp("tests/fixtures/antigravity/stream/error.jsonl");
-        CHECK(!edit.empty() && !answer.empty() && !error.empty());
+        const std::string read = slurp("tests/fixtures/antigravity/stream/read.jsonl");
+        const std::string denied = slurp("tests/fixtures/antigravity/stream/denied.jsonl");
+        CHECK(!edit.empty() && !answer.empty() && !error.empty() && !read.empty() &&
+              !denied.empty());
         const std::string want =
             "<<<<<<< SEARCH\n    return x * 2\n=======\n    return x * 3\n>>>>>>> REPLACE\n";
         // A byte at a time: the first step's text, the tool step as the
@@ -217,7 +224,7 @@ static void testAgentHarness() {
             CHECK(st.sawJson() && st.done() && !st.failed());
             CHECK(st.reply() == want);
             CHECK(std::find(texts.begin(), texts.end(), "I'll look at ") != texts.end());
-            CHECK(std::find(texts.begin(), texts.end(), "I'll look at the helper first.") != texts.end());
+            CHECK(std::find(texts.begin(), texts.end(), "I'll look at the helper first.\n") != texts.end());
             CHECK(std::find(acts.begin(), acts.end(), "Reading util.py") != acts.end());
             CHECK(std::find(texts.begin(), texts.end(), "<<<<<<< SEARCH\n    return x") != texts.end());
             CHECK(st.text() == want && st.activity().empty());
@@ -233,17 +240,86 @@ static void testAgentHarness() {
             for (size_t i = 0; i < edit.size(); i += 97) st2.feed(edit.substr(i, 97));
             CHECK(st2.reply() == want);
         }
-        // A step's DONE line with the whole text again is not doubled.
+        // A step's DONE line carries its last piece, added like the rest:
+        // the bar shows the whole answer before the result comes.
         {
             Stream st(Kind::Antigravity);
             st.feed(answer.substr(0, answer.find("{\"event\":\"result\"")));
-            CHECK(st.text() == "It doubles its argument." && !st.done());
+            CHECK(st.text() == "It doubles its argument.\n" && !st.done());
             st.finish();
-            CHECK(st.reply() == "It doubles its argument.");
+            CHECK(st.reply() == "It doubles its argument.\n");
             CHECK(st.error() == "Antigravity stopped before it finished its answer.");
             Stream all(Kind::Antigravity);
             all.feed(answer);
-            CHECK(all.done() && all.reply() == "It doubles its argument." && all.error().empty());
+            CHECK(all.done() && all.reply() == "It doubles its argument.\n" && all.error().empty());
+            // A last piece that happens to start with the text so far is
+            // still a piece, not the whole text again.
+            Stream again(Kind::Antigravity);
+            again.feed("{\"event\":\"step_update\",\"step_update\":{\"step_index\":1,\"state\":"
+                       "\"ACTIVE\",\"step_type\":\"agent_response\",\"text_delta\":\"ab\"}}\n"
+                       "{\"event\":\"step_update\",\"step_update\":{\"step_index\":1,\"state\":"
+                       "\"DONE\",\"step_type\":\"agent_response\",\"text_delta\":\"abc\"}}\n");
+            CHECK(again.text() == "ababc");
+        }
+        // agy 1.1.22's own run: a response step with no text (it only
+        // called a tool), read_file with Path named in the bar, then the
+        // answer in seven pieces, the last on the DONE line; every text
+        // the bar showed is a start of the answer, and the last is all of
+        // it, the result's response too.
+        {
+            const std::string whole =
+                "[a.py](file:///Users/user/Code/demo/a.py) prints:\n\n```\nhi\n```\n\nNo files were "
+                "changed.\n";
+            Stream st(Kind::Antigravity);
+            std::vector<std::string> texts, acts;
+            for (char c : read)
+                if (st.feed(std::string(1, c))) {
+                    texts.push_back(st.text());
+                    acts.push_back(st.activity());
+                }
+            st.finish();
+            CHECK(st.done() && !st.failed() && st.error().empty());
+            CHECK(std::find(acts.begin(), acts.end(), "Reading a.py") != acts.end());
+            bool prefixes = !texts.empty();
+            for (const std::string &t : texts) prefixes = prefixes && whole.compare(0, t.size(), t) == 0;
+            CHECK(prefixes);
+            CHECK(st.text() == whole && st.reply() == whole && st.activity().empty());
+            // Cut before the result: the bar still has the whole answer.
+            Stream cut(Kind::Antigravity);
+            cut.feed(read.substr(0, read.find("{\"event\":\"result\"")));
+            cut.finish();
+            CHECK(cut.reply() == whole && !cut.done());
+        }
+        // agy 1.1.22's edit and refused command: edit_file named as a
+        // change, the refused step (state ERROR) clears the activity, and
+        // a result with no response and denied_actions is a failure that
+        // says what was refused, not "gave no answer".
+        {
+            Stream st(Kind::Antigravity);
+            std::vector<std::string> acts;
+            for (char c : denied)
+                if (st.feed(std::string(1, c))) acts.push_back(st.activity());
+            st.finish();
+            CHECK(std::find(acts.begin(), acts.end(), "Reading a.py") != acts.end());
+            CHECK(std::find(acts.begin(), acts.end(), "Changing a.py") != acts.end());
+            CHECK(std::find(acts.begin(), acts.end(), "Running python3 a.py") != acts.end());
+            CHECK(st.activity().empty());
+            CHECK(st.done() && st.failed());
+            CHECK(st.denied() == std::vector<std::string>{"command"});
+            CHECK(st.error() == "Antigravity gave no answer: it was not allowed to run a command, "
+                                "which it cannot ask about when the bar runs it.");
+            // With an answer besides, the answer stands.
+            Stream withText(Kind::Antigravity);
+            withText.feed(
+                "{\"event\":\"result\",\"result\":{\"status\":\"SUCCESS\",\"response\":\"Done.\","
+                "\"denied_actions\":[{\"action\":\"command\"},{\"action\":\"browser\"}]}}\n");
+            CHECK(!withText.failed() && withText.reply() == "Done." && withText.denied().size() == 2);
+            Stream two(Kind::Antigravity);
+            two.feed("{\"event\":\"result\",\"result\":{\"status\":\"SUCCESS\",\"response\":\"\","
+                     "\"denied_actions\":[{\"action\":\"command\"},{\"action\":\"browser\"}]}}\n");
+            CHECK(two.failed() && two.error() == "Antigravity gave no answer: it was not allowed to "
+                                                 "run a command and use browser, which it cannot ask "
+                                                 "about when the bar runs it.");
         }
         // An error result: its message, not the JSON.
         {
@@ -277,6 +353,9 @@ static void testAgentHarness() {
             CHECK(act("find_by_name", "{\"Pattern\":\"*.py\"}") == "Looking for *.py");
             CHECK(act("list_dir", "{\"DirectoryPath\":\"/p/src\"}") == "Listing src");
             CHECK(act("view_file", "\"{\\\"AbsolutePath\\\":\\\"/p/a.cpp\\\"}\"") == "Reading a.cpp");
+            CHECK(act("read_file", "{\"Path\":\"/p/b.py\"}") == "Reading b.py");
+            CHECK(act("read_file", "{\"path\":\"/p/c.py\"}") == "Reading c.py");
+            CHECK(act("sed_file", "{\"Path\":\"/p/d.py\"}") == "Changing d.py");
             CHECK(act("replace_file_content", "{\"TargetFile\":\"/p/a.cpp\"}") == "Changing a.cpp");
             CHECK(act("run_command", "{\"CommandLine\":\"make test\"}") == "Running make test");
             CHECK(act("mcp_thing", "{}") == "Using mcp_thing");

@@ -185,27 +185,46 @@ found through that list.
   agy's stream (below).
 - **agy 1.1.22, as read** from `--help` (and `agy help <sub>`) and
   antigravity.google/docs/cli (headless, modes, permissions, reference,
-  at-mentions); no real session was run for this change (a sandboxed
-  session was refused), so the stream's shapes are the docs': one JSON
-  object a line named by `"event"`, the payload under the same key:
-  `init` (`init.permission_mode`: `request-review`, or `always-proceed`
-  under --dangerously-skip-permissions), `step_update` (`step_index`,
-  `state` ACTIVE|DONE, `step_type` user_input|agent_response|tool|
-  checkpoint, `tool_name`, `text_delta`, `tool_info {name, parameters,
-  output, error {type, message}}`), `result` (`status` SUCCESS|ERROR|
-  CANCELED|INTERRUPTED|INVALID|WAITING|RUNNING, `response`, `error`,
-  `duration_seconds`, `num_turns`, `usage`). The parser takes a response
-  step's deltas as its text (a new step's text replaces the last, as a
-  later Claude turn's does; a DONE line that repeats the whole text is not
-  doubled), a tool step as the activity (Antigravity's own tool names and
-  parameter spellings: view_file AbsolutePath, grep_search Query,
-  run_command CommandLine, replace_file_content TargetFile; changes and
-  commands are named too, since nothing holds agy to reading), and the
-  result's `response` as the reply, any other status a failure with
-  `error` (a string or `{message}`). Fixtures:
-  `tests/fixtures/antigravity/stream`, written to those shapes. **Check
-  them against a real `agy -p --output-format stream-json` once one can be
-  run**, and record its version here.
+  at-mentions), **then checked against two real runs** the owner made
+  (2026-12-20; copies, paths made neutral, in
+  `tests/fixtures/antigravity/stream`: `read.jsonl`, `agy
+  --output-format stream-json --sandbox -p "Read a.py ..."`, and
+  `denied.jsonl`, `--mode accept-edits -p "Change a.py ..., then run
+  python3 a.py"`). The stream: one JSON object a line named by
+  `"event"`, the payload under the same key: `init` (`init.cwd`,
+  `init.tools`, `init.permission_mode`: `request-review` in both runs,
+  even under --mode accept-edits), `step_update` (`step_index`, `state`
+  ACTIVE|DONE|ERROR, `step_type` user_input|agent_response|tool,
+  `tool_name`, `text_delta`, `duration_seconds`, `usage`, `tool_info
+  {name, parameters, output, error {type, message}}`), `result`
+  (`status` SUCCESS|ERROR|..., `response`, `error`, `duration_seconds`,
+  `num_turns`, `usage`, `denied_actions [{action, display_name}]`).
+  What the runs showed that the docs did not: **a response step's DONE
+  line carries only its last piece** (`"\n"`), not the whole text, so
+  every `text_delta` is appended, the DONE line's too; a step that only
+  thinks and calls a tool has no text at all; the tools in the stream are
+  **`read_file`, `edit_file` and `run_command` with `Path` and
+  `CommandLine`** (init.tools lists view_file, replace_file_content and
+  the rest, which never appeared); a done read has `output` "1 lines, 12
+  bytes"; **a refused tool is `state: ERROR`** with `tool_info.error`,
+  and **`-p` auto-denies any tool that needs a permission it cannot
+  prompt for** (stderr: `jetski: no output produced — a tool required
+  the "command" permission that headless mode cannot prompt for, so it
+  was auto-denied ...`; the result is still SUCCESS, with an empty
+  `response` and `denied_actions`). The parser takes a response step's
+  deltas as its text (a new step's text replaces the last, as a later
+  Claude turn's does), an ACTIVE tool step as the activity (parameters
+  looked up with any case: Path, AbsolutePath, TargetFile, CommandLine,
+  Query, ...; edit_file, sed_file and the replace and write tools are
+  named as changes), any other state clearing it, and the result's
+  `response` as the reply; another status is a failure with `error` (a
+  string or `{message}`), and so is an empty response with
+  `denied_actions` ("Antigravity gave no answer: it was not allowed to
+  run a command, which it cannot ask about when the bar runs it.").
+  `answer.jsonl`, `edit.jsonl` and `error.jsonl` are written in the
+  recorded shapes. **Not yet seen**: a command that ran (its output's
+  shape), a write_to_file or multi-file edit, an ERROR result, a
+  subagent.
 - **The inline agent with agy**: `exec agy --output-format stream-json
   --sandbox -p "$(cat)"` (the prompt is -p's value; MCAgentRun still
   writes it to stdin, and the shell reads it into the argument; at most
@@ -218,7 +237,14 @@ found through that list.
   but in `auto` mode (agy's default where available) workspace edits need
   none. So the prompt asks it to change nothing, `--sandbox` contains its
   commands, and the bar's working line says "Antigravity has no read-only
-  mode: it is asked not to change files, but nothing stops it." Never
+  mode: it is asked not to change files, but nothing stops it." **The
+  note stays until a run shows more** (checked 2026-12-20 against the two
+  recorded runs): -p refused an unsandboxed run_command it could not ask
+  about, but that run had no --sandbox (the bar passes it, and a
+  sandboxed command may need no permission), and its edit went through
+  under --mode accept-edits; no run has yet tried an edit with no --mode,
+  as the bar's does, and an allow rule in agy's settings.json would let
+  either through anyway. Never
   `--dangerously-skip-permissions`.
 - **Terminals**: tasks, Request a Change and Cmd+Return type `agy -i
   '<prompt>'` (or `-i "$(cat <file>)"`); a restart resumes with `agy
