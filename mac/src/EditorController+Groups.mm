@@ -22,6 +22,7 @@
 // (the document stays); closing a group's last tab closes the group.
 #import "EditorController+Private.h"
 #import "EditorController+GroupsIvars.h"
+#import "EditorUrls.h"
 #include "SyntaxHighlighter.h"
 
 // Neither group narrower than this while there is room for both.
@@ -557,6 +558,12 @@ static const NSUInteger kMirrorColorLimit = 2u << 20;
     }
     NSTextView *tv = self.textView;
     [self.window makeFirstResponder:tv];
+    // ⌘-click on a URL opens it from this group too, the editor now laid
+    // out where the press was.
+    if (e.modifierFlags & NSEventModifierFlagCommand) {
+        [self.window layoutIfNeeded];
+        if ([self.textView.urls mouseDown:e]) return;
+    }
     const NSUInteger n = tv.string.length;
     const NSUInteger at = MIN(c, n);
     NSRange sel = NSMakeRange(at, 0);

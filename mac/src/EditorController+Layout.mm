@@ -1,6 +1,7 @@
 // EditorController+Layout.mm — EditorController: window setup, layout and look, the splits and what fills the sidebar, the title.
 #import "EditorController+Private.h"
 #import "EditorConflicts.h"
+#import "EditorUrls.h"
 #import "EditorController+LayoutIvars.h"
 #import "WrapIndentContainer.h"
 #import "PageZoom.h"
@@ -176,6 +177,9 @@
     };
     self.textView.onPreviewDoubleClick = ^BOOL(NSUInteger index, NSPoint point) {
         return [weakSelf editMarkdownAtCharacter:index point:point];
+    };
+    self.textView.urls.onOpen = ^(NSString *address) {
+        [weakSelf openWebAddressFromTerminal:address];
     };
     self.textView.onBlur = ^{ [weakSelf autoSaveOnFocusChange]; };
     self.textView.onDropFiles = ^BOOL(NSArray<NSString *> *paths) {

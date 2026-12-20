@@ -17,7 +17,7 @@
 // claimed in the capture phase, so the text view never sees it (no caret,
 // no selection) and Carets, which take no Ctrl+click, nothing either.
 //
-// The Mac's counterpart, ⌘-click in CodeTextView, is in ROADMAP.md.
+// The Mac's counterpart (⌘-click) is mac/src/EditorUrls.h.
 #pragma once
 
 #include <gtk/gtk.h>

@@ -546,7 +546,8 @@
 - (BrowserView *)agentBrowserPane;
 - (BrowserView *)browserPane;
 // A web address from a terminal (a Cmd+click on a link, or a program
-// through BROWSER and `mutible open-url`): the user's page loads it, the
+// through BROWSER and `mutible open-url`) or from the editor's text (a
+// Cmd+click on a URL, EditorUrls.h): the user's page loads it, the
 // pane shows beside the editor if it was hidden, and the keyboard stays
 // where it was. 0.0.0.0 and [::] are read as localhost
 // (TermLinks::browserAddress).
