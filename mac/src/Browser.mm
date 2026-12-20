@@ -5,6 +5,7 @@
 #import "AppSettings.h"
 #import "Appearance.h"
 #import "Bookmarks.h"
+#import "BrowserOpenIn.h"
 #import "BrowserPages.h"
 #import "BrowserReload.h"
 #import "Keymap.h"
@@ -612,6 +613,22 @@ static const CGFloat kBrowserBarHeight = 36;
         BrowserView *s = weakSelf;
         if (s && s.addressNoticeGeneration == gen) s.addressNotice.hidden = YES;
     });
+}
+
+// browser.open-in (BrowserOpenIn.h): of `urls`, those this pane is to
+// load; the rest went to the browser the setting names, said over the
+// address bar ("Opened in Google Chrome"), as is an app not found.
+- (NSArray<NSString *> *)paneKeeps:(NSArray<NSString *> *)urls from:(MCWebFrom)from {
+    __weak BrowserView *weakSelf = self;
+    NSArray<NSString *> *kept =
+        [MCBrowserOpenIn sendOutside:urls
+                                from:from
+                           workspace:self.folderForAddresses ? self.folderForAddresses() : nil
+                              window:self.window
+                                note:^(NSString *note) { [weakSelf showAddressNotice:note]; }];
+    if (kept.count < urls.count)
+        [self showAddressNotice:[NSString stringWithFormat:@"Opened in %@", [MCBrowserOpenIn appLabel]]];
+    return kept;
 }
 
 - (void)hideAddressNotice {
@@ -1260,6 +1277,7 @@ static BOOL MCCommandHeld(void) {
         NSBeep();
         return;
     }
+    if (![self paneKeeps:@[url] from:MCWebFromOutside].count) return;
     [self showAddress:url inNewTab:MCCommandHeld()];
     [self focusPage];
 }
@@ -1278,6 +1296,8 @@ static BOOL MCCommandHeld(void) {
         NSBeep();
         return;
     }
+    urls = [self paneKeeps:urls from:MCWebFromOutside];
+    if (!urls.count) return;
     [self openAddresses:urls];
     [self focusPage];
 }
@@ -1416,6 +1436,9 @@ static BOOL MCCommandHeld(void) {
     [self hideAddressNotice];
     NSURL *url = [NSURL URLWithString:@(typed.url.c_str())];
     if (!url) return nil;
+    // A page that is not local goes to the browser browser.open-in names,
+    // and nothing loads here.
+    if (![self paneKeeps:@[ url.absoluteString ] from:MCWebFromPane].count) return nil;
     if (url.isFileURL) return [self loadFileURL:url folder:folder];
     return [self.web loadRequest:[NSURLRequest requestWithURL:url]];
 }
@@ -1481,6 +1504,10 @@ static BOOL MCCommandHeld(void) {
 // loads where it was asked.
 - (void)webView:(WKWebView *)wv decidePolicyForNavigationAction:(WKNavigationAction *)action
     decisionHandler:(void (^)(WKNavigationActionPolicy))decisionHandler {
+    if ([self leavesForOpenIn:action]) {
+        decisionHandler(WKNavigationActionPolicyCancel);
+        return;
+    }
     const BOOL newTab = action.navigationType == WKNavigationTypeLinkActivated &&
                         [self tabFor:wv] != nil &&
                         ((action.modifierFlags & NSEventModifierFlagCommand) ||
@@ -1494,13 +1521,46 @@ static BOOL MCCommandHeld(void) {
     decisionHandler(WKNavigationActionPolicyAllow);
 }
 
+// While browser.open-in names another browser, no page that is not local
+// loads in the pane (BrowserOpenIn.h). A link the page's reader followed,
+// or a form they sent with GET, goes to that browser; any other way there
+// (a redirect, a script, back and forward, a tab restored) is refused and
+// said over the address bar, so a restored tab does not open the browser
+// at every launch. An app not found lets the pane load it, as before.
+// Frames inside a page load as they ask.
+- (BOOL)leavesForOpenIn:(WKNavigationAction *)action {
+    NSURL *url = action.request.URL;
+    const BOOL mainFrame = action.targetFrame == nil || action.targetFrame.isMainFrame;
+    if (!url || !mainFrame || ![MCBrowserOpenIn goesOutside:url.absoluteString from:MCWebFromPane])
+        return NO;
+    if (![MCBrowserOpenIn appURL]) return NO;
+    const WKNavigationType type = action.navigationType;
+    const BOOL followed = type == WKNavigationTypeLinkActivated ||
+                          (type == WKNavigationTypeFormSubmitted &&
+                           [action.request.HTTPMethod.uppercaseString isEqualToString:@"GET"]);
+    if (followed) {
+        NSString *address = url.absoluteString;
+        dispatch_async(dispatch_get_main_queue(), ^{ [self paneKeeps:@[ address ] from:MCWebFromPane]; });
+    } else {
+        [self showAddressNotice:[NSString stringWithFormat:@"Pages that are not local open in %@ "
+                                                           @"(browser.open-in)",
+                                                           [MCBrowserOpenIn appLabel]]];
+    }
+    return YES;
+}
+
 // A page of the user's opening another (a target=_blank link, window.open):
 // a new tab right of it, shown, with the page WebKit asked for, so the
 // opener keeps its link to it.
 - (WKWebView *)webView:(WKWebView *)wv createWebViewWithConfiguration:(WKWebViewConfiguration *)cfg
        forNavigationAction:(WKNavigationAction *)action windowFeatures:(WKWindowFeatures *)features {
-    (void)action; (void)features;
+    (void)features;
     if (![self tabFor:wv]) return nil;
+    // Not local, while browser.open-in names another browser: there.
+    NSString *address = action.request.URL.absoluteString;
+    if (address.length && [MCBrowserOpenIn goesOutside:address from:MCWebFromPane] &&
+        ![self paneKeeps:@[ address ] from:MCWebFromPane].count)
+        return nil;
     const BOOL pageHadKeyboard = [self keyboardInUserPage];
     MCBrowserTab *t = [self makeTab];
     [self makeLive:t configuration:cfg load:NO];

@@ -42,6 +42,7 @@
 #import "Gutter.h"
 #import "FoldView.h"
 #import "EditorFont.h"
+#import "PanelFont.h"
 #import "SourceStorage.h"
 #import "AgentNotes.h"
 #import "CompareView.h"
@@ -97,7 +98,11 @@ static inline NSColor *Hex(unsigned int rgb) {
                                alpha:1.0];
 }
 
-static const CGFloat kStatusBarHeight = 24;
+// The status bar's height round its text (statusbar.font-size, 24 at the
+// Mac's own 11 points), and the frame of a line of its text
+// (EditorController+StatusBar.mm).
+CGFloat MCStatusBarHeight(void);
+NSRect MCStatusTextRect(CGFloat x, CGFloat width);
 
 static inline std::string Utf8String(NSString *s) {
     const char *c = s.UTF8String;
@@ -461,6 +466,8 @@ typedef NS_ENUM(NSInteger, MCPane) { MCPaneNone, MCPaneEditor, MCPaneBrowser, MC
 // EditorController+StatusBar.mm: the status bar, its notes and "Saved ...", and the shortcut hints.
 @interface EditorController (StatusBar)
 - (void)buildStatusBarInContainer:(NSView *)container height:(CGFloat)barH;
+// statusbar.font-size on everything in the bar, which is laid out to it.
+- (void)applyStatusBarFonts;
 - (void)layoutStatusRight;
 - (void)buildHintsPanelInContainer:(NSView *)container;
 - (void)updateHints;
@@ -749,6 +756,8 @@ typedef NS_ENUM(NSInteger, MCPane) { MCPaneNone, MCPaneEditor, MCPaneBrowser, MC
 - (NSArray<FileItem *> *)orderOf:(NSArray<FileItem *> *)items;
 - (void)configureTreeCell:(MCTreeCell *)cell item:(FileItem *)node;
 - (void)refreshTreeCells;
+// tree.font-size: the rows' height, then the rows on show.
+- (void)applyTreeFontSize;
 - (void)fitTreeColumn;
 - (void)sidebarFrameChanged:(NSNotification *)note;
 - (void)folderTotalsArrived:(NSSet<NSString *> *)paths;
@@ -841,6 +850,8 @@ typedef NS_ENUM(NSInteger, MCPane) { MCPaneNone, MCPaneEditor, MCPaneBrowser, MC
 @class MCSessionWindow, MCSessionLinkRef, MCSessionTermPlace;
 @interface EditorController (Session)
 - (void)installSessionHooks;
+// The status bar's Reconnect, where the bar has one, at the bar's size.
+- (void)layoutReconnectButton;
 - (void)sessionForgetHistoryOf:(MCTab *)t;
 // A backup restored into `t` (loadActiveTab): the host counts its text
 // unsaved against the file's, `saved` ("" for a file not on disk).

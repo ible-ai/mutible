@@ -56,4 +56,19 @@ std::vector<std::string> mergeFolders(std::vector<std::string> folders);
 // or removed) reloads the page. `root` is the window's folder.
 bool reloads(const Page& page, const std::string& path, const std::string& root);
 
+// What a page from this Mac's own server loads, read from its HTML where
+// the page cannot be asked (a page sent to another browser, which mutible
+// cannot run a script in; WebDrive.h): each <script src>, <img src>,
+// <source src>, <iframe src> and <link href> (a stylesheet, a module
+// preloaded, an icon), as an absolute address resolved against `url`.
+// Fragments, data:, javascript: and mailto: addresses are left out, and
+// so is anything inside a comment. For describe()'s `resources`.
+std::vector<std::string> htmlResources(const std::string& html, const std::string& url);
+
+// Whether a change to `path` may matter to a page from this Mac's own
+// server that has moved on since it was described: under `root`, not under
+// .git or node_modules, and a page or a file pages load (.html, .css,
+// .js, data, a picture), or one reloads() names. False for other pages.
+bool mayMatter(const Page& page, const std::string& path, const std::string& root);
+
 }  // namespace PageReload

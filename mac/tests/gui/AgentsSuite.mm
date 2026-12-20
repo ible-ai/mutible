@@ -319,6 +319,31 @@ id ActivePage(EditorController *c) {
     return [tab valueForKey:@"page"];
 }
 
+void ScrollViewsIn(NSView *v, NSMutableArray<NSScrollView *> *out) {
+    if ([v isKindOfClass:NSScrollView.class]) [out addObject:(NSScrollView *)v];
+    for (NSView *s in v.subviews) ScrollViewsIn(s, out);
+}
+
+// The points `needle` last shows in, to the half point (the entries come
+// after the page's top); 0 when it is not there.
+CGFloat SizeOf(NSTextView *tv, NSString *needle) {
+    const NSRange r = [tv.string rangeOfString:needle options:NSBackwardsSearch];
+    if (r.location == NSNotFound) return 0;
+    NSFont *f = [tv.textStorage attribute:NSFontAttributeName atIndex:r.location effectiveRange:NULL];
+    return round(f.pointSize * 2) / 2;
+}
+
+// The line of text at the top of what a text view shows. All of it is laid
+// out first: AppKit scrolls to keep its place as lines above are.
+NSString *TextAtTop(NSTextView *tv) {
+    [tv.layoutManager ensureLayoutForTextContainer:tv.textContainer];
+    const NSPoint p = NSMakePoint(0, NSMinY(tv.enclosingScrollView.contentView.bounds) -
+                                         tv.textContainerInset.height);
+    const NSUInteger glyph = [tv.layoutManager glyphIndexForPoint:p inTextContainer:tv.textContainer];
+    const NSUInteger at = [tv.layoutManager characterIndexForGlyphAtIndex:glyph];
+    return [tv.string substringWithRange:[tv.string lineRangeForRange:NSMakeRange(at, 0)]];
+}
+
 NSEvent *Key(NSWindow *w, unsigned short code, NSString *chars) {
     return [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:0
                            timestamp:NSProcessInfo.processInfo.systemUptime
@@ -541,7 +566,7 @@ MC_GUI_SUITE(agents) {
         MCGuiSnapshot(e.pageView, @"agents-evidence");
     });
 
-    MCGuiStep(@"a failed last test sits beside a final message that says all pass", ^{
+    MCGuiStep(@"a failed last test sits under a final message that says all pass", ^{
         [Agents(c) showEvidenceForTranscript:[gSessDir stringByAppendingPathComponent:@"sess-fail.jsonl"]
                                         name:@"Make the parser faster"];
     });
@@ -562,8 +587,13 @@ MC_GUI_SUITE(agents) {
         GCHECK([[e editText:0] containsString:@"Wrote hello.py"]);
         GCHECK([[e editText:1] containsString:@"Edited hello.py"]);
         NSString *all = e.commandsView.string;
-        const NSRange edit = [all rangeOfString:@"Wrote hello.py"],
-                      test = [all rangeOfString:@"Run the tests"];
+        // Among the entries: the last test command is at the top as well.
+        const NSUInteger first = [e entryRange:0].location;
+        GCHECK(first != NSNotFound && first < all.length);
+        if (first == NSNotFound || first >= all.length) return;
+        const NSRange list = NSMakeRange(first, all.length - first);
+        const NSRange edit = [all rangeOfString:@"Wrote hello.py" options:0 range:list],
+                      test = [all rangeOfString:@"Run the tests" options:0 range:list];
         GCHECK(edit.location != NSNotFound && test.location != NSNotFound && edit.location < test.location);
         [e openEdit:1];
         GCHECK_EQ_STR(ActiveTab(c)[@"kind"], @"session-file");
@@ -694,13 +724,93 @@ MC_GUI_SUITE(agents) {
         GCHECK([at(10, @"Hook PostToolUse:Edit", NSForegroundColorAttributeName)
                    isEqual:[cfg syntax:TokenStyle::Comment]]);
         GCHECK([at(10, @"lint failed", NSForegroundColorAttributeName) isEqual:error]);
-        // The final message box is Markdown too.
+        // The final message is Markdown too, at the top of the same text.
+        const NSRange done = [all rangeOfString:@"Done: tabs are faster."];
+        GCHECK(done.location != NSNotFound && done.location < [e entryRange:0].location);
         GCHECK([e.finalMessageText isEqualToString:@"Done: tabs are *faster*."]);
         MCGuiSnapshot(e.pageView, @"agents-evidence-kinds");
         // The Read's file opens from its link.
         NSURL *open = [NSURL URLWithString:@"mutible-evidence://open/2"];
         [(id<NSTextViewDelegate>)e textView:e.commandsView clickedOnLink:open atIndex:0];
         GCHECK([[ActiveTab(c)[@"path"] description] hasSuffix:@"src/Terminal.mm"]);
+    });
+
+    // ---- one scroll, at agents.font-size, that stays where the reader is
+    // (The path is made in the step: gBase is set by the suite's first
+    // step, after these are listed, so a path made here was nil and no page
+    // came.)
+    __block NSString *kindsT = nil;
+    __block NSString *atTop = nil;
+    __block NSString *settingsWere = nil;
+    MCGuiStep(@"the Evidence page again", ^{
+        kindsT = [gBase stringByAppendingPathComponent:@"kinds/sess-kinds.jsonl"];
+        GCHECK(kindsT.length > 0);
+        [Agents(c) showEvidenceForTranscript:kindsT name:@"Make tabs faster"];
+    });
+    MCGuiWait(@"it is read", 15, ^BOOL {
+        MCEvidencePage *e = ActivePage(c);
+        return [e isKindOfClass:MCEvidencePage.class] && e.outputsLoaded && e.markdownBuilt &&
+               [e.transcript isEqualToString:kindsT];
+    });
+    MCGuiStep(@"the message, the last test, and the commands are one text in the only scroller", ^{
+        MCEvidencePage *e = ActivePage(c);
+        NSMutableArray<NSScrollView *> *scrolls = [NSMutableArray array];
+        ScrollViewsIn(e.pageView, scrolls);
+        GCHECK(scrolls.count == 1 && scrolls.firstObject.documentView == e.commandsView);
+        NSString *all = e.commandsView.string;
+        const NSRange message = [all rangeOfString:@"FINAL MESSAGE"],
+                      test = [all rangeOfString:@"LAST TEST COMMAND"],
+                      commands = [all rangeOfString:@"COMMANDS"];
+        GCHECK(message.location == 0);
+        GCHECK(test.location != NSNotFound && commands.location != NSNotFound &&
+               test.location < commands.location && commands.location < [e entryRange:0].location);
+        GCHECK(SizeOf(e.commandsView, @"merged") == 13);
+        settingsWere = [NSString stringWithContentsOfFile:NSProcessInfo.processInfo.environment[@"MUTIBLE_SETTINGS"]
+                                                 encoding:NSUTF8StringEncoding error:nil] ?: @"lsp.enabled = false\n";
+        MCGuiSetSettings([settingsWere stringByAppendingString:@"\nagents.font-size = 26\n"]);
+    });
+    MCGuiWait(@"its Markdown is built again at the new size", 15, ^BOOL {
+        MCEvidencePage *e = ActivePage(c);
+        return e.markdownBuilt && SizeOf(e.commandsView, @"merged") == 26;
+    });
+    MCGuiStep(@"agents.font-size = 26: everything on it twice the size, the commands too", ^{
+        MCEvidencePage *e = ActivePage(c);
+        GCHECK(SizeOf(e.commandsView, @"$ make 2>&1") == 25);
+        GCHECK(SizeOf(e.commandsView, @"compiled 12 files") == 25);
+        GCHECK(SizeOf(e.commandsView, @"FINAL MESSAGE") == 21);
+        MCGuiSnapshot(e.pageView, @"agents-evidence-26");
+        // Scrolled to the first command, then the transcript grows.
+        NSTextView *tv = e.commandsView;
+        NSClipView *clip = tv.enclosingScrollView.contentView;
+        [tv.layoutManager ensureLayoutForTextContainer:tv.textContainer];
+        [tv sizeToFit];
+        const NSRange make = [e entryRange:4];
+        const NSUInteger glyph = [tv.layoutManager glyphIndexForCharacterAtIndex:make.location];
+        const NSRect line = [tv.layoutManager lineFragmentRectForGlyphAtIndex:glyph effectiveRange:NULL];
+        [clip scrollToPoint:NSMakePoint(0, NSMinY(line) + tv.textContainerInset.height + 4)];
+        [tv.enclosingScrollView reflectScrolledClipView:clip];
+        atTop = TextAtTop(tv);
+        MCGuiNote(@"evidence at 26 points: %.0f high, scrolled to %.0f of %.0f, \"%@\" at the top",
+                  NSHeight(clip.bounds), NSMinY(clip.bounds), NSMinY(line), atTop);
+        GCHECK(NSMinY(clip.bounds) > 100);
+        GCHECK(atTop.length > 0);
+        Append(kindsT, [Use(@"sess-kinds", 583, @"k9", @"Bash",
+                            @{@"command": @"echo later", @"description": @"One more"})
+                           stringByAppendingString:@"\n"]);
+        [e update];
+    });
+    MCGuiWait(@"the new command is on the page", 15, ^BOOL {
+        MCEvidencePage *e = ActivePage(c);
+        return e.entryCount == 13 && e.commandCount == 3 && e.markdownBuilt &&
+               [e.commandsView.string containsString:@"echo later"];
+    });
+    MCGuiStep(@"the reader's line is still the one at the top", ^{
+        MCEvidencePage *e = ActivePage(c);
+        GCHECK_EQ_STR(TextAtTop(e.commandsView), atTop);
+        const NSRange last = [e entryRange:12];
+        GCHECK(last.location != NSNotFound && NSMaxRange(last) == e.commandsView.string.length);
+        MCGuiSetSettings(settingsWere);
+        GCHECK(SizeOf(e.commandsView, @"$ make 2>&1") == 12.5);
     });
 
     MCGuiStep(@"a 1.3 MB output opens without holding up the window", ^{

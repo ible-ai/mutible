@@ -1,5 +1,6 @@
 // TreeFocusBar.mm — see TreeFocusBar.h.
 #import "TreeFocusBar.h"
+#import "PanelFont.h"
 
 #include <algorithm>
 #include <string>
@@ -9,18 +10,27 @@
 
 namespace {
 const CGFloat kPad = 8;          // before the first part
-const CGFloat kCloseWidth = 22;  // the ×'s square, at the right
-const CGFloat kAddWidth = 18;    // the +'s, before it
 const CGFloat kSepPad = 4;       // either side of a ›
 // A folder's label on the label row: padding, the label, a gap, its ×,
 // padding; and the space between two labels.
 const CGFloat kChipPadLeft = 6;
 const CGFloat kChipGap = 2;
-const CGFloat kChipCloseWidth = 12;
 const CGFloat kChipPadRight = 3;
 const CGFloat kChipSpace = 5;
 const NSInteger kRemoveHover = 1000;   // _hover for a label's ×: this plus its index
+
+// The text's sizes, with the tree's (tree.font-size), and the widths of
+// what is drawn as text: the last ×'s square, the +'s, a label's ×.
+NSFont *PartFont(BOOL last = NO) {
+    return MCPanelFont(FontElement::Tree, 11.5, last ? NSFontWeightSemibold : NSFontWeightRegular);
+}
+NSFont *GlyphFont() { return MCPanelFont(FontElement::Tree, 14); }
+CGFloat CloseWidth() { return MCPanelWidth(FontElement::Tree, 22, 18); }
+CGFloat AddWidth() { return MCPanelWidth(FontElement::Tree, 18, 16); }
+CGFloat ChipCloseWidth() { return MCPanelWidth(FontElement::Tree, 12, 10); }
 }  // namespace
+
+CGFloat MCTreeFocusBarHeight(void) { return MCPanelHeight(FontElement::Tree, 24, 11.5, 18); }
 
 @implementation MCTreeFocusBar {
     NSArray<NSString *> *_labels;
@@ -94,10 +104,7 @@ const NSInteger kRemoveHover = 1000;   // _hover for a label's ×: this plus its
 }
 
 - (NSFont *)fontForPart:(NSInteger)i {
-    if (_several) return [NSFont systemFontOfSize:11.5];
-    return i == (NSInteger)_labels.count - 1
-               ? [NSFont systemFontOfSize:11.5 weight:NSFontWeightSemibold]
-               : [NSFont systemFontOfSize:11.5];
+    return PartFont(!_several && i == (NSInteger)_labels.count - 1);
 }
 
 - (CGFloat)widthOf:(NSString *)s font:(NSFont *)font {
@@ -106,12 +113,12 @@ const NSInteger kRemoveHover = 1000;   // _hover for a label's ×: this plus its
 
 - (NSRect)closeRect {
     const NSRect b = self.bounds;
-    return NSMakeRect(NSMaxX(b) - kCloseWidth - 2, NSMinY(b), kCloseWidth, b.size.height);
+    return NSMakeRect(NSMaxX(b) - CloseWidth() - 2, NSMinY(b), CloseWidth(), b.size.height);
 }
 
 - (NSRect)addRect {
     const NSRect c = [self closeRect];
-    return NSMakeRect(NSMinX(c) - kAddWidth, NSMinY(c), kAddWidth, c.size.height);
+    return NSMakeRect(NSMinX(c) - AddWidth(), NSMinY(c), AddWidth(), c.size.height);
 }
 
 // The label row: each folder's full path when they all fit, else the
@@ -125,7 +132,7 @@ const NSInteger kRemoveHover = 1000;   // _hover for a label's ×: this plus its
     _labels = _foci;
     if (!n) return;
     NSFont *font = [self fontForPart:0];
-    const CGFloat fixed = kChipPadLeft + kChipGap + kChipCloseWidth + kChipPadRight;
+    const CGFloat fixed = kChipPadLeft + kChipGap + ChipCloseWidth() + kChipPadRight;
     const CGFloat right = NSMinX([self addRect]) - 2;
     const CGFloat room = MAX(0, right - kPad - n * fixed - (n - 1) * kChipSpace);
     auto widthsOf = [&](NSArray<NSString *> *labels) {
@@ -150,7 +157,7 @@ const NSInteger kRemoveHover = 1000;   // _hover for a label's ×: this plus its
         const CGFloat w = (CGFloat)widths[i];
         _chips[i] = NSMakeRect(x, NSMinY(b) + 4, fixed + w, MAX(0, b.size.height - 8));
         _rects[i] = NSMakeRect(x + kChipPadLeft, NSMinY(b), w, b.size.height);
-        _removes[i] = NSMakeRect(NSMaxX(_rects[i]) + kChipGap, NSMinY(b), kChipCloseWidth, b.size.height);
+        _removes[i] = NSMakeRect(NSMaxX(_rects[i]) + kChipGap, NSMinY(b), ChipCloseWidth(), b.size.height);
         x += fixed + w + kChipSpace;
     }
 }
@@ -170,7 +177,7 @@ const NSInteger kRemoveHover = 1000;   // _hover for a label's ×: this plus its
     _rects.assign(_labels.count, NSZeroRect);
     _ellipsis = NSZeroRect;
     if (!_labels.count) return;
-    NSFont *plain = [NSFont systemFontOfSize:11.5];
+    NSFont *plain = PartFont();
     const CGFloat sep = [self widthOf:@"›" font:plain] + 2 * kSepPad;
     const CGFloat ell = [self widthOf:@"…" font:plain];
     std::vector<double> widths;
@@ -221,12 +228,12 @@ const NSInteger kRemoveHover = 1000;   // _hover for a label's ×: this plus its
         [[text colorWithAlphaComponent:hot ? 0.14 : 0.08] setFill];
         [[NSBezierPath bezierPathWithRoundedRect:_chips[i] xRadius:4 yRadius:4] fill];
         drawText(_labels[i], _rects[i], font, text, _hover == (NSInteger)i);
-        drawText(@"×", _removes[i], [NSFont systemFontOfSize:12],
+        drawText(@"×", _removes[i], MCPanelFont(FontElement::Tree, 12),
                  _hover == kRemoveHover + (NSInteger)i ? text : dim, NO);
     }
-    drawText(@"+", NSInsetRect([self addRect], 4, 0), [NSFont systemFontOfSize:14],
+    drawText(@"+", NSInsetRect([self addRect], 4, 0), GlyphFont(),
              _hover == -3 ? text : dim, NO);
-    drawText(@"×", NSInsetRect([self closeRect], 6, 0), [NSFont systemFontOfSize:14],
+    drawText(@"×", NSInsetRect([self closeRect], 6, 0), GlyphFont(),
              _hover == -2 ? text : dim, NO);
     [[text colorWithAlphaComponent:0.12] setFill];
     NSRectFillUsingOperation(NSMakeRect(0, NSMaxY(self.bounds) - 1, self.bounds.size.width, 1),
@@ -241,7 +248,7 @@ const NSInteger kRemoveHover = 1000;   // _hover for a label's ×: this plus its
     }
     NSColor *text = _textColor;
     NSColor *dim = [text colorWithAlphaComponent:0.6];
-    NSFont *plain = [NSFont systemFontOfSize:11.5];
+    NSFont *plain = PartFont();
     NSMutableParagraphStyle *ps = [NSMutableParagraphStyle new];
     ps.lineBreakMode = NSLineBreakByTruncatingTail;
     auto drawText = [&](NSString *str, NSRect r, NSFont *font, NSColor *color, BOOL underline) {
@@ -271,9 +278,9 @@ const NSInteger kRemoveHover = 1000;   // _hover for a label's ×: this plus its
         prev = r;
     }
     // The ×, and a hairline under the bar.
-    drawText(@"+", NSInsetRect([self addRect], 4, 0), [NSFont systemFontOfSize:14],
+    drawText(@"+", NSInsetRect([self addRect], 4, 0), GlyphFont(),
              _hover == -3 ? text : dim, NO);
-    drawText(@"×", NSInsetRect([self closeRect], 6, 0), [NSFont systemFontOfSize:14],
+    drawText(@"×", NSInsetRect([self closeRect], 6, 0), GlyphFont(),
              _hover == -2 ? text : dim, NO);
     [[text colorWithAlphaComponent:0.12] setFill];
     NSRectFillUsingOperation(NSMakeRect(0, NSMaxY(self.bounds) - 1, self.bounds.size.width, 1),

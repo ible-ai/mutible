@@ -10,8 +10,10 @@
 // cancelling the one before.
 #import "Search.h"
 #import "AppSettings.h"
+#import "Appearance.h"
 #import "FileTypeIcons.h"
 #import "FindWidget.h"
+#import "PanelFont.h"
 #include "FolderSearch.h"
 #include "TextFind.h"
 #include <atomic>
@@ -126,9 +128,13 @@ static NSString *MCReplaceSizeLimit(void) {
 @end
 
 // Lines of context above and below each hit (FolderSearchOptions::
-// contextLines), and the height a line of a hit's row takes.
+// contextLines).
 static const std::size_t kContextLines = 1;
-static const CGFloat kExcerptLine = 18;
+// Sizes as designed round 13-point text, at search.font-size now: a file's
+// row, and the height a line of a hit's row takes (its buttons are 20 high).
+static const FontElement kPanel = FontElement::Search;
+static CGFloat FileRowHeight(void) { return MCPanelHeight(kPanel, 22, 13, 20); }
+static CGFloat ExcerptLine(void) { return MCPanelHeight(kPanel, 18, 13, 16); }
 
 static NSArray<NSString *> *MCLines(const std::vector<std::string> &lines) {
     NSMutableArray<NSString *> *a = [NSMutableArray arrayWithCapacity:lines.size()];
@@ -196,14 +202,14 @@ static NSArray<NSString *> *MCLines(const std::vector<std::string> &lines) {
 @end
 @implementation MCSearchBadge
 - (NSDictionary *)attrs {
-    return @{NSFontAttributeName: [NSFont monospacedDigitSystemFontOfSize:11 weight:NSFontWeightRegular],
+    return @{NSFontAttributeName: MCPanelDigitFont(kPanel, 11),
              NSForegroundColorAttributeName: self.style.badgeForeground ?: NSColor.labelColor};
 }
 - (CGFloat)widthNeeded { return MAX(18, ceil([self.text sizeWithAttributes:[self attrs]].width) + 12); }
 - (void)drawRect:(NSRect)dirty {
     (void)dirty;
     NSRect b = self.bounds;
-    const CGFloat h = 18;
+    const CGFloat h = MCPanelHeight(kPanel, 18, 11, 12);
     NSRect pill = NSMakeRect(NSMaxX(b) - [self widthNeeded], round(NSMidY(b) - h / 2),
                              [self widthNeeded], h);
     [self.style.badgeBackground setFill];
@@ -233,6 +239,7 @@ static NSArray<NSString *> *MCLines(const std::vector<std::string> &lines) {
 @property(nonatomic, strong) MCSearchBadge *badge;
 @property(nonatomic, strong) NSArray<MCFindButton *> *actions;
 @property(nonatomic) BOOL showActions;
+- (void)applyFonts;   // search.font-size, on a cell made or used again
 @end
 
 @implementation MCSearchRowView {
@@ -279,6 +286,13 @@ static NSArray<NSString *> *MCLines(const std::vector<std::string> &lines) {
 @end
 
 @implementation MCSearchCell
+- (void)applyFonts {
+    NSFont *digits = MCPanelDigitFont(kPanel, 11), *small = MCPanelFont(kPanel, 12);
+    self.detail.font = small;
+    self.number.font = digits;
+    for (NSTextField *f in self.contextNumbers) f.font = digits;
+    for (NSTextField *f in self.contextTexts) f.font = small;
+}
 // Top down, for a line's row of several lines.
 - (BOOL)isFlipped { return YES; }
 // VS Code hides the count while a row shows its actions.
@@ -292,14 +306,18 @@ static NSArray<NSString *> *MCLines(const std::vector<std::string> &lines) {
     [super layout];
     const NSRect b = self.bounds;
     CGFloat right = NSMaxX(b) - 4;
-    // A line's row: the line itself kExcerptLine high after its lines
+    // A line's row: the line itself an ExcerptLine high after its lines
     // above, the actions beside it.
-    const CGFloat hitY = self.number ? 2 + self.beforeCount * kExcerptLine
-                                     : round((b.size.height - kExcerptLine) / 2);
+    const CGFloat excerpt = ExcerptLine();
+    const CGFloat hitY = self.number ? 2 + self.beforeCount * excerpt
+                                     : round((b.size.height - excerpt) / 2);
+    // How much lower the small numbers start than the line they count.
+    const CGFloat lower = MAX(1, MCPanelDrop(kPanel, 13, 11) - 1);
     if (self.showActions) {
         for (MCFindButton *a in self.actions.reverseObjectEnumerator) {
             right -= 20;
-            a.frame = NSMakeRect(right, self.number ? hitY - 1 : round((b.size.height - 20) / 2),
+            a.frame = NSMakeRect(right, self.number ? hitY + round((excerpt - 20) / 2)
+                                                  : round((b.size.height - 20) / 2),
                                  20, 20);
             right -= 2;
         }
@@ -318,21 +336,21 @@ static NSArray<NSString *> *MCLines(const std::vector<std::string> &lines) {
         // The numbers right-aligned in their gutter; the lines around in
         // the full width (the actions sit beside the line itself).
         const CGFloat tx = self.gutter + 8, full = NSMaxX(b) - 4;
-        self.number.frame = NSMakeRect(0, hitY + 1, self.gutter, kExcerptLine - 1);
+        self.number.frame = NSMakeRect(0, hitY + lower, self.gutter, excerpt - lower);
         for (NSUInteger i = 0; i < self.contextTexts.count; i++) {
             const BOOL above = i < kContextLines;
             const NSUInteger k = above ? i : i - kContextLines;
             const BOOL used = above ? k < self.beforeCount : k < self.afterCount;
             self.contextNumbers[i].hidden = self.contextTexts[i].hidden = !used;
             if (!used) continue;
-            const CGFloat y = above ? 2 + k * kExcerptLine : hitY + (k + 1) * kExcerptLine;
-            self.contextNumbers[i].frame = NSMakeRect(0, y + 1, self.gutter, kExcerptLine - 1);
-            self.contextTexts[i].frame = NSMakeRect(tx, y, MAX(0, full - tx), kExcerptLine - 1);
+            const CGFloat y = above ? 2 + k * excerpt : hitY + (k + 1) * excerpt;
+            self.contextNumbers[i].frame = NSMakeRect(0, y + lower, self.gutter, excerpt - lower);
+            self.contextTexts[i].frame = NSMakeRect(tx, y, MAX(0, full - tx), excerpt - 1);
         }
-        self.name.frame = NSMakeRect(tx, hitY, MAX(0, right - tx), kExcerptLine - 1);
+        self.name.frame = NSMakeRect(tx, hitY, MAX(0, right - tx), excerpt - 1);
         return;
     }
-    const CGFloat h = 17;
+    const CGFloat h = MCPanelHeight(kPanel, 17, 13);
     const CGFloat y = round((b.size.height - h) / 2);
     [self.name sizeToFit];
     CGFloat nameW = MIN(NSWidth(self.name.frame), MAX(0, right - x));
@@ -340,7 +358,8 @@ static NSArray<NSString *> *MCLines(const std::vector<std::string> &lines) {
     self.name.frame = NSMakeRect(x, y, nameW, h);
     if (self.detail) {
         const CGFloat dx = x + nameW + 6;
-        self.detail.frame = NSMakeRect(dx, y + 1, MAX(0, right - dx), h - 1);
+        const CGFloat drop = MCPanelDrop(kPanel, 13, 12);
+        self.detail.frame = NSMakeRect(dx, y + drop, MAX(0, right - dx), h - drop);
     }
 }
 @end
@@ -446,7 +465,6 @@ static NSArray<NSString *> *MCLines(const std::vector<std::string> &lines) {
 
 - (NSTextField *)label:(NSString *)text {
     NSTextField *l = [NSTextField labelWithString:text];
-    l.font = [NSFont systemFontOfSize:11];
     l.lineBreakMode = NSLineBreakByTruncatingTail;
     [_content addSubview:l];
     return l;
@@ -524,15 +542,12 @@ static NSArray<NSString *> *MCLines(const std::vector<std::string> &lines) {
     _includeInput = [self input:@"e.g. *.ts, src/**/include" toggles:@[]];
     _excludeLabel = [self label:@"files to exclude"];
     _excludeInput = [self input:@"e.g. *.ts, src/**/exclude" toggles:@[]];
-    for (MCFindInput *in in @[_queryInput, _includeInput, _excludeInput]) in.fontSize = 13;
 
     self.status = [NSTextField labelWithString:@""];
-    self.status.font = [NSFont systemFontOfSize:12];
     self.status.lineBreakMode = NSLineBreakByTruncatingTail;
     [_content addSubview:self.status];
 
     _skippedNote = [NSTextField labelWithString:@""];
-    _skippedNote.font = [NSFont systemFontOfSize:12];
     _skippedNote.lineBreakMode = NSLineBreakByTruncatingTail;
     _skippedNote.hidden = YES;
     [_content addSubview:_skippedNote];
@@ -550,7 +565,6 @@ static NSArray<NSString *> *MCLines(const std::vector<std::string> &lines) {
     self.outline.outlineTableColumn = col;
     self.outline.columnAutoresizingStyle = NSTableViewLastColumnOnlyAutoresizingStyle;
     self.outline.headerView = nil;
-    self.outline.rowHeight = 22;
     self.outline.indentationPerLevel = 14;
     self.outline.intercellSpacing = NSMakeSize(0, 0);
     self.outline.backgroundColor = NSColor.clearColor;
@@ -571,8 +585,12 @@ static NSArray<NSString *> *MCLines(const std::vector<std::string> &lines) {
                  keyEquivalent:@""].target = self;
         [menu addItem:[NSMenuItem separatorItem]];
         [menu addItemWithTitle:@"Dismiss" action:@selector(dismissSelected:) keyEquivalent:@""].target = self;
+        MCAddAdjustSettingsItem(menu, @"search", self.outline);
         self.outline.menu = menu;
+    } else {
+        self.outline.menu = MCAdjustSettingsMenu(@"search", self.outline);
     }
+    _content.menu = MCAdjustSettingsMenu(@"search", _content);
     _scroll.documentView = self.outline;
     [_content addSubview:_scroll];
 
@@ -601,6 +619,14 @@ static NSArray<NSString *> *MCLines(const std::vector<std::string> &lines) {
     for (NSView *v in self.window.titlebarAccessoryViewControllers.firstObject.view.subviews)
         if ([v isKindOfClass:[MCFindButton class]]) ((MCFindButton *)v).style = _style;
     _includeLabel.textColor = _excludeLabel.textColor = _style.widgetForeground;
+    // search.font-size; the rows take it as they are made or used again.
+    for (MCFindInput *in in @[_queryInput, _includeInput, _excludeInput])
+        in.fontSize = MCPanelPoints(kPanel, 13);
+    _replaceInput.fontSize = MCPanelPoints(kPanel, 13);
+    _includeLabel.font = _excludeLabel.font = MCPanelFont(kPanel, 11);
+    self.status.font = _skippedNote.font = MCPanelFont(kPanel, 12);
+    self.outline.rowHeight = FileRowHeight();
+    _content.needsLayout = YES;
     [self showStatusColor];
     [self.outline reloadData];
     [self.outline expandItem:nil expandChildren:YES];
@@ -612,7 +638,9 @@ static NSArray<NSString *> *MCLines(const std::vector<std::string> &lines) {
 // Replace All 4 after the replace input.
 - (void)layoutContent {
     const CGFloat W = _content.bounds.size.width, H = _content.bounds.size.height;
-    const CGFloat left = 2, right = 12, inset = left + 18, inH = 26;
+    const CGFloat left = 2, right = 12, inset = left + 18;
+    const CGFloat inH = MCPanelHeight(kPanel, 26, 13, 24), boxH = inH - 1;
+    const CGFloat labelH = MCPanelHeight(kPanel, 15, 11), statusH = MCPanelHeight(kPanel, 16, 12);
     CGFloat y = 6;
     const CGFloat rowsTop = y;
     _queryInput.frame = NSMakeRect(inset, y, W - inset - right, inH);
@@ -620,7 +648,7 @@ static NSArray<NSString *> *MCLines(const std::vector<std::string> &lines) {
     if (_replaceInput && _replaceShown) {
         y += 6;
         _replaceInput.frame = NSMakeRect(inset, y, W - inset - right - 4 - 24, inH);
-        _replaceAll.frame = NSMakeRect(W - right - 24, y + 1, 24, 24);
+        _replaceAll.frame = NSMakeRect(W - right - 24, y + round((inH - 24) / 2), 24, 24);
         y += inH;
     }
     _toggleReplace.frame = NSMakeRect(left, rowsTop, 16, y - rowsTop);
@@ -629,21 +657,21 @@ static NSArray<NSString *> *MCLines(const std::vector<std::string> &lines) {
     _more.frame = NSMakeRect(W - right - 25 + 2, y, 25, 16);
     y += 16;
     if (_detailsShown) {
-        _includeLabel.frame = NSMakeRect(inset, y, W - inset - right, 15);
-        y += 17;
-        _includeInput.frame = NSMakeRect(inset, y, W - inset - right, 25);
-        y += 25;
-        _excludeLabel.frame = NSMakeRect(inset, y + 2, W - inset - right, 15);
-        y += 19;
-        _excludeInput.frame = NSMakeRect(inset, y, W - inset - right, 25);
-        y += 25 + 4;
+        _includeLabel.frame = NSMakeRect(inset, y, W - inset - right, labelH);
+        y += labelH + 2;
+        _includeInput.frame = NSMakeRect(inset, y, W - inset - right, boxH);
+        y += boxH;
+        _excludeLabel.frame = NSMakeRect(inset, y + 2, W - inset - right, labelH);
+        y += labelH + 4;
+        _excludeInput.frame = NSMakeRect(inset, y, W - inset - right, boxH);
+        y += boxH + 4;
     }
     // .message: padding 0 22 8.
-    self.status.frame = NSMakeRect(22, y, W - 44, 16);
-    y += 16 + 8;
+    self.status.frame = NSMakeRect(22, y, W - 44, statusH);
+    y += statusH + 8;
     // The skipped files' line, under the results.
-    const CGFloat note = _skippedNote.hidden ? 0 : 16 + 8;
-    _skippedNote.frame = NSMakeRect(22, MAX(y, H - 16 - 4), W - 44, 16);
+    const CGFloat note = _skippedNote.hidden ? 0 : statusH + 8;
+    _skippedNote.frame = NSMakeRect(22, MAX(y, H - statusH - 4), W - 44, statusH);
     _scroll.frame = NSMakeRect(0, y, W, MAX(0, H - y - note));
 }
 
@@ -923,9 +951,9 @@ static NSArray<NSString *> *MCLines(const std::vector<std::string> &lines) {
 // A line's row is as tall as its lines: the line and those around it.
 - (CGFloat)outlineView:(NSOutlineView *)ov heightOfRowByItem:(id)item {
     (void)ov;
-    if (![item isKindOfClass:[SearchHit class]]) return 22;
+    if (![item isKindOfClass:[SearchHit class]]) return FileRowHeight();
     SearchHit *h = item;
-    return 4 + kExcerptLine * (CGFloat)(1 + h.before.count + h.after.count);
+    return 4 + ExcerptLine() * (CGFloat)(1 + h.before.count + h.after.count);
 }
 
 - (NSTableRowView *)outlineView:(NSOutlineView *)ov rowViewForItem:(id)item {
@@ -943,7 +971,10 @@ static NSArray<NSString *> *MCLines(const std::vector<std::string> &lines) {
 
 - (MCSearchCell *)cellFor:(NSOutlineView *)ov kind:(NSString *)kind {
     MCSearchCell *cell = [ov makeViewWithIdentifier:kind owner:self];
-    if (cell) return cell;
+    if (cell) {
+        [cell applyFonts];
+        return cell;
+    }
     cell = [[MCSearchCell alloc] initWithFrame:NSMakeRect(0, 0, 300, 22)];
     cell.identifier = kind;
     cell.name = [NSTextField labelWithString:@""];
@@ -959,13 +990,10 @@ static NSArray<NSString *> *MCLines(const std::vector<std::string> &lines) {
         cell.imageView = icon;
         cell.detail = [NSTextField labelWithString:@""];
         cell.detail.lineBreakMode = NSLineBreakByTruncatingHead;
-        cell.detail.font = [NSFont systemFontOfSize:12];
         [cell addSubview:cell.detail];
     } else {
         auto label = ^NSTextField *(BOOL number) {
             NSTextField *t = [NSTextField labelWithString:@""];
-            t.font = number ? [NSFont monospacedDigitSystemFontOfSize:11 weight:NSFontWeightRegular]
-                            : [NSFont systemFontOfSize:12];
             t.alignment = number ? NSTextAlignmentRight : NSTextAlignmentLeft;
             t.lineBreakMode = number ? NSLineBreakByClipping : NSLineBreakByTruncatingTail;
             [cell addSubview:t];
@@ -994,6 +1022,7 @@ static NSArray<NSString *> *MCLines(const std::vector<std::string> &lines) {
         [cell addSubview:b];
     }
     cell.actions = actions;
+    [cell applyFonts];
     return cell;
 }
 
@@ -1004,7 +1033,7 @@ static NSArray<NSString *> *MCLines(const std::vector<std::string> &lines) {
         MCSearchCell *cell = [self cellFor:ov kind:@"file"];
         NSString *rel = [self relativePath:f.path];
         cell.name.stringValue = rel.lastPathComponent;
-        cell.name.font = [NSFont systemFontOfSize:13];
+        cell.name.font = MCPanelFont(kPanel, 13);
         cell.name.textColor = _style.widgetForeground;
         NSString *dir = rel.stringByDeletingLastPathComponent;
         cell.detail.stringValue = dir.length ? dir : @"";
@@ -1026,9 +1055,11 @@ static NSArray<NSString *> *MCLines(const std::vector<std::string> &lines) {
     MCSearchCell *cell = [self cellFor:ov kind:@"line"];
     cell.name.attributedStringValue = [self previewFor:h];
     // Its number, and the lines around it, muted, with theirs.
-    static CGFloat digitWidth = 0;
-    if (!digitWidth)
+    static CGFloat digitWidth = 0, digitPoints = 0;
+    if (digitPoints != cell.number.font.pointSize) {
+        digitPoints = cell.number.font.pointSize;
         digitWidth = [@"0" sizeWithAttributes:@{NSFontAttributeName: cell.number.font}].width;
+    }
     cell.gutter = ceil(digitWidth * MAX((NSUInteger)2, h.digits)) + 2;
     cell.number.stringValue = [NSString stringWithFormat:@"%ld", (long)h.line];
     cell.number.textColor = _style.muted;
@@ -1060,7 +1091,7 @@ static NSArray<NSString *> *MCLines(const std::vector<std::string> &lines) {
 // rest; with a replacement typed, each match struck through on red with
 // what replaces it on green after it.
 - (NSAttributedString *)previewFor:(SearchHit *)h {
-    NSFont *font = [NSFont systemFontOfSize:13];
+    NSFont *font = MCPanelFont(kPanel, 13);
     NSDictionary *plain = @{NSFontAttributeName: font, NSForegroundColorAttributeName: _style.widgetForeground};
     const std::string line = SStd(h.text);
     std::vector<TextFind::Match> ms;

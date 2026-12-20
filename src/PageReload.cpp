@@ -180,4 +180,184 @@ bool reloads(const Page& page, const std::string& path, const std::string& root)
     return false;
 }
 
+bool mayMatter(const Page& page, const std::string& path, const std::string& root) {
+    if (page.kind != Kind::Local || page.reloadsItself || root.empty() || root == "/" ||
+        path.empty() || !under(path, root) || path == root)
+        return false;
+    const std::string rel = path.substr(root.size());
+    if (rel.find("/.git/") != std::string::npos || rel.find("/node_modules/") != std::string::npos)
+        return false;
+    if (reloads(page, path, root)) return true;
+    const std::string name = lower(path.substr(path.rfind('/') + 1));
+    return assetName(name) || endsWith(name, ".html") || endsWith(name, ".htm");
+}
+
+namespace {
+
+bool isSpace(char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f'; }
+
+bool isLetter(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); }
+
+// "a/./b/../c" read as a browser reads it: "a/c". `path` starts with "/".
+std::string withoutDots(const std::string& path) {
+    std::vector<std::string> parts;
+    size_t i = 1;
+    bool endsInFolder = false;
+    while (i <= path.size()) {
+        size_t j = path.find('/', i);
+        if (j == std::string::npos) j = path.size();
+        const std::string part = path.substr(i, j - i);
+        endsInFolder = j < path.size() ? false : (part == "." || part == "..");
+        if (part == "..") {
+            if (!parts.empty()) parts.pop_back();
+        } else if (part != ".") {
+            parts.push_back(part);
+        }
+        i = j + 1;
+        if (j == path.size()) break;
+    }
+    std::string out;
+    for (const std::string& p : parts) out += "/" + p;
+    if (out.empty() || endsInFolder) out += "/";
+    return out;
+}
+
+// The few entities an address in an attribute is written with.
+std::string unescapeEntities(std::string s) {
+    static const std::pair<const char*, const char*> kEntities[] = {
+        {"&amp;", "&"}, {"&#38;", "&"}, {"&quot;", "\""}, {"&#39;", "'"}, {"&apos;", "'"}};
+    for (const auto& e : kEntities) {
+        const std::string from = e.first, to = e.second;
+        for (size_t at = s.find(from); at != std::string::npos; at = s.find(from, at + to.size()))
+            s.replace(at, from.size(), to);
+    }
+    return s;
+}
+
+// `ref` resolved against the page at `url`; "" for none to follow.
+std::string resolve(const std::string& ref, const std::string& url) {
+    size_t a = 0, b = ref.size();
+    while (a < b && isSpace(ref[a])) a++;
+    while (b > a && isSpace(ref[b - 1])) b--;
+    std::string r = unescapeEntities(ref.substr(a, b - a));
+    r = r.substr(0, r.find('#'));
+    if (r.empty()) return "";
+    // A scheme: only http, https and file are followed.
+    size_t colon = r.find(':');
+    if (colon != std::string::npos && colon > 0 && isLetter(r[0]) &&
+        r.find_first_of("/?") > colon) {
+        const std::string scheme = lower(r.substr(0, colon));
+        bool plain = true;
+        for (char c : scheme)
+            if (!(isLetter(c) || (c >= '0' && c <= '9') || c == '+' || c == '-' || c == '.'))
+                plain = false;
+        if (plain)
+            return scheme == "http" || scheme == "https" || scheme == "file" ? r : "";
+    }
+    const size_t sep = url.find("://");
+    if (sep == std::string::npos) return "";
+    const size_t pathAt = url.find_first_of("/?#", sep + 3);
+    const std::string origin = url.substr(0, pathAt);
+    std::string pagePath = pathAt == std::string::npos ? "/" : url.substr(pathAt);
+    pagePath = pagePath.substr(0, pagePath.find('#'));
+    if (startsWith(r, "//")) return url.substr(0, sep + 1) + r;
+    if (r[0] == '?') return origin + pagePath.substr(0, pagePath.find('?')) + r;
+    std::string path, query;
+    const size_t q = r.find('?');
+    if (q != std::string::npos) {
+        query = r.substr(q);
+        r = r.substr(0, q);
+    }
+    if (r.empty()) {
+        path = pagePath.substr(0, pagePath.find('?'));
+    } else if (r[0] == '/') {
+        path = r;
+    } else {
+        std::string base = pagePath.substr(0, pagePath.find('?'));
+        if (base.empty() || base[0] != '/') base = "/" + base;
+        path = base.substr(0, base.rfind('/') + 1) + r;
+    }
+    return origin + withoutDots(path) + query;
+}
+
+}  // namespace
+
+std::vector<std::string> htmlResources(const std::string& html, const std::string& url) {
+    std::vector<std::string> out;
+    const size_t n = html.size();
+    size_t i = 0;
+    while (i < n) {
+        const size_t lt = html.find('<', i);
+        if (lt == std::string::npos) break;
+        if (html.compare(lt, 4, "<!--") == 0) {
+            const size_t end = html.find("-->", lt + 4);
+            if (end == std::string::npos) break;
+            i = end + 3;
+            continue;
+        }
+        size_t j = lt + 1;
+        while (j < n && (isLetter(html[j]) || (html[j] >= '0' && html[j] <= '9'))) j++;
+        const std::string tag = lower(html.substr(lt + 1, j - lt - 1));
+        if (tag.empty()) {
+            i = lt + 1;
+            continue;
+        }
+        const char* wanted = tag == "link" ? "href"
+                           : (tag == "script" || tag == "img" || tag == "source" || tag == "iframe")
+                               ? "src"
+                               : nullptr;
+        // The tag's attributes, to its '>'.
+        while (j < n && html[j] != '>') {
+            while (j < n && (isSpace(html[j]) || html[j] == '/')) j++;
+            const size_t nameAt = j;
+            while (j < n && !isSpace(html[j]) && html[j] != '=' && html[j] != '>' && html[j] != '/') j++;
+            const std::string name = lower(html.substr(nameAt, j - nameAt));
+            while (j < n && isSpace(html[j])) j++;
+            std::string value;
+            bool hasValue = false;
+            if (j < n && html[j] == '=') {
+                j++;
+                while (j < n && isSpace(html[j])) j++;
+                if (j < n && (html[j] == '"' || html[j] == '\'')) {
+                    const char quote = html[j];
+                    const size_t end = html.find(quote, j + 1);
+                    if (end == std::string::npos) {
+                        j = n;
+                        break;
+                    }
+                    value = html.substr(j + 1, end - j - 1);
+                    j = end + 1;
+                } else {
+                    const size_t at = j;
+                    while (j < n && !isSpace(html[j]) && html[j] != '>') j++;
+                    value = html.substr(at, j - at);
+                }
+                hasValue = true;
+            }
+            if (name.empty() && !hasValue && j == nameAt) j++;   // a stray character
+            if (wanted && hasValue && name == wanted) {
+                const std::string address = resolve(value, url);
+                if (!address.empty()) addOnce(out, address);
+            }
+        }
+        i = j < n ? j + 1 : n;
+        // A script's or style's text is not markup.
+        if (tag == "script" || tag == "style") {
+            const std::string close = "</" + tag;
+            size_t k = i;
+            while (k < n) {
+                k = html.find("</", k);
+                if (k == std::string::npos) {
+                    k = n;
+                    break;
+                }
+                if (lower(html.substr(k, close.size())) == close) break;
+                k += 2;
+            }
+            i = k;
+        }
+    }
+    return out;
+}
+
 }  // namespace PageReload

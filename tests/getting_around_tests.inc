@@ -571,6 +571,48 @@ static void testGettingAround() {
               added.find("# tree.font-size") == std::string::npos);
     }
 
+    GROUP("panels:text-sizes");
+    {
+        using namespace PanelText;
+        // At the design's size, or with none, every number is the design's.
+        for (double size : {13.0, 0.0, -1.0}) {
+            CHECK(points(9.5, 13, size) == 9.5);
+            CHECK(points(5, 13, size) == 5);
+            CHECK(height(22, 13, 13, size) == 22);
+            CHECK(width(60, 13, size) == 60);
+            CHECK(rowHeight(22, 13, 13, size, 30) == 22);   // a design may be tighter
+        }
+        // In proportion, to the half point: 13 beside 11 and 10 at 20.
+        CHECK(points(13, 13, 20) == 20);
+        CHECK(points(11, 13, 20) == 17);
+        CHECK(points(10, 13, 20) == 15.5);
+        CHECK(points(13, 13, 9) == 9);
+        // Never under kSmallest, unless the design itself is.
+        CHECK(points(10, 13, 6) == kSmallest);
+        CHECK(points(6, 13, 9) == 6);
+        // A box grows by what its line grew, so text always fits, and
+        // shrinks by as much.
+        CHECK(height(22, 13, 13, 20) == 31);
+        CHECK(height(22, 13, 13, 9) == 18);
+        CHECK(height(16, 11, 13, 20) >= 17 * kLine);
+        for (double size = 6; size <= 72; size += 0.5)
+            for (double text : {9.5, 11.0, 13.0, 15.0}) {
+                const double line = text * kLine;   // the line at the design's size
+                CHECK(height(std::ceil(line), text, 13, size) >= points(text, 13, size) * kLine - 1e-6);
+            }
+        // Two lines in a box: their points added.
+        CHECK(height(40, 13 + 11.5, 13, 20) > height(40, 13, 13, 20));
+        // An icon or a button keeps the room it needs.
+        CHECK(rowHeight(22, 13, 13, 9, 20) == 20);
+        CHECK(rowHeight(22, 13, 13, 20, 20) == 31);
+        CHECK(width(60, 12, 24) == 120);
+        CHECK(width(22, 12, 9, 20) == 20);
+        // Smaller text beside larger starts lower, on a whole point.
+        CHECK(drop(13, 13) == 0);
+        CHECK(drop(13, 11) == 2);
+        CHECK(drop(20, 17) == 3);
+    }
+
     GROUP("commands:linux-getting-around");
     {
         using namespace Commands;

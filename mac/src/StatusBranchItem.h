@@ -14,6 +14,7 @@
 @property(nonatomic, copy) void (^onSwitchBranch)(void);
 @property(nonatomic, copy) void (^onSync)(void);
 @property(nonatomic, strong) NSColor *textColor;   // the status bar's
+@property(nonatomic) CGFloat fontSize;             // and its text's points, 11 until set
 // Shows Git::StatusBranch's words (hidden when `name` is empty); NO when
 // nothing changed.
 - (BOOL)showName:(NSString *)name counts:(NSString *)counts tip:(NSString *)tip;

@@ -652,16 +652,23 @@ NSUInteger MCDirtyFromHostMarks = 0;
         b = [NSButton buttonWithTitle:@"Reconnect" target:self action:@selector(reconnectSessionHost:)];
         b.bezelStyle = NSBezelStyleInline;
         b.controlSize = NSControlSizeSmall;
-        b.font = [NSFont systemFontOfSize:11];
         b.toolTip = @"Find or start the folder's session host again and reopen your files on it";
-        [b sizeToFit];
-        const NSRect bar = self.statusBar.bounds;
-        b.frame = NSMakeRect(NSWidth(bar) - 34 - NSWidth(b.frame), 2, NSWidth(b.frame), 18);
         b.autoresizingMask = NSViewMinXMargin;
         [self.statusBar addSubview:b];
         w.reconnectButton = b;
+        [self layoutReconnectButton];
     }
     b.hidden = NO;
+}
+
+// Over the shortcuts hint, left of the ↻, at the status bar's size.
+- (void)layoutReconnectButton {
+    NSButton *b = [self existingSessionWindow].reconnectButton;
+    if (!b) return;
+    MCPanelButton(b, FontElement::Statusbar, 11, NSBezelStyleInline);
+    [b sizeToFit];
+    const CGFloat w = NSWidth(b.frame), right = NSMaxX(self.statusLabel.frame);
+    b.frame = NSMakeRect(right - w, 2, w, MCPanelHeight(FontElement::Statusbar, 18, 11));
 }
 
 // The status bar's Reconnect: the folder's host found or started again, and

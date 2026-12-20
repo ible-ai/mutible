@@ -163,6 +163,15 @@ found through that list.
   medium weight), set with `setName:font:` or `setTitle:` and put back by
   `keepName` after both; `tree` checks a save moves no font, name frame,
   row height, scroll, sidebar width or other row's pixels.
+  **tree.font-size** (2026-12-13): unset, the rows are the medium style's
+  24 points; set, the style is custom and the rows `MCPanelHeight(Tree,
+  24, 13, 18)` (`applyTreeFontSize`). Trap: an outline that has laid out
+  rows at the medium style keeps their height after it turns custom,
+  whatever `rowHeight` says, through `tile`, `noteHeightOfRowsWithIndexesChanged:`,
+  begin and end updates and a turn of the run loop, until it reloads
+  (a scratch outline: rowHeight 33, `rectOfRow:` 24; `font_sizes` timed out
+  on "higher rows", 2026-12-19), so a changed height reloads the rows with
+  `reloadTreeKeepingState:`.
   **The name column is the sidebar's width**
   (2026-11-18, C3): `fitTreeColumn` (`sizeLastColumnToFit`) after every
   reload (`applyTreeListings:`, `reloadTreeKeepingState:`, a focus change)
@@ -619,6 +628,7 @@ text is in place in its section.
 
 - The file tree (Mac): Trap: NSTableCellView moves its textField to the cell's width without a layout pass, so `MCTreeCell` places its fields again in `viewWillDraw`.
 - The file tree (Mac): Trap: NSTableCellView's `layout` and `viewWillDraw` also set the row size style's font (13 points for Medium) on the textField of each cell a row takes, made or reused, over the one `configureTreeCell` set, so a row the table had just made drew 13 points and a row refreshed in place 12.5, and every name shrank at a save.
+- The file tree (Mac): Trap: an outline that has laid out rows at the medium style keeps their height after it turns custom, whatever `rowHeight` says, until it reloads.
 - The file tree (Mac): Trap: `NSTableViewLastColumnOnlyAutoresizingStyle` moves the column only by the change in the outline's frame, so a width lost once stayed lost and a reload cut every name off; `fitTreeColumn` fits it after each reload and frame change.
 - The file tree (Mac): Trap: a within-app mask of Move alone had the terminal refuse every row (it takes only Copy, Generic or Link), and #187's check never saw it because its fake drag offered every operation; a drop check names the real source's mask.
 - The file tree (Mac): Trap: the tree following the active tab must not scroll for the row a click in the tree opens (`treeOpensPath:`), nor during a window's restore (`holdTreeFollowing:`).

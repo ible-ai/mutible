@@ -170,7 +170,7 @@ goes here first, with tests; the GUI only displays it.
 - Terminal: `TerminalStream` (bytes to lines and shell events; `TermParser`,
   `applySgr`, `termCharWidth`), `TerminalScreen` (the grid, scrollback, reflow,
   find, mouse encoding), `TermLinks` (and `urlAt`, the editor's Ctrl+click
-  on a URL), `ShellIntegration.h` (the zsh
+  or ⌘-click on a URL, by UTF-8 line or UTF-16 text), `ShellIntegration.h` (the zsh
   integration's .zshenv stub and private keys, header only),
   `TerminalLayout` (a terminal tab's columns and stacks: shares, splits,
   bars, keyboard resizing, minimums).
@@ -209,6 +209,9 @@ goes here first, with tests; the GUI only displays it.
   ids, an old copy's socket folder, the old hook command and ideName), and
   the first launch's migration paths and rules; `scripts/rename-mutible.sh`
   skips it, so the old names stay.
+- `PanelText.h` (header only): the arithmetic of a panel's text sizes, row
+  heights and column widths under its font-size key; the Mac's `PanelFont`
+  asks it.
 - Agent work: `AgentTranscript`, `AgentIndex`, `AgentEvidence`, `AgentView`,
   `AgentTask` (New Agent Task's names, worktree place and command line),
   `AgentHarness` (which agent CLI: Claude Code or Antigravity's `agy`,
@@ -231,7 +234,11 @@ goes here first, with tests; the GUI only displays it.
   `SqliteRead` (a SQLite database read-only, with a deadline: tables and a
   page of rows; the system libsqlite3, the one library the core links),
   `WebBookmark` (web bookmarks as .url and .webloc files: reading, writing,
-  names, which addresses may open).
+  names, which addresses may open), `WebOpenIn` (browser.open-in: the
+  setting read, which addresses go to another browser, where a named app
+  may be), `WebDrive` (browser.open-in.drive: the Chromium family's
+  AppleScript written and answered, a tab per window kept and reloaded,
+  a window placed beside mutible's).
 
 ### The Mac app (`mac/src`, Objective-C++)
 
@@ -245,7 +252,9 @@ goes here first, with tests; the GUI only displays it.
   string over it), `WrapIndentContainer` (the
   text container that sets a wrapped line's continuation in), `CodeTextView.mm`, `Gutter`,
   `FoldView`, `SpellMarks` (spell checking's marks and menu items),
-  `EditorFont`, `EditorFind`, `FindWidget` (the find bar's and
+  `EditorUrls` (⌘-click on a web address in the text),
+  `EditorFont`, `PanelFont` (the panels' fonts, heights and buttons at their
+  font-size keys), `EditorFind`, `FindWidget` (the find bar's and
   Find in Folder's colors, icon buttons and inputs), `MultiCaretView`, `EditingCommands`
   (AutoIndent and KeepSorted on an NSTextView), `MarkdownCode` (code colors in
   previews), `TestGutter` (the ▶ beside each test).
@@ -291,7 +300,11 @@ goes here first, with tests; the GUI only displays it.
 - `EditorMirror` (the split editor's group without the keyboard).
 - `Browser` (with `MCKeyboardWindow`), `BrowserReload` (the pane's pages
   reloading when their files change: an FSEvents stream with file events
-  on the folders `PageReload` names, the place kept), `Bookmarks` (the bookmark folder,
+  on the folders `PageReload` names, the place kept), `BrowserOpenIn` (browser.open-in's
+  dispatch: every web address the pane would open passes it, and those
+  `WebOpenIn` sends out go to the named app through NSWorkspace, or to
+  `BrowserDriver`, which runs `WebDrive`'s scripts with NSAppleScript off
+  the main thread and watches the folders of the pages sent out), `Bookmarks` (the bookmark folder,
   reading and writing bookmark files), `TabStrip`, `Search` (Find in Folder and
   TODOs window), `GitPanel`, `ChangeReviewPage` (every uncommitted change in
   one tab), `GitGutter` (change bars), `StatusBranchItem` (the status

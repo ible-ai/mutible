@@ -13,7 +13,9 @@
 // reports clicks.
 #import <Cocoa/Cocoa.h>
 
-static const CGFloat kMCTreeFocusBarHeight = 24;
+// The row's height round its text (tree.font-size): 24 at the tree's own
+// 13 points, where the labels are 11.5.
+CGFloat MCTreeFocusBarHeight(void);
 
 @interface MCTreeFocusBar : NSView
 // A part was clicked: the focus it stands for ("" for the whole folder, as
