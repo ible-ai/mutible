@@ -170,7 +170,7 @@ goes here first, with tests; the GUI only displays it.
 - Terminal: `TerminalStream` (bytes to lines and shell events; `TermParser`,
   `applySgr`, `termCharWidth`), `TerminalScreen` (the grid, scrollback, reflow,
   find, mouse encoding), `TermLinks` (and `urlAt`, the editor's Ctrl+click
-  on a URL), `ShellIntegration.h` (the zsh
+  or ⌘-click on a URL, by UTF-8 line or UTF-16 text), `ShellIntegration.h` (the zsh
   integration's .zshenv stub and private keys, header only),
   `TerminalLayout` (a terminal tab's columns and stacks: shares, splits,
   bars, keyboard resizing, minimums).
@@ -209,6 +209,9 @@ goes here first, with tests; the GUI only displays it.
   ids, an old copy's socket folder, the old hook command and ideName), and
   the first launch's migration paths and rules; `scripts/rename-mutible.sh`
   skips it, so the old names stay.
+- `PanelText.h` (header only): the arithmetic of a panel's text sizes, row
+  heights and column widths under its font-size key; the Mac's `PanelFont`
+  asks it.
 - Agent work: `AgentTranscript`, `AgentIndex`, `AgentEvidence`, `AgentView`,
   `AgentTask` (New Agent Task's names, worktree place and command line),
   `LineHistory` (blame porcelain, the lines a session's edits wrote, each
@@ -243,7 +246,9 @@ goes here first, with tests; the GUI only displays it.
   string over it), `WrapIndentContainer` (the
   text container that sets a wrapped line's continuation in), `CodeTextView.mm`, `Gutter`,
   `FoldView`, `SpellMarks` (spell checking's marks and menu items),
-  `EditorFont`, `EditorFind`, `FindWidget` (the find bar's and
+  `EditorUrls` (⌘-click on a web address in the text),
+  `EditorFont`, `PanelFont` (the panels' fonts, heights and buttons at their
+  font-size keys), `EditorFind`, `FindWidget` (the find bar's and
   Find in Folder's colors, icon buttons and inputs), `MultiCaretView`, `EditingCommands`
   (AutoIndent and KeepSorted on an NSTextView), `MarkdownCode` (code colors in
   previews), `TestGutter` (the ▶ beside each test).

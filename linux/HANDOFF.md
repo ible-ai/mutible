@@ -10122,8 +10122,8 @@ definition. No setting and no command.
   URL, and so does a line of 30,000 characters whose rest LongLines hides.
   Taking out LspSession's `takesPress` check fails it, as above.
 
-The Mac's half (⌘-click, through `TermLinks::urlAt` and
-`TermLinks::restHint(true, "")`) is in `ROADMAP.md`.
+The Mac has it too since 2026-12-13 (⌘-click, `mac/src/EditorUrls.{h,mm}`
+over `TermLinks::urlAt`'s UTF-16 overload; `docs/notes/editor.md`).
 
 ### 186. A click on a task box keeps the Markdown page where it was (December 2026)
 

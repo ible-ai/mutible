@@ -2,6 +2,7 @@
 #import "ProblemsPanel.h"
 #import "AppSettings.h"
 #import "Appearance.h"
+#import "PanelFont.h"
 #import "Lsp.h"   // MCProblem
 
 static NSColor *PHex(unsigned int rgb) {
@@ -104,6 +105,13 @@ static void DrawSeverity(NSInteger severity, NSRect r) {
         withAttributes:a];
 }
 
+// Sizes as designed at 12 points, at problems.font-size now: a row of one
+// line, a heading's row, the header, and a line's own height in them.
+static const FontElement kPanel = FontElement::Problems;
+static CGFloat RowHeight(BOOL heading) { return MCPanelHeight(kPanel, heading ? 24 : 22, 12, 16); }
+static CGFloat HeaderHeight(void) { return MCPanelHeight(kPanel, 24, 11, 18); }
+static CGFloat LineHeight(void) { return MCPanelHeight(kPanel, 16, 12); }
+
 // ---------------------------------------------------------------- one row
 @interface MCProblemCell : NSView
 @property(nonatomic, strong) MCProblem *problem;
@@ -120,16 +128,16 @@ static void DrawSeverity(NSInteger severity, NSRect r) {
     if (!p) return;
     NSColor *text = self.text ?: [NSColor labelColor];
     NSColor *muted = [text colorWithAlphaComponent:0.55];
-    NSFont *font = [NSFont systemFontOfSize:12];
+    NSFont *font = MCPanelFont(kPanel, 12);
     NSMutableParagraphStyle *ps = [NSMutableParagraphStyle new];
     ps.lineBreakMode = NSLineBreakByTruncatingTail;
     const CGFloat W = self.bounds.size.width, H = self.bounds.size.height;
-    CGFloat y = floor((H - 15) / 2);
+    const CGFloat lineH = LineHeight(), y = floor((H - lineH + 1) / 2);
     if (p.heading) {
         NSMutableAttributedString *s = [NSMutableAttributedString new];
         [s appendAttributedString:[[NSAttributedString alloc]
             initWithString:p.path.lastPathComponent ?: @""
-                attributes:@{NSFontAttributeName: [NSFont boldSystemFontOfSize:12],
+                attributes:@{NSFontAttributeName: [NSFont boldSystemFontOfSize:MCPanelPoints(kPanel, 12)],
                              NSForegroundColorAttributeName: text}]];
         if (self.folder.length)
             [s appendAttributedString:[[NSAttributedString alloc]
@@ -137,17 +145,18 @@ static void DrawSeverity(NSInteger severity, NSRect r) {
                     attributes:@{NSFontAttributeName: font,
                                  NSForegroundColorAttributeName: muted}]];
         NSString *counts = HeadingCounts(p);
-        NSDictionary *ca = @{NSFontAttributeName: [NSFont systemFontOfSize:11],
+        NSDictionary *ca = @{NSFontAttributeName: MCPanelFont(kPanel, 11),
                              NSForegroundColorAttributeName: muted};
         CGFloat cw = ceil([counts sizeWithAttributes:ca].width);
-        [counts drawAtPoint:NSMakePoint(W - 12 - cw, y + 1) withAttributes:ca];
+        [counts drawAtPoint:NSMakePoint(W - 12 - cw, y + MCPanelDrop(kPanel, 12, 11)) withAttributes:ca];
         [s addAttribute:NSParagraphStyleAttributeName value:ps range:NSMakeRange(0, s.length)];
-        [s drawWithRect:NSMakeRect(10, y, MAX(0, W - 34 - cw), 16)
+        [s drawWithRect:NSMakeRect(10, y, MAX(0, W - 34 - cw), lineH)
                 options:NSStringDrawingUsesLineFragmentOrigin | NSStringDrawingTruncatesLastVisibleLine];
         return;
     }
     // [mark] message   source(code)  [Ln 3, Col 5]
-    DrawSeverity(p.severity, NSMakeRect(26, floor((H - 12) / 2), 12, 12));
+    const CGFloat mark = MCPanelWidth(kPanel, 12, 10);
+    DrawSeverity(p.severity, NSMakeRect(26, floor((H - mark) / 2), mark, mark));
     NSString *where = [NSString stringWithFormat:@"[Ln %ld, Col %ld]",
                        (long)p.line + 1, (long)p.column + 1];
     NSString *source = SourceText(p);
@@ -161,14 +170,14 @@ static void DrawSeverity(NSInteger severity, NSRect r) {
     // The message gives way first: the place stays readable.
     CGFloat tw = MIN(ceil([tail sizeWithAttributes:ma].width), W * 0.45);
     [s addAttribute:NSParagraphStyleAttributeName value:ps range:NSMakeRange(0, s.length)];
-    CGFloat x = 46, mw = MAX(0, W - x - 10 - tw);
+    CGFloat x = 34 + mark, mw = MAX(0, W - x - 10 - tw);
     CGFloat used = MIN(ceil(s.size.width), mw);
-    [s drawWithRect:NSMakeRect(x, y, mw, 16)
+    [s drawWithRect:NSMakeRect(x, y, mw, lineH)
             options:NSStringDrawingUsesLineFragmentOrigin | NSStringDrawingTruncatesLastVisibleLine];
     NSMutableAttributedString *t = [[NSMutableAttributedString alloc] initWithString:tail
                                                                           attributes:ma];
     [t addAttribute:NSParagraphStyleAttributeName value:ps range:NSMakeRange(0, t.length)];
-    [t drawWithRect:NSMakeRect(x + used, y, tw, 16)
+    [t drawWithRect:NSMakeRect(x + used, y, tw, lineH)
             options:NSStringDrawingUsesLineFragmentOrigin | NSStringDrawingTruncatesLastVisibleLine];
 }
 @end
@@ -270,8 +279,6 @@ static void DrawSeverity(NSInteger severity, NSRect r) {
     NSColor *_text;
 }
 
-static const CGFloat kHeaderHeight = 24;
-
 - (instancetype)initWithFrame:(NSRect)frame {
     if (!(self = [super initWithFrame:frame])) return nil;
     self.wantsLayer = YES;
@@ -279,13 +286,11 @@ static const CGFloat kHeaderHeight = 24;
 
     _header = [[NSView alloc] initWithFrame:NSZeroRect];
     _header.wantsLayer = YES;
-    _header.menu = MCAdjustSettingsMenu(@"terminal", _header);
+    _header.menu = MCAdjustSettingsMenu(@"problems", _header);
     [self addSubview:_header];
     _title = [NSTextField labelWithString:@"PROBLEMS"];
-    _title.font = [NSFont systemFontOfSize:11 weight:NSFontWeightSemibold];
     [_header addSubview:_title];
     _counts = [NSTextField labelWithString:@""];
-    _counts.font = [NSFont systemFontOfSize:11];
     _counts.lineBreakMode = NSLineBreakByTruncatingTail;
     [_header addSubview:_counts];
     _close = [NSButton buttonWithTitle:@"×" target:self action:@selector(closeClicked:)];
@@ -298,7 +303,6 @@ static const CGFloat kHeaderHeight = 24;
     col.resizingMask = NSTableColumnAutoresizingMask;
     [_table addTableColumn:col];
     _table.headerView = nil;
-    _table.rowHeight = 22;
     _table.intercellSpacing = NSMakeSize(0, 0);
     _table.backgroundColor = [NSColor clearColor];
     _table.columnAutoresizingStyle = NSTableViewUniformColumnAutoresizingStyle;
@@ -332,7 +336,7 @@ static const CGFloat kHeaderHeight = 24;
     [self addSubview:_scroll];
 
     _empty = [NSTextField labelWithString:@"No problems have been reported in the open files."];
-    _empty.font = [NSFont systemFontOfSize:12];
+    _empty.lineBreakMode = NSLineBreakByTruncatingTail;
     _empty.alignment = NSTextAlignmentLeft;
     [self addSubview:_empty];
 
@@ -352,16 +356,18 @@ static const CGFloat kHeaderHeight = 24;
 // still zero high scrolled the first heading out of sight).
 - (void)placeSubviews {
     const CGFloat W = self.bounds.size.width, H = self.bounds.size.height;
-    _header.frame = NSMakeRect(0, 0, W, kHeaderHeight);
+    const CGFloat headerH = HeaderHeight(), lineH = MCPanelHeight(kPanel, 16, 11);
+    _header.frame = NSMakeRect(0, 0, W, headerH);
     // The header is not flipped: y from its bottom.
     [_title sizeToFit];
-    _title.frame = NSMakeRect(12, 4, _title.frame.size.width, 16);
+    _title.frame = NSMakeRect(12, 4, _title.frame.size.width, lineH);
     CGFloat cx = NSMaxX(_title.frame) + 12;
-    _counts.frame = NSMakeRect(cx, 4, MAX(0, W - cx - 36), 16);
-    _close.frame = NSMakeRect(W - 30, 1, 24, 22);
-    _scroll.frame = NSMakeRect(0, kHeaderHeight, W, MAX(0, H - kHeaderHeight));
+    const CGFloat closeW = MCPanelWidth(kPanel, 24, 20);
+    _counts.frame = NSMakeRect(cx, 4, MAX(0, W - cx - closeW - 12), lineH);
+    _close.frame = NSMakeRect(W - closeW - 6, 1, closeW, headerH - 2);
+    _scroll.frame = NSMakeRect(0, headerH, W, MAX(0, H - headerH));
     [_table sizeLastColumnToFit];
-    _empty.frame = NSMakeRect(46, kHeaderHeight + 8, MAX(0, W - 58), 18);
+    _empty.frame = NSMakeRect(46, headerH + 8, MAX(0, W - 58), MCPanelHeight(kPanel, 18, 12));
 }
 
 - (void)setFrameSize:(NSSize)size {
@@ -380,9 +386,15 @@ static const CGFloat kHeaderHeight = 24;
     _title.textColor = headerText;
     _counts.textColor = [headerText colorWithAlphaComponent:0.7];
     _close.attributedTitle = [[NSAttributedString alloc] initWithString:@"×"
-        attributes:@{NSFontAttributeName: [NSFont systemFontOfSize:15],
+        attributes:@{NSFontAttributeName: MCPanelFont(kPanel, 15),
                      NSForegroundColorAttributeName: [headerText colorWithAlphaComponent:0.8]}];
     _empty.textColor = [_text colorWithAlphaComponent:0.55];
+    // problems.font-size: the rows read it as they are made and drawn.
+    _title.font = MCPanelFont(kPanel, 11, NSFontWeightSemibold);
+    _counts.font = MCPanelFont(kPanel, 11);
+    _empty.font = MCPanelFont(kPanel, 12);
+    _table.rowHeight = RowHeight(NO);
+    [self placeSubviews];
     [_table reloadData];
 }
 
@@ -484,7 +496,7 @@ static BOOL SameProblem(MCProblem *a, MCProblem *b) {
 
 - (CGFloat)tableView:(NSTableView *)tableView heightOfRow:(NSInteger)row {
     (void)tableView;
-    return row < (NSInteger)_rows.count && _rows[(NSUInteger)row].heading ? 24 : 22;
+    return RowHeight(row < (NSInteger)_rows.count && _rows[(NSUInteger)row].heading);
 }
 
 // ---- the right click
@@ -506,7 +518,7 @@ static BOOL SameProblem(MCProblem *a, MCProblem *b) {
         msg.target = self;
         msg.representedObject = p;
     }
-    MCAddAdjustSettingsItem(menu, @"terminal", _table);
+    MCAddAdjustSettingsItem(menu, @"problems", _table);
     return menu;
 }
 

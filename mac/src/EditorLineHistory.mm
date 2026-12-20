@@ -3,6 +3,7 @@
 #import "AgentModel.h"
 #import "EditorFont.h"
 #import "GitPanel.h"
+#import "PanelFont.h"
 #import "Gutter.h"
 #import "Lsp.h"
 #import "TreeDetails.h"
@@ -744,7 +745,7 @@ const NSTimeInterval kTypingPause = 0.6;
 }
 
 - (NSAttributedString *)boxTextFor:(NSString *)detail {
-    const CGFloat size = 12;
+    const CGFloat size = MCPanelPoints(FontElement::Git, 12);   // git.font-size
     NSMutableAttributedString *out = [NSMutableAttributedString new];
     NSArray<NSString *> *lines = [detail componentsSeparatedByString:@"\n"];
     NSColor *ink = [NSColor colorWithWhite:0.86 alpha:1];
@@ -792,7 +793,7 @@ const NSTimeInterval kTypingPause = 0.6;
         };
     }
     NSAttributedString *text = [self boxTextFor:detail];
-    const NSRect fit = [text boundingRectWithSize:NSMakeSize(460, 1000)
+    const NSRect fit = [text boundingRectWithSize:NSMakeSize(MCPanelWidth(FontElement::Git, 460, 460), 1000)
                                           options:NSStringDrawingUsesLineFragmentOrigin];
     const NSSize size = NSMakeSize(ceil(fit.size.width) + 20, ceil(fit.size.height) + 14);
     // Right of the gutter, just below the line; above it when there is no room.

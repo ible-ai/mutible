@@ -9,6 +9,17 @@
 #include <utility>
 #include <vector>
 
+// The status bar's boxes: designed 24 high round 11-point text whose line
+// is 16 high, 3 from the bottom.
+static const FontElement kBar = FontElement::Statusbar;
+CGFloat MCStatusBarHeight(void) { return MCPanelHeight(kBar, 24, 11); }
+NSRect MCStatusTextRect(CGFloat x, CGFloat width) {
+    return NSMakeRect(x, 3, width, MCPanelHeight(kBar, 16, 11));
+}
+// The ↻ at the bar's right end, and the space it keeps from the hint.
+static CGFloat RestartWidth(void) { return MCPanelWidth(kBar, 22); }
+static CGFloat RestartSpace(void) { return RestartWidth() + 12; }
+
 @implementation EditorController (StatusBar)
 
 // -------------------------------------------------------- status bar + hints
@@ -21,9 +32,8 @@
     __weak EditorController *weakSelf = self;
 
     NSTextField *label = [NSTextField labelWithString:@"⇧⌘H  Shortcuts"];
-    label.font = [NSFont systemFontOfSize:11];
     label.backgroundColor = [NSColor clearColor];
-    label.frame = NSMakeRect(0, 3, container.bounds.size.width - 34, 16);
+    label.lineBreakMode = NSLineBreakByTruncatingTail;
     label.alignment = NSTextAlignmentRight;
     label.autoresizingMask = NSViewWidthSizable;
     self.statusLabel = label;
@@ -34,18 +44,14 @@
     NSButton *restart = [NSButton buttonWithTitle:@"↻" target:nil
                                            action:NSSelectorFromString(@"restartMutible:")];
     restart.bordered = NO;
-    restart.font = [NSFont systemFontOfSize:13];
     restart.toolTip = @"Restart mutible, keeping its windows, tabs, unsaved changes "
                       @"and browser pages";
-    restart.frame = NSMakeRect(container.bounds.size.width - 28, 1, 22, 20);
     restart.autoresizingMask = NSViewMinXMargin;
     self.restartButton = restart;
     [self.statusBar addSubview:restart];
 
     // Left side: the first problem in the settings file, if any.
     NSTextField *errors = [NSTextField labelWithString:@""];
-    errors.font = [NSFont systemFontOfSize:11];
-    errors.frame = NSMakeRect(12, 3, container.bounds.size.width * 0.6, 16);
     errors.autoresizingMask = NSViewWidthSizable;
     errors.lineBreakMode = NSLineBreakByTruncatingTail;
     self.settingsLabel = errors;
@@ -54,7 +60,7 @@
     // The left end: the branch, as VS Code's bottom left (StatusBranchItem.h);
     // its name switches branch, its counts sync.
     MCStatusBranchItem *branch = [[MCStatusBranchItem alloc]
-        initWithFrame:NSMakeRect(12, 1, 0, 20)];
+        initWithFrame:NSMakeRect(12, 1, 0, MCStatusBarHeight() - 4)];
     branch.onSwitchBranch = ^{ [weakSelf gitCheckout:nil]; };
     branch.onSync = ^{ [weakSelf gitSync:nil]; };
     self.statusBranchItem = branch;
@@ -63,7 +69,6 @@
     // Left of them, with the tree's last-saved column on
     // (Option+Shift+Cmd+I): when the file on show was last saved.
     NSTextField *saved = [NSTextField labelWithString:@""];
-    saved.font = [NSFont monospacedDigitSystemFontOfSize:11 weight:NSFontWeightRegular];
     saved.lineBreakMode = NSLineBreakByTruncatingTail;
     saved.hidden = YES;
     self.savedLabel = saved;
@@ -72,10 +77,8 @@
     // Middle: the language server for the open file and its problem count,
     // right-aligned just left of the shortcuts hint.
     MCLspStatusField *lsp = [[MCLspStatusField alloc] initWithFrame:NSZeroRect];
-    lsp.font = [NSFont systemFontOfSize:11];
     lsp.alignment = NSTextAlignmentRight;
     lsp.lineBreakMode = NSLineBreakByTruncatingHead;
-    lsp.frame = NSMakeRect(container.bounds.size.width - 150 - 340, 3, 340, 16);
     lsp.autoresizingMask = NSViewMinXMargin;
     // A missing server: how to install it. Otherwise every server.
     lsp.onClick = ^{
@@ -88,7 +91,6 @@
     // Left of it: the window's problems, every open file's, clickable to
     // show the Problems list.
     MCLspStatusField *problems = [[MCLspStatusField alloc] initWithFrame:NSZeroRect];
-    problems.font = [NSFont systemFontOfSize:11];
     problems.alignment = NSTextAlignmentRight;
     problems.lineBreakMode = NSLineBreakByTruncatingTail;
     problems.autoresizingMask = NSViewMinXMargin;
@@ -99,14 +101,39 @@
     [self.statusBar addSubview:problems];
     // Left of them: the file's encoding, when it is not plain UTF-8.
     NSTextField *encoding = [NSTextField labelWithString:@""];
-    encoding.font = [NSFont systemFontOfSize:11];
     encoding.alignment = NSTextAlignmentRight;
     encoding.autoresizingMask = NSViewMinXMargin;
     encoding.hidden = YES;
     self.encodingLabel = encoding;
     [self.statusBar addSubview:encoding];
     [container addSubview:self.statusBar];
+    [self applyStatusBarFonts];
+}
+
+// statusbar.font-size on everything in the bar, and the bar laid out to it;
+// layoutContainer gives the bar its height. Built with the window, and on
+// every settings change.
+- (void)applyStatusBarFonts {
+    NSFont *font = MCPanelFont(kBar, 11);
+    NSMutableArray<NSTextField *> *labels = [NSMutableArray array];
+    for (NSView *v in self.statusBar.subviews)
+        if ([v isKindOfClass:NSTextField.class]) [labels addObject:(NSTextField *)v];
+    for (NSTextField *label in labels) {
+        label.font = label == self.savedLabel ? MCPanelDigitFont(kBar, 11) : font;
+    }
+    self.statusBranchItem.fontSize = font.pointSize;
+    self.restartButton.attributedTitle = [[NSAttributedString alloc] initWithString:@"↻"
+        attributes:@{NSFontAttributeName: MCPanelFont(kBar, 13),
+                     NSForegroundColorAttributeName: [[AppSettings shared] text:Surface::Statusbar]}];
+    NSRect bar = self.statusBar.frame;
+    bar.size.height = MCStatusBarHeight();
+    self.statusBar.frame = bar;
+    const CGFloat W = NSWidth(bar), rw = RestartWidth();
+    self.restartButton.frame = NSMakeRect(W - 6 - rw, 1, rw, MCPanelHeight(kBar, 20, 13));
+    self.statusLabel.frame = MCStatusTextRect(0, MAX(0, W - RestartSpace()));
+    [self layoutReconnectButton];
     [self layoutStatusRight];
+    [self layoutStatusLabels];
 }
 
 // The right of the status bar: the problem counts, then the language
@@ -114,18 +141,23 @@
 - (void)layoutStatusRight {
     if (!self.statusBar) return;
     const CGFloat W = self.statusBar.bounds.size.width;
-    const CGFloat right = W - 150;
-    CGFloat lw = MIN(340, ceil(self.lspLabel.attributedStringValue.size.width) + 6);
-    self.lspLabel.frame = NSMakeRect(right - lw, 3, lw, 16);
+    // Room for the hint as it reads most of the time, never less than the
+    // 150 it has at 11 points.
+    NSDictionary *a = @{NSFontAttributeName: MCPanelFont(kBar, 11)};
+    const CGFloat hint = ceil([@"⇧⌘H  Hide shortcuts" sizeWithAttributes:a].width);
+    const CGFloat right = W - (MCPanelResized(kBar) ? RestartSpace() + hint + 16 : 150);
+    CGFloat lw = MIN(MCPanelWidth(kBar, 340), ceil(self.lspLabel.attributedStringValue.size.width) + 6);
+    self.lspLabel.frame = MCStatusTextRect(right - lw, lw);
     CGFloat left = right - lw;
     if (!self.problemsLabel.hidden) {
-        CGFloat pw = MIN(220, ceil(self.problemsLabel.attributedStringValue.size.width) + 6);
-        self.problemsLabel.frame = NSMakeRect(right - lw - 16 - pw, 3, pw, 16);
+        CGFloat pw = MIN(MCPanelWidth(kBar, 220),
+                         ceil(self.problemsLabel.attributedStringValue.size.width) + 6);
+        self.problemsLabel.frame = MCStatusTextRect(right - lw - 16 - pw, pw);
         left = right - lw - 16 - pw;
     }
     if (!self.encodingLabel.hidden) {
         const CGFloat ew = ceil(self.encodingLabel.attributedStringValue.size.width) + 6;
-        self.encodingLabel.frame = NSMakeRect(left - 16 - ew, 3, ew, 16);
+        self.encodingLabel.frame = MCStatusTextRect(left - 16 - ew, ew);
         left -= 16 + ew;
     }
     [self layoutLargeFileNoteEndingAt:left - 16];
@@ -243,7 +275,7 @@
     const CGFloat margin = 18, inset = kHintsPad;
     const CGFloat W = NSWidth(container.bounds), H = NSHeight(container.bounds);
     const CGFloat top = H - [self titlebarHeight] - margin;
-    const CGFloat roomH = MAX(80, top - kStatusBarHeight - margin);
+    const CGFloat roomH = MAX(80, top - MCStatusBarHeight() - margin);
     const CGFloat roomW = MAX(120, W - 2 * margin) - 2 * inset;
     // Scroll bars that take room (no trackpad, CI) take it from the text.
     const CGFloat bar = NSScroller.preferredScrollerStyle == NSScrollerStyleLegacy
@@ -251,9 +283,10 @@
                                      scrollerStyle:NSScrollerStyleLegacy]
         : 0;
     NSArray *rows = [self hintsRows];
-    // The search box over the text, its font at the editor's zoom.
+    // The search box over the text, its font at hints.font-size and the
+    // editor's zoom.
     MCHintsSearchBox *box = self.hintsSearchBox;
-    [box setFontSize:round(12 * MCZoomScale() * 2) / 2];
+    [box setFontSize:round(12 * HintsScale() * 2) / 2];
     const CGFloat boxH = box ? [box height] : 0;
     const CGFloat boxTop = round(inset * 0.75);
     const CGFloat header = box ? boxTop + boxH : 0;   // the text's own inset is the gap
@@ -311,13 +344,17 @@
 // spaces leaves every column ragged. The rows are read as one list of
 // shortcuts (a pair is two), cut into as many columns as fit the window
 // side by side, their heights balanced and a heading kept with its first
-// shortcut (PageMeasure::layoutHints, from the widths as drawn at the
-// editor's zoom, MCZoomScale). Each line of the text is one paragraph of
+// shortcut (PageMeasure::layoutHints, from the widths as drawn at
+// hints.font-size and the editor's zoom, HintsScale). Each line of the text is one paragraph of
 // uniform height holding that line of every column, at the column's stops:
 //   key | label [| state]   key | label   HEADING   ...
 // A heading has a blank line above it except at a column's top. A window
 // too narrow for one column wraps labels under themselves.
 static const CGFloat kHintsPad = 16;
+// hints.font-size over the panel's own 12 points, then the editor's zoom.
+static CGFloat HintsScale(void) {
+    return MCPanelSize(FontElement::Hints) / MCPanelBase(FontElement::Hints) * MCZoomScale();
+}
 // The most columns, for the widest screens at the smallest zoom.
 static const int kHintsMaxColumns = 16;
 
@@ -376,7 +413,7 @@ static std::vector<HintsSearch::Field> MCHintsFields(const MCHintEntry &e) {
                               maxColumns:(int)maxColumns search:(BOOL)search
                                   layout:(PageMeasure::HintsLayout *)layoutOut {
     using Kind = PageMeasure::HintItem::Kind;
-    const CGFloat z = MCZoomScale();
+    const CGFloat z = HintsScale();
     NSFont *keyFont = MCMonoFont(round(12 * z * 2) / 2, NSFontWeightMedium);
     NSFont *labelFont = [NSFont systemFontOfSize:round(12 * z * 2) / 2];
     NSFont *headingFont = [NSFont systemFontOfSize:round(10 * z * 2) / 2
@@ -989,16 +1026,17 @@ static std::vector<HintsSearch::Field> MCHintsFields(const MCHintEntry &e) {
     CGFloat x = 12;
     if (!self.statusBranchItem.hidden) {
         // At most a third of the bar; the name truncates first.
-        const CGFloat w = MIN(self.statusBranchItem.fittingWidth, MAX(60, W / 3));
-        self.statusBranchItem.frame = NSMakeRect(x, 1, w, 20);
+        const CGFloat w = MIN(self.statusBranchItem.fittingWidth, MAX(MCPanelWidth(kBar, 60), W / 3));
+        self.statusBranchItem.frame = NSMakeRect(x, 1, w, MCPanelHeight(kBar, 20, 11));
         x += w + 14;
     }
     if (!self.savedLabel.hidden) {
-        const CGFloat w = MIN(ceil(self.savedLabel.fittingSize.width) + 2, 220);
-        self.savedLabel.frame = NSMakeRect(x, 3, w, 16);
+        const CGFloat w = MIN(ceil(self.savedLabel.fittingSize.width) + 2,
+                              MCPanelWidth(kBar, 220));
+        self.savedLabel.frame = MCStatusTextRect(x, w);
         x += w + 14;
     }
-    self.settingsLabel.frame = NSMakeRect(x, 3, MAX(0, W * 0.6 - (x - 12)), 16);
+    self.settingsLabel.frame = MCStatusTextRect(x, MAX(0, W * 0.6 - (x - 12)));
 }
 
 // A message in the status bar for a few seconds, in place of the hints key.

@@ -85,8 +85,8 @@ NSString *MCSavedPhrase(NSDate *date, NSDate *now);
 // The row width at which every column in `columns` shows beside a name of
 // a comfortable length.
 CGFloat MCTreeCellWidthFor(MCTreeColumns columns);
-// The font of a row's name: 13 points, a root row of several focused
-// folders a little heavier. Made once each.
+// The font of a row's name: 13 points or tree.font-size, a root row of
+// several focused folders a little heavier. Kept until the size changes.
 NSFont *MCTreeNameFont(BOOL root);
 @interface MCTreeCell : NSTableCellView
 @property(nonatomic, strong, readonly) NSTextField *sizeField, *savedField, *createdField;

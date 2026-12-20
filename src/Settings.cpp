@@ -2240,8 +2240,9 @@ const char* Settings::defaultFileText() {
 # one below that doesn't set its own, and of the tab titles when
 # tabs.font-size is not set. auto, the same as leaving the line out, is the
 # size mutible picks for that part on each system. A panel's smaller text,
-# such as counts and captions, stays in proportion to its size, and a diff
-# shown in a page keeps editor.font-size.
+# such as counts and captions, stays in proportion to its size. None of them
+# changes a diff shown in a page, which keeps its own size (on Linux,
+# editor.font-size).
 # workbench.font-size = auto
 # The names in the file tree.
 # tree.font-size = auto
