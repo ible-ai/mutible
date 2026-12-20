@@ -827,7 +827,7 @@ static void FSCallback(ConstFSEventStreamRef stream, void *info, size_t n,
     if (badge.length)
         [s appendAttributedString:[[NSAttributedString alloc]
             initWithString:[@"  " stringByAppendingString:badge]
-                attributes:@{NSFontAttributeName: [NSFont systemFontOfSize:11],
+                attributes:@{NSFontAttributeName: MCPanelFont(FontElement::Tree, 11),
                              NSForegroundColorAttributeName: [text colorWithAlphaComponent:0.55]}]];
     // A long description gives way in its middle, so the badge stays in view.
     NSMutableParagraphStyle *ps = [NSMutableParagraphStyle new];

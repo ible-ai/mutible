@@ -66,7 +66,7 @@ constexpr int kSurfaceCount = 6;
 //              tabsFontSize() still reads alone).
 // The editor's and the terminal's text keep editor.font-size and
 // terminal.font-size, and their zoom; a diff's lines shown in these pages
-// keep the editor's size (an Evidence page's commands are the page's text,
+// keep the editor's size, or on the Mac the diff's own (an Evidence page's commands are the page's text,
 // and follow agents.font-size). The size is the element's main text: its
 // secondary text (captions, counts, dim lines, headings) stays relative to
 // it, which is each port's work, as is its default when nothing is set.

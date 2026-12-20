@@ -7,6 +7,7 @@
 // which close it.
 #import "PalettePanel.h"
 #import "AppSettings.h"
+#import "PanelFont.h"
 #import "TreeDetails.h"   // MCAppDefaults
 #import "Keymap.h"
 #import "Browser.h"   // MCWebView
@@ -24,7 +25,9 @@
 
 static NSString *const kPaletteRecentKey = @"MCCommandPaletteRecent";
 static NSString *const kQuickOpenRecentKey = @"MCQuickOpenRecent";
-static const CGFloat kPaletteRowHeight = 26;
+// Designed round 13-point rows, at palette.font-size now.
+static const FontElement kPanel = FontElement::Palette;
+static CGFloat RowHeight(void) { return MCPanelHeight(kPanel, 26, 13); }
 static const NSInteger kPaletteMaxRows = 12;
 static const size_t kQuickOpenMaxFiles = 20000;
 // Folders whose last listing Quick Open keeps, to show at once next time.
@@ -221,7 +224,7 @@ static void PNote(NSString *key, NSString *value, NSUInteger cap) {
     CGFloat keysW = 0;
     if (self.keys.length) {
         NSDictionary *ka = @{
-            NSFontAttributeName: [NSFont systemFontOfSize:12],
+            NSFontAttributeName: MCPanelFont(kPanel, 12),
             NSForegroundColorAttributeName: self.keyColor ?: PMuted(),
         };
         NSSize ks = [self.keys sizeWithAttributes:ka];
@@ -374,18 +377,9 @@ static void PNote(NSString *key, NSString *value, NSUInteger cap) {
     f.bordered = NO;
     f.drawsBackground = NO;
     f.focusRingType = NSFocusRingTypeNone;
-    f.font = [NSFont systemFontOfSize:14];
     f.textColor = [cfg text:Surface::Editor];
     f.usesSingleLineMode = YES;
     f.cell.scrollable = YES;
-    f.placeholderAttributedString = [[NSAttributedString alloc]
-        initWithString:context.folderPick
-                           ? context.folderPick.placeholder ?:
-                           @"Open a folder: type its name, or a path such as ~/Code/ or ../"
-                           : context.pick.placeholder ?:
-                           @"Search files by name (> commands, : a line, @ a symbol, # in the workspace)"
-            attributes:@{NSForegroundColorAttributeName: self.mutedColor,
-                         NSFontAttributeName: f.font}];
     f.delegate = self;
     self.field = f;
     [self.fieldBack addSubview:f];
@@ -395,7 +389,6 @@ static void PNote(NSString *key, NSString *value, NSUInteger cap) {
     col.resizingMask = NSTableColumnAutoresizingMask;
     [t addTableColumn:col];
     t.headerView = nil;
-    t.rowHeight = kPaletteRowHeight;
     t.intercellSpacing = NSZeroSize;
     t.backgroundColor = NSColor.clearColor;
     t.selectionHighlightStyle = NSTableViewSelectionHighlightStyleNone;
@@ -421,9 +414,10 @@ static void PNote(NSString *key, NSString *value, NSUInteger cap) {
 
     self.emptyLabel = [NSTextField labelWithString:@""];
     self.emptyLabel.textColor = self.mutedColor;
-    self.emptyLabel.font = [NSFont systemFontOfSize:13];
+    self.emptyLabel.lineBreakMode = NSLineBreakByTruncatingTail;
     self.emptyLabel.hidden = YES;
     [self.box addSubview:self.emptyLabel];
+    [self applyFontSize];
 
     _pickShown = context.pick.preview ? context.pick.initialIndex : -1;
     if (context.pick.preview) {
@@ -443,6 +437,24 @@ static void PNote(NSString *key, NSString *value, NSUInteger cap) {
     if (!_closing && !_ran && _context.pick.cancel) _context.pick.cancel();
 }
 
+// palette.font-size on what holds a font; the rows' text is made with it
+// (refilter).
+- (void)applyFontSize {
+    MCPaletteContext *context = self.context;
+    self.field.font = MCPanelFont(kPanel, 14);
+    self.field.currentEditor.font = self.field.font;
+    self.field.placeholderAttributedString = [[NSAttributedString alloc]
+        initWithString:context.folderPick
+                           ? context.folderPick.placeholder ?:
+                           @"Open a folder: type its name, or a path such as ~/Code/ or ../"
+                           : context.pick.placeholder ?:
+                           @"Search files by name (> commands, : a line, @ a symbol, # in the workspace)"
+            attributes:@{NSForegroundColorAttributeName: self.mutedColor,
+                         NSFontAttributeName: self.field.font}];
+    self.emptyLabel.font = MCPanelFont(kPanel, 13);
+    self.table.rowHeight = RowHeight();
+}
+
 // The colors follow the settings while the palette is open: a theme the
 // theme picker previews shows in the palette too. A pick list that previews
 // keeps the row on show selected; the other lists keep their rows.
@@ -456,8 +468,18 @@ static void PNote(NSString *key, NSString *value, NSUInteger cap) {
         [[cfg background:Surface::Editor] colorWithAlphaComponent:1].CGColor;
     self.field.textColor = [cfg text:Surface::Editor];
     self.textColor = [cfg text:Surface::Sidebar];
-    if (self.context.pick.preview) [self refilter];
+    const BOOL resized = self.table.rowHeight != RowHeight() ||
+                         self.field.font.pointSize != MCPanelPoints(kPanel, 14);
+    if (resized) [self applyFontSize];
+    const NSInteger selected = self.selected;
+    if (self.context.pick.preview || resized) [self refilter];
     else [self.table reloadData];
+    if (resized) {
+        [self relayout];
+        if (!self.context.pick.preview && selected >= 0 &&
+            selected < (NSInteger)self.items.count)
+            [self select:selected];   // the same rows, in another size
+    }
 }
 
 // The pointer over a row of a pick list that previews: that row is selected,
@@ -682,11 +704,14 @@ static void PFolderChanged(ConstFSEventStreamRef stream, void *info, size_t n, v
         CGFloat t = NSMaxY(b) - NSMaxY(w.contentLayoutRect);
         if (t >= 0 && t < 100) titleH = t;
     }
-    const CGFloat boxW = floor(MIN(600, MAX(200, b.size.width - 40)));
+    const CGFloat boxW = floor(MIN(MCPanelWidth(kPanel, 600, 600), MAX(200, b.size.width - 40)));
     const NSInteger rows = MAX(1, MIN((NSInteger)self.items.count, kPaletteMaxRows));
-    const CGFloat pad = 6, fieldH = 30, listH = rows * kPaletteRowHeight;
-    const CGFloat boxH = pad + fieldH + pad + listH + pad;
+    const CGFloat pad = 6, fieldH = MCPanelHeight(kPanel, 30, 14), rowH = RowHeight();
     const CGFloat top = NSMaxY(b) - titleH - 8;
+    // Whole rows, as many as the window has room for at a large size.
+    const CGFloat room = floor((top - 3 * pad - fieldH - 8) / rowH) * rowH;
+    const CGFloat listH = MIN(rows * rowH, MAX(rowH, room));
+    const CGFloat boxH = pad + fieldH + pad + listH + pad;
     self.box.frame = NSMakeRect(floor((b.size.width - boxW) / 2), floor(top - boxH), boxW, boxH);
     self.fieldBack.frame = NSMakeRect(pad, boxH - pad - fieldH, boxW - 2 * pad, fieldH);
     NSSize fs = [self.field.cell cellSizeForBounds:NSMakeRect(0, 0, 1000, 1000)];
@@ -771,7 +796,7 @@ static void PFolderChanged(ConstFSEventStreamRef stream, void *info, size_t n, v
         }
         it.text = [[NSAttributedString alloc]
             initWithString:it.label
-                attributes:@{NSFontAttributeName: [NSFont systemFontOfSize:13],
+                attributes:@{NSFontAttributeName: MCPanelFont(kPanel, 13),
                              NSForegroundColorAttributeName:
                                  it.run ? self.textColor : self.mutedColor}];
         [items addObject:it];
@@ -901,7 +926,7 @@ static void PFolderChanged(ConstFSEventStreamRef stream, void *info, size_t n, v
         it.label = typed;
         it.text = [[NSAttributedString alloc]
             initWithString:[@"+ " stringByAppendingString:typed]
-                attributes:@{NSFontAttributeName: [NSFont systemFontOfSize:13],
+                attributes:@{NSFontAttributeName: MCPanelFont(kPanel, 13),
                              NSForegroundColorAttributeName: self.textColor}];
         void (^chooseTyped)(NSString *) = pick.chooseTyped;
         NSString *given = [text copy];
@@ -972,7 +997,7 @@ static std::string PHome(void) { return PUtf8(NSHomeDirectory()); }
     NSString *parent = [label substringToIndex:parentLen];
     NSMutableParagraphStyle *ps = [NSMutableParagraphStyle new];
     ps.lineBreakMode = NSLineBreakByTruncatingTail;
-    NSFont *font = [NSFont systemFontOfSize:13];
+    NSFont *font = MCPanelFont(kPanel, 13);
     NSMutableAttributedString *s = [[NSMutableAttributedString alloc]
         initWithString:name
             attributes:@{NSFontAttributeName: font,
@@ -982,10 +1007,10 @@ static std::string PHome(void) { return PUtf8(NSHomeDirectory()); }
     if (parent.length)
         [s appendAttributedString:[[NSAttributedString alloc]
             initWithString:[@"   " stringByAppendingString:parent]
-                attributes:@{NSFontAttributeName: [NSFont systemFontOfSize:12],
+                attributes:@{NSFontAttributeName: MCPanelFont(kPanel, 12),
                              NSForegroundColorAttributeName: self.mutedColor,
                              NSParagraphStyleAttributeName: ps}]];
-    NSFont *bold = [NSFont systemFontOfSize:13 weight:NSFontWeightSemibold];
+    NSFont *bold = MCPanelFont(kPanel, 13, NSFontWeightSemibold);
     for (size_t p : r.positions) {
         NSUInteger at = NSNotFound;
         if (p >= nameAt && p - nameAt < name.length) at = p - nameAt;
@@ -1018,7 +1043,7 @@ static std::string PHome(void) { return PUtf8(NSHomeDirectory()); }
         note.label = @(FolderPicker::emptyText(in, *listing, home).c_str()) ?: @"";
         note.text = [[NSAttributedString alloc]
             initWithString:note.label
-                attributes:@{NSFontAttributeName: [NSFont systemFontOfSize:12],
+                attributes:@{NSFontAttributeName: MCPanelFont(kPanel, 12),
                              NSForegroundColorAttributeName: self.mutedColor}];
         [items addObject:note];
     }
@@ -1031,7 +1056,7 @@ static std::string PHome(void) { return PUtf8(NSHomeDirectory()); }
             it.label = PNS(r.label);
             it.text = [[NSAttributedString alloc]
                 initWithString:it.label
-                    attributes:@{NSFontAttributeName: [NSFont systemFontOfSize:13],
+                    attributes:@{NSFontAttributeName: MCPanelFont(kPanel, 13),
                                  NSForegroundColorAttributeName: self.mutedColor}];
             void (^finder)(void) = pick.chooseInFinder;
             it.run = ^{
@@ -1048,11 +1073,11 @@ static std::string PHome(void) { return PUtf8(NSHomeDirectory()); }
             it.keys = @"\u2318\u23CE";
             NSMutableAttributedString *s = [[NSMutableAttributedString alloc]
                 initWithString:it.label
-                    attributes:@{NSFontAttributeName: [NSFont systemFontOfSize:13],
+                    attributes:@{NSFontAttributeName: MCPanelFont(kPanel, 13),
                                  NSForegroundColorAttributeName: self.textColor}];
             [s appendAttributedString:[[NSAttributedString alloc]
                 initWithString:[@"   " stringByAppendingString:PNS(r.label)]
-                    attributes:@{NSFontAttributeName: [NSFont systemFontOfSize:12],
+                    attributes:@{NSFontAttributeName: MCPanelFont(kPanel, 12),
                                  NSForegroundColorAttributeName: self.mutedColor}]];
             it.text = s;
         } else {
@@ -1114,25 +1139,24 @@ static std::string PHome(void) { return PUtf8(NSHomeDirectory()); }
     NSMutableParagraphStyle *ps = [NSMutableParagraphStyle new];
     ps.lineBreakMode = NSLineBreakByTruncatingTail;
     // The mark in a box of fixed width, so the names line up.
-    ps.tabStops = @[[[NSTextTab alloc] initWithTextAlignment:NSTextAlignmentLeft location:20
+    ps.tabStops = @[[[NSTextTab alloc] initWithTextAlignment:NSTextAlignmentLeft location:MCPanelWidth(kPanel, 20)
                                                      options:@{}]];
     NSMutableAttributedString *s = [NSMutableAttributedString new];
     const unsigned rgb = Lsp::symbolKindColor((int)sym.kind);
     NSString *glyph = PNS(Lsp::symbolKindGlyph((int)sym.kind));
     [s appendAttributedString:[[NSAttributedString alloc]
         initWithString:[glyph stringByAppendingString:@"\t"]
-            attributes:@{NSFontAttributeName: [NSFont systemFontOfSize:13
-                                                                weight:NSFontWeightSemibold],
+            attributes:@{NSFontAttributeName: MCPanelFont(kPanel, 13, NSFontWeightSemibold),
                          NSForegroundColorAttributeName: PHex(rgb),
                          NSParagraphStyleAttributeName: ps}]];
     const NSUInteger nameAt = s.length;
     NSString *name = sym.name ?: @"";
     [s appendAttributedString:[[NSAttributedString alloc]
         initWithString:name
-            attributes:@{NSFontAttributeName: [NSFont systemFontOfSize:13],
+            attributes:@{NSFontAttributeName: MCPanelFont(kPanel, 13),
                          NSForegroundColorAttributeName: self.textColor,
                          NSParagraphStyleAttributeName: ps}]];
-    NSFont *bold = [NSFont systemFontOfSize:13 weight:NSFontWeightSemibold];
+    NSFont *bold = MCPanelFont(kPanel, 13, NSFontWeightSemibold);
     for (size_t pos : m.positions) {
         if (pos >= name.length) continue;
         [s addAttributes:@{NSFontAttributeName: bold, NSForegroundColorAttributeName: PAccent()}
@@ -1141,7 +1165,7 @@ static std::string PHome(void) { return PUtf8(NSHomeDirectory()); }
     if (extra.length)
         [s appendAttributedString:[[NSAttributedString alloc]
             initWithString:[@"   " stringByAppendingString:extra]
-                attributes:@{NSFontAttributeName: [NSFont systemFontOfSize:12],
+                attributes:@{NSFontAttributeName: MCPanelFont(kPanel, 12),
                              NSForegroundColorAttributeName: self.mutedColor,
                              NSParagraphStyleAttributeName: ps}]];
     return s;
@@ -1191,8 +1215,7 @@ static NSString *POneLine(NSString *s) {
             it.label = PNS(r.text);
             it.text = [[NSAttributedString alloc]
                 initWithString:it.label
-                    attributes:@{NSFontAttributeName: [NSFont systemFontOfSize:11
-                                                                        weight:NSFontWeightSemibold],
+                    attributes:@{NSFontAttributeName: MCPanelFont(kPanel, 11, NSFontWeightSemibold),
                                  NSForegroundColorAttributeName: self.mutedColor}];
             [items addObject:it];
             continue;
@@ -1328,7 +1351,7 @@ static NSString *POneLine(NSString *s) {
                              match:(const CommandPalette::Match &)m {
     NSMutableParagraphStyle *ps = [NSMutableParagraphStyle new];
     ps.lineBreakMode = NSLineBreakByTruncatingHead;
-    NSFont *font = [NSFont systemFontOfSize:13];
+    NSFont *font = MCPanelFont(kPanel, 13);
     NSMutableAttributedString *s = [[NSMutableAttributedString alloc]
         initWithString:label
             attributes:@{NSFontAttributeName: font,
@@ -1338,7 +1361,7 @@ static NSString *POneLine(NSString *s) {
     if (titleAt > 0)
         [s addAttribute:NSForegroundColorAttributeName value:self.mutedColor
                   range:NSMakeRange(0, titleAt)];
-    NSFont *bold = [NSFont systemFontOfSize:13 weight:NSFontWeightSemibold];
+    NSFont *bold = MCPanelFont(kPanel, 13, NSFontWeightSemibold);
     for (size_t p : m.positions) {
         if (p >= label.length) continue;
         [s addAttributes:@{NSFontAttributeName: bold,
@@ -1478,7 +1501,7 @@ static NSString *POneLine(NSString *s) {
     (void)col;
     MCPaletteRow *v = [tv makeViewWithIdentifier:@"MCPaletteRow" owner:self];
     if (!v) {
-        v = [[MCPaletteRow alloc] initWithFrame:NSMakeRect(0, 0, 100, kPaletteRowHeight)];
+        v = [[MCPaletteRow alloc] initWithFrame:NSMakeRect(0, 0, 100, RowHeight())];
         v.identifier = @"MCPaletteRow";
     }
     if (row < 0 || row >= (NSInteger)self.items.count) return v;

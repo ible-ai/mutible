@@ -81,6 +81,11 @@ static NSString *Short(NSString *path) {
     [self render];
 }
 
+- (void)setFont:(NSFont *)font {
+    [super setFont:font];
+    [self render];
+}
+
 - (void)setStatus:(NSString *)text dot:(NSColor *)dot {
     _text = [text copy];
     _dot = dot;

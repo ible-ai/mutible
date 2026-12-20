@@ -1,6 +1,7 @@
 // EditorController+Layout.mm — EditorController: window setup, layout and look, the splits and what fills the sidebar, the title.
 #import "EditorController+Private.h"
 #import "EditorConflicts.h"
+#import "EditorUrls.h"
 #import "EditorController+LayoutIvars.h"
 #import "WrapIndentContainer.h"
 #import "PageZoom.h"
@@ -177,6 +178,9 @@
     self.textView.onPreviewDoubleClick = ^BOOL(NSUInteger index, NSPoint point) {
         return [weakSelf editMarkdownAtCharacter:index point:point];
     };
+    self.textView.urls.onOpen = ^(NSString *address) {
+        [weakSelf openWebAddressFromTerminal:address];
+    };
     self.textView.onBlur = ^{ [weakSelf autoSaveOnFocusChange]; };
     self.textView.onDropFiles = ^BOOL(NSArray<NSString *> *paths) {
         return [weakSelf openDroppedPaths:paths];
@@ -256,7 +260,7 @@
     [container addSubview:self.blurView];
     [self buildTitlebarInContainer:container];
     [container addSubview:split];
-    [self buildStatusBarInContainer:container height:kStatusBarHeight];
+    [self buildStatusBarInContainer:container height:MCStatusBarHeight()];
     [self buildHintsPanelInContainer:container];
 
     self.window.contentView = container;
@@ -349,9 +353,9 @@
     self.titlebarView.frame = NSMakeRect(0, H - titleH, W, titleH);
     // Traffic lights on the left; keep the title centered on the window.
     self.titleLabel.frame = NSMakeRect(80, floor((titleH - 16) / 2), MAX(0, W - 160), 16);
-    self.splitView.frame = NSMakeRect(0, kStatusBarHeight, W,
-                                      MAX(0, H - kStatusBarHeight - titleH));
-    self.statusBar.frame = NSMakeRect(0, 0, W, kStatusBarHeight);
+    const CGFloat barH = MCStatusBarHeight();
+    self.splitView.frame = NSMakeRect(0, barH, W, MAX(0, H - barH - titleH));
+    self.statusBar.frame = NSMakeRect(0, 0, W, barH);
     [self layoutStatusLabels];   // the branch takes at most a third of the width
     if (self.hintsVisible) [self updateHints];
 }
@@ -403,7 +407,7 @@
 
     self.sidebarScroll.panelColor = [cfg background:Surface::Sidebar];
     [self sidebarIconsApplySettings];   // the row of panel icons: colors, workbench.sidebar-icons
-    [self refreshTreeCells];   // names, and their sizes and dates
+    [self applyTreeFontSize];   // the rows' height, and names, sizes and dates
     [self updateTreeFocusBar];   // the focused tree's breadcrumb, in the sidebar's text color
     [self treeAutoRevealSettingsApplied];   // explorer.auto-reveal
 
@@ -439,15 +443,12 @@
 
     self.statusBar.layer.backgroundColor = [cfg background:Surface::Statusbar].CGColor;
     self.statusLabel.textColor = [cfg text:Surface::Statusbar];
-    self.restartButton.attributedTitle = [[NSAttributedString alloc] initWithString:@"↻"
-        attributes:@{NSFontAttributeName: [NSFont systemFontOfSize:13],
-                     NSForegroundColorAttributeName: [cfg text:Surface::Statusbar]}];
     self.settingsLabel.textColor = [cfg text:Surface::Statusbar];
     self.savedLabel.textColor = [cfg text:Surface::Statusbar];
     self.statusBranchItem.textColor = [cfg text:Surface::Statusbar];
     self.lspLabel.textColor = [cfg text:Surface::Statusbar];
     self.problemsLabel.textColor = [cfg text:Surface::Statusbar];
-    [self layoutStatusRight];
+    [self applyStatusBarFonts];   // statusbar.font-size, and the bar laid out to it
     [self.problemsPanel applySettings];
     [self applyInstallBarColors];
     [self applyChangeBarColors];
