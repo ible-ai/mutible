@@ -44,7 +44,9 @@ extern const char* const kPrintFlags;
 // test's stand-ins), the output itself is the reply. Not thread-safe.
 //
 // Antigravity's (`agy -p --output-format stream-json`, as its docs at
-// antigravity.google/docs/cli/headless give it): one JSON object a line,
+// antigravity.google/docs/cli/headless give it, checked against a run of
+// agy 1.1.22, tests/fixtures/antigravity/stream/read.jsonl): one JSON
+// object a line,
 // named by "event" with the payload under the same key:
 //   {"event":"init","conversation_id":...,"init":{"cwd","tools","permission_mode",...}}
 //   {"event":"step_update","step_update":{"conversation_id","step_index",
@@ -53,9 +55,12 @@ extern const char* const kPrintFlags;
 //     "output","error":{"type","message"}},...}}
 //   {"event":"result","result":{"conversation_id","status":"SUCCESS"|"ERROR"|
 //     "CANCELED"|..., "response","error","duration_seconds","num_turns","usage"}}
-// An agent_response step's text_delta pieces are its text (a step's DONE
-// line may repeat the whole of it, which is taken as it is); a tool step is
-// the activity; a later response step's text replaces the one before, as a
+// An agent_response step's text_delta pieces are its text, the DONE line's
+// piece included (the step's last piece, not the whole text again); a step
+// may have none (one that only thinks and calls a tool); a tool step is
+// the activity (1.1.22 names read_file with Path, beside init.tools'
+// view_file and the rest; a done one has tool_info.output, "1 lines, 12
+// bytes", not shown); a later response step's text replaces the one before, as a
 // later Claude turn's does. The result's response is the reply, a status
 // other than SUCCESS a failure.
 class Stream {
@@ -85,6 +90,9 @@ public:
     size_t heldBytes() const { return raw_.size() + pending_.size(); }
 
     AgentHarness::Kind kind() const { return kind_; }
+    // Antigravity: the actions the result says agy refused without asking
+    // ("command"), in order; empty for Claude Code.
+    const std::vector<std::string>& denied() const { return denied_; }
 
 private:
     void line(const std::string& l);
@@ -95,6 +103,7 @@ private:
     AgentHarness::Kind kind_;
     std::string pending_, raw_, text_, activity_, lastText_, result_, subtype_, messageId_;
     std::string errorText_;   // Antigravity: the result's error
+    std::vector<std::string> denied_;   // Antigravity: the result's denied_actions
     long step_ = -1;   // Antigravity: the response step text_ is from
     bool sawJson_ = false, done_ = false, failed_ = false, partial_ = false, changed_ = false;
 };

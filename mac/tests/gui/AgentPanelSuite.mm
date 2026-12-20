@@ -18,7 +18,9 @@
 // it is run as `agy --output-format stream-json --sandbox -p <prompt>`, the
 // prompt asking it to change nothing, the bar says it is not read-only, and
 // the stream's text, tool step and edit show as they come, the edit waiting
-// as Claude Code's does; its error result's message is shown.
+// as Claude Code's does; its error result's message is shown, and a run
+// whose command agy refused (tests/fixtures/antigravity/stream/denied.jsonl,
+// recorded from agy 1.1.22) says so.
 #import "Harness.h"
 #import "AgentPanel.h"
 #import "EditorController.h"
@@ -506,6 +508,21 @@ MC_GUI_SUITE(agent_panel) {
         MCAgentSession *agent = Agent(s.c);
         GCHECK(agent.bar.messageIsError);
         GCHECK_EQ_STR(agent.bar.message, @"You have used all your AI credits for now");
+        [agent close];
+    });
+    // agy 1.1.22's run whose command was refused (-p cannot ask): status
+    // SUCCESS, no response, denied_actions; the bar says what was refused.
+    MCGuiStep(@"agy is refused a command it cannot ask about", ^{
+        WriteAgy(agy, [NSString stringWithFormat:@"cat '%@'", AgyFixture(@"denied.jsonl")]);
+        askAgy(@"change it and run it");
+    });
+    waitForReply(@"agy's refused command");
+    MCGuiStep(@"the bar says what agy was not allowed to do", ^{
+        MCAgentSession *agent = Agent(s.c);
+        MCGuiNote(@"agy refused: %@", agent.bar.message);
+        GCHECK(agent.bar.messageIsError);
+        GCHECK_EQ_STR(agent.bar.message, @"Antigravity gave no answer: it was not allowed to run a "
+                                         @"command, which it cannot ask about when the bar runs it.");
         [agent close];
         MCGuiSetSettings([NSString stringWithFormat:@"lsp.enabled = false\nagent.command = %@\n", script]);
         GCHECK([s.c showFile:file2]);
