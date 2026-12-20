@@ -99,7 +99,9 @@ found through that list.
   the bar or a link from elsewhere goes to the user's page. The pane shows
   the agent page unless the keyboard is in the pane (`"pane_busy"`).
   `browse` takes only http, https, file, about:blank, host:port and paths,
-  never a search or another scheme. `page --url/--text/--console/
+  never a search or another scheme. While browser.open-in names another
+  browser, `browse` of a page that is not local goes there and answers
+  `"page": "outside"` (browser.md, "Pages in another browser"). `page --url/--text/--console/
   --screenshot/--reload`, `--yours` for the user's page; text, console and
   screenshots only for local pages unless `control.page-any-origin`, checked
   again when the read comes back. `page --paste [--all]` (off unless

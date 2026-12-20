@@ -621,9 +621,11 @@ void MCControlRegisterCommands(Dispatcher &d, id<MCControlAppHost> hostIn) {
         std::string error;
         if (!target) target = MCTarget(host, a, nil, error);
         if (!target) { respond(Result::failure(error)); return; }
-        [target openWebAddressFromTerminal:@(url.c_str())];
+        // browser.open-in may send it to another browser (BrowserOpenIn.h).
+        NSString *app = [target openWebAddressFromTerminal:@(url.c_str())];
         Json r = MCWindowResult(target);
-        r.set("page", "yours");
+        r.set("page", app ? "outside" : "yours");
+        if (app) r.set("app", std::string(app.UTF8String ?: ""));
         r.set("url", url);
         respond(Result::success(r));
     });

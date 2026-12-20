@@ -11,6 +11,7 @@
 #import "EditorController+Private.h"
 #import "Bookmarks.h"
 #import "Browser.h"
+#import "BrowserOpenIn.h"
 
 #include "WebBookmark.h"
 
@@ -36,9 +37,16 @@ static BOOL gOpenBookmarkAsText = NO;
     return YES;
 }
 
+- (NSArray<NSString *> *)paneAddressesOf:(NSArray<NSString *> *)urls from:(MCWebFrom)from {
+    __weak EditorController *weakSelf = self;
+    return [MCBrowserOpenIn sendOutside:urls from:from note:^(NSString *note) {
+        [weakSelf flashStatus:note];
+    }];
+}
+
 - (void)showWebAddresses:(NSArray<NSString *> *)urls focusPage:(BOOL)focus {
     std::vector<std::string> in;
-    for (NSString *u in urls) in.push_back(u.UTF8String ?: "");
+    for (NSString *u in [self paneAddressesOf:urls from:MCWebFromOutside]) in.push_back(u.UTF8String ?: "");
     NSMutableArray<NSString *> *addresses = [NSMutableArray array];
     for (const std::string &u : WebBookmark::tabAddresses(in))
         [addresses addObject:[NSString stringWithUTF8String:u.c_str()]];
@@ -217,6 +225,7 @@ static NSString *MCShortFolder(NSString *path) {
         NSBeep();
         return;
     }
+    if (![self paneAddressesOf:@[url] from:MCWebFromOutside].count) return;
     const BOOL newTab = (NSApp.currentEvent.modifierFlags & NSEventModifierFlagCommand) != 0;
     [self showBrowserFor:^{ [self.browser showAddress:url inNewTab:newTab]; } focusPage:YES];
 }

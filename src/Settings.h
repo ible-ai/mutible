@@ -646,6 +646,9 @@ public:
     // Bookmark writes to, as written in the file ("~" not expanded); empty
     // for the default, ~/Bookmarks (WebBookmark.h).
     const std::string& browserBookmarks() const { return browserBookmarks_; }
+    // browser.open-in: where web addresses open, as written (WebOpenIn.h
+    // reads it); empty for the browser pane ("mutible").
+    const std::string& browserOpenIn() const { return browserOpenIn_; }
     // control.page-input: whether `mutible page --paste` may type Cmd+A and
     // Cmd+V into the field the user clicked into on the agent page (off by
     // default; PageCheck.h).
@@ -757,6 +760,7 @@ private:
     std::string agentCommand_;
     bool pageAnyOrigin_ = false;
     std::string browserBookmarks_;
+    std::string browserOpenIn_;
     bool pageInput_ = false;
 
     bool apply(const std::string& key, const std::string& value,
