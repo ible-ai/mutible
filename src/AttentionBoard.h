@@ -51,6 +51,8 @@ public:
     // is idle: only the user's prompt or typing answers it). A Notification
     // (Claude Code's own, a minute idle) on a terminal already waiting for
     // a question or a permission changes nothing, so its message stays.
+    // Antigravity's PreInvocation (AntigravityHooks.h) clears a done mark
+    // but not a question's: only that tool's PostToolUse or typing does.
     bool apply(int terminal, ClaudeHooks::Action action, const std::string &message,
                const Session &session, double now, const std::string &event,
                const std::string &tool);

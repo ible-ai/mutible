@@ -54,9 +54,11 @@ says what each built and what is left.
   transcripts (`transcripts`: a second `AgentTranscript::Format`, read from
   `transcriptRoot`, `brain/<conversationId>/.system_generated/logs/transcript.jsonl`,
   whose schema is undocumented and must be read from a real session first),
-  the waiting dots from agy's hooks (`hooks`: `<workspace>/.agents/hooks.json`
-  or `~/.gemini/config/hooks.json`, written only on the user's two presses,
-  as Claude Code's are), and the plan usage (`planUsage`). A task agy starts
+  and the plan usage (`planUsage`). The waiting dots came second
+  (`hooks`, `AntigravityHooks.{h,cpp}`); what agy's hooks cannot say (a
+  permission prompt, a reply that ends by asking) waits on agy: a
+  permission event, or Stop carrying the reply (until then, the
+  transcript, once its schema is known, could give the reply). A task agy starts
   stays a "starting" row until the transcripts come. Worth a look then: `agy
   acp` (the Agent Client Protocol, in versions after 1.1.22) for the inline
   agent, which might give a read-only run that print mode does not.

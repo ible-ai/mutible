@@ -45,6 +45,9 @@ bool Board::apply(int terminal, ClaudeHooks::Action action, const std::string &m
         if (waiting && event == "PostToolUse" &&
             (e.waitEvent == "Stop" || (askedByTool && !e.waitTool.empty() && tool != e.waitTool)))
             break;
+        // Antigravity calling its model while a question waits: a
+        // subagent's or a parallel call's, not the answer.
+        if (waiting && event == "PreInvocation" && askedByTool) break;
         e.mark = Mark::None;
         e.message.clear();
         break;

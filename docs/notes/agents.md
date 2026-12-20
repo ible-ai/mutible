@@ -226,10 +226,10 @@ found through that list.
   foreground binary named agy) is where Insert @-Mention types; no IDE
   link, so else the clipboard.
 - **What hides**: View > Claude Code IDE Link (hidden while the harness has
-  no link, on each settings change), the Agents panel's hooks line and plan
-  usage. The hooks offer never comes (it fires only for `claude`). The
-  Agents panel still reads Claude Code's transcripts, and an agy task stays
-  a "starting" row. The hints panel's row says "@-mention in Antigravity";
+  no link, on each settings change) and the Agents panel's plan usage. The
+  Agents panel's hooks line offers agy's hook while the harness is
+  Antigravity (below). The Agents panel still reads Claude Code's
+  transcripts, and an agy task stays a "starting" row. The hints panel's row says "@-mention in Antigravity";
   the menu item keeps the registry's title.
 - Trap: agy refuses a bare argument ("Prompts are read only from
   -p/--print, -i/--prompt-interactive, or stdin"), so a task's first
@@ -245,6 +245,75 @@ found through that list.
   Antigravity) and `idelink` (the item hidden; the mention typed into a
   stand-in agy's prompt, then the clipboard). Those GUI steps were compiled
   in this change, not run.
+
+## The waiting dots with Antigravity (Mac, 2026-12-20)
+
+- **What agy's hooks are** (antigravity.google/docs/hooks, its "Antigravity
+  CLI" tab; read from the docs, no real agy session was run):
+  `~/.gemini/config/hooks.json` for every workspace, or a workspace's
+  `.agents/hooks.json` (mutible writes only the first; hooks in
+  `~/.gemini/antigravity-cli/settings.json` are not loaded). The file maps
+  hook *names* to their events (no top-level "hooks" key), each name with
+  an optional `"enabled": false`; PreToolUse and PostToolUse take
+  `[{"matcher": <regex on the tool name>, "hooks": [handler]}]`,
+  SessionStart, PreInvocation, PostInvocation and Stop a list of handlers
+  directly; a handler is `{"type": "command", "command", "timeout"}`
+  (seconds, 30 by default). stdin is camelCase JSON: hookEventName,
+  conversationId, rootConversationId (a subagent's top-level one),
+  transcriptPath, cwd, workspacePaths, and per event toolCall {id, name,
+  args}, Stop's terminationReason, fullyIdle. stdout is read as JSON; `{}`
+  means "allow" for PreToolUse, which is "carry on to the normal permission
+  checks", not auto-approval. A failing or silent hook is logged and
+  ignored. There is **no event for a permission prompt** and Stop does not
+  carry the reply.
+- **Core** `AntigravityHooks.{h,cpp}` (`agyhooks:*`): `parseHookInput`,
+  `decide` (PreToolUse of ask_question waiting with
+  `toolCall.args.questions[0].question`; PostToolUse clear; PreInvocation
+  clear; Stop done, USER_CANCELED clear; a subagent's Stop and
+  PreInvocation, by rootConversationId, nothing), `notifyArgsFromHook`
+  (the same notify request as Claude Code's, the conversation as
+  session_id), and the file: `configuration` (one named hook,
+  `mutible-waiting-dots`: PreInvocation and Stop for every call,
+  PreToolUse and PostToolUse with `"matcher": "ask_question"`, so no other
+  tool call starts a process; timeout 10), `merge` (that key set in its
+  place or appended, every other key as it was; refused when the file is
+  not an object or the key not one; a key the user turned off with
+  `"enabled": false` counts as installed and is left alone), `removeHook`,
+  `install` and `uninstall` (ClaudeHooks' read, backup and atomic write;
+  missing folders 0700, a new file 0600; uninstall backs up, then writes
+  the rest, or removes a file that held only our hook, but writes `{}` to
+  a symlinked one so the dotfiles file stays). `AttentionBoard::apply`:
+  PreInvocation does not clear a mark a question set (a subagent's or a
+  parallel model call), only that tool's PostToolUse or typing does.
+- **CLI**: `mutible notify --from-agy-hook` (`CliCommand::fromAgyHook`,
+  `fromHook` set too) prints `{}` on every way out, so agy never logs a
+  hook that printed no JSON; outside mutible it does nothing else.
+- **Mac** `AntigravityHooksOffer.{h,mm}`: the terminal posts
+  `MCTerminalAntigravityDidStartNotification` from `lookForClaude` (the
+  typed line's program is agy, or a second later the foreground binary
+  is), and a bar offers Turn On… once per launch (muted for good by Not
+  Now, `MCInstallBarMuted("antigravity-hooks")`), whatever agent.harness
+  says, since agy runs in the terminal. mutible > Install Antigravity
+  Hooks… and Remove Antigravity Hooks… (`mutible.installAntigravityHooks`,
+  `mutible.removeAntigravityHooks`), and the Agents panel's line while the
+  harness is Antigravity, run the same two-press flows: the question with
+  the JSON, the write, then where it went and the backup. The question,
+  the bar's tooltip and the "on" notice say what agy cannot report.
+- Checked by `agyhooks:*` and the `attention` suite's last steps (a
+  stand-in agy brings the bar, Cancel then Add the Hook into the scratch
+  HOME's hooks file beside a user's hook, Stop, PreInvocation and
+  ask_question marking tab 2 through the built CLI, another tool's
+  PostToolUse and a model call keeping the question, the undo from the
+  menu giving the user's file back). Those GUI steps were compiled in this
+  change, not run. **Only a real agy session can confirm**: the file's
+  shape as agy loads it (`/hooks` in its TUI lists what it loaded), that
+  PreToolUse for ask_question fires before agy waits for the answer, the
+  stdin field names, that a subagent's events carry another
+  conversationId, and that `{}` on stdout is taken quietly.
+- Trap: agy has no hook event for a permission prompt, and Stop carries no
+  reply, so with agy a session at a permission prompt shows no dot and a
+  turn that ends by asking in prose shows done; say so wherever the dots
+  are offered for it.
 
 ## The Claude Code IDE link (Mac, agent.ide-link)
 
@@ -593,4 +662,5 @@ text is in place in its section.
 - The agent workspace (Mac): Trap: Claude Code's Notification for a question or an idle prompt comes a minute after it asks, so "waiting" must come from Stop's reply, PreToolUse and PermissionRequest, and a PostToolUse is an answer only from the tool that asked.
 - The agent workspace (Mac): Trap: once a Control+Command key reaches the main menu, AppKit redraws its own Emoji & Symbols and Start Dictation items in their Globe-key form beside hidden twins with the same key; a menu key clash check must skip them (ControlSuite does).
 - Agent harnesses: Trap: agy refuses a bare argument ("Prompts are read only from -p/--print, -i/--prompt-interactive, or stdin"), so a task's first prompt goes after `-i`, and `-p` takes the prompt as its value; nothing in agy 1.1.22 makes one run read-only.
+- The waiting dots with Antigravity: Trap: agy has no hook event for a permission prompt, and Stop carries no reply, so with agy a session at a permission prompt shows no dot and a turn that ends by asking in prose shows done; say so wherever the dots are offered for it.
 - The plan usage forecast (Mac, A13, 2026-11-18): Trap: the status line runs every few seconds, so `mutible statusline` is handled before the command line's parse and reads no more than the last 512 bytes of its log.

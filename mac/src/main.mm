@@ -25,6 +25,7 @@
 #import "ControlServer.h"
 #import "Keymap.h"
 #import "TerminalAttention.h"
+#import "AntigravityHooksOffer.h"
 #import "ClaudeHooksOffer.h"
 #import "RecentFolders.h"
 #import "Migration.h"
@@ -1244,6 +1245,16 @@ static BOOL MCWindowTabAction(SEL a) {
     (void)sender;
     MCInstallClaudeHooks(NSApp.keyWindow ?: NSApp.mainWindow, nil);
 }
+// Antigravity's hook for the same dots, and taking it out again
+// (AntigravityHooksOffer.h).
+- (void)installAntigravityHooks:(id)sender {
+    (void)sender;
+    MCInstallAntigravityHooks(NSApp.keyWindow ?: NSApp.mainWindow, nil);
+}
+- (void)removeAntigravityHooks:(id)sender {
+    (void)sender;
+    MCRemoveAntigravityHooks(NSApp.keyWindow ?: NSApp.mainWindow, nil);
+}
 
 @end
 
@@ -1305,6 +1316,13 @@ static void BuildMenu(void) {
     // for you: the hooks, added to Claude Code's settings once asked.
     [appMenu addItemWithTitle:@"Install Claude Code Hooks…"
                        action:@selector(installClaudeHooks:)
+                keyEquivalent:@""];
+    // The same for Antigravity's agy, whose hooks file is its own.
+    [appMenu addItemWithTitle:@"Install Antigravity Hooks…"
+                       action:@selector(installAntigravityHooks:)
+                keyEquivalent:@""];
+    [appMenu addItemWithTitle:@"Remove Antigravity Hooks…"
+                       action:@selector(removeAntigravityHooks:)
                 keyEquivalent:@""];
     [appMenu addItem:[NSMenuItem separatorItem]];
     // Hands a change to Claude Code in a terminal of mutible's own source

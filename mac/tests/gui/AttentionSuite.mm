@@ -12,15 +12,21 @@
 // (Stop), AskUserQuestion (PreToolUse) and a permission prompt
 // (PermissionRequest) mark the tab at once, the Agents row says "waiting
 // for you" or "done" as the tab's dot does, and only the answer clears it.
+// Antigravity's agy (AntigravityHooks.h): the bar a stand-in agy brings,
+// its hook merged into the scratch HOME's ~/.gemini/config/hooks.json
+// beside a user's hook, the dots `mutible notify --from-agy-hook` sets
+// (Stop, PreInvocation, ask_question and its answer), and the menu's undo.
 //
 // The world is scratch: its own folder and window, a transcripts folder and
 // temp root named through MUTIBLE_CLAUDE_PROJECTS and MUTIBLE_CLAUDE_TMP,
 // Claude Code's settings under the harness's scratch HOME (and a scratch
-// CLAUDE_CONFIG_DIR). The real ~/.claude is never read or written.
+// CLAUDE_CONFIG_DIR). The real ~/.claude and ~/.gemini are never read or
+// written.
 #import "Harness.h"
 #import "EditorController.h"
 #import "AgentWindow.h"
 #import "AgentsPanel.h"
+#import "AntigravityHooksOffer.h"
 #import "ClaudeHooksOffer.h"
 #import "InstallPanel.h"
 #import "ControlServer.h"
@@ -175,6 +181,35 @@ BOOL FromTranscript(NSString *row) {
 NSString *ReadTrimmed(NSString *path) {
     NSString *s = [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:nil];
     return [s stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+}
+
+// ---- Antigravity's agy (AntigravityHooks.h)
+NSString *const kAgyConv = @"agy-conv-0001";
+
+// A hook input as agy hands it to its command (camelCase, its docs'
+// fields), with `fields` of the event's own, in a scratch file.
+NSString *AgyHookFile(NSString *name, NSDictionary *fields) {
+    NSMutableDictionary *d = [@{@"conversationId": kAgyConv, @"rootConversationId": kAgyConv,
+                                @"transcriptPath": [MCGuiScratch() stringByAppendingFormat:
+                                    @"/agy-brain/%@/.system_generated/logs/transcript.jsonl", kAgyConv],
+                                @"cwd": gReal, @"workspacePaths": @[gReal], @"modelName": @"stand-in",
+                                @"lastUserInput": @"look around"} mutableCopy];
+    [d addEntriesFromDictionary:fields];
+    NSString *p = [MCGuiScratch() stringByAppendingFormat:@"/attention-agy-%@.json", name];
+    MCGuiWriteFile(p, JSONText(d));
+    return p;
+}
+
+// `mutible notify --from-agy-hook < file` as agy runs it in `t`; `then`
+// gets the exit status and what it printed (agy reads it as JSON).
+void RunAgyHook(TerminalView *t, NSString *file, void (^then)(int status, NSString *out)) {
+    NSDictionary *env = @{@"MUTIBLE_TERMINAL_ID": [NSString stringWithFormat:@"%ld", (long)t.terminalID],
+                          @"MUTIBLE_PID": [NSString stringWithFormat:@"%d", getpid()]};
+    NSString *cmd = [NSString stringWithFormat:@"%@ notify --from-agy-hook < %@", Quote(CLI()),
+                     Quote(file)];
+    MCGuiRunProcess(@[@"/bin/sh", @"-c", cmd], env, ^(int status, NSString *out, NSString *) {
+        then(status, out ?: @"");
+    });
 }
 
 }  // namespace
@@ -796,6 +831,196 @@ MC_GUI_SUITE(attention) {
         else MCSetEnv("CLAUDE_CONFIG_DIR", nullptr);
     });
     MCGuiWait(@"the stand-in claude has exited", 10, ^BOOL { return t1.atPrompt; });
+
+    // ------------------------------- Antigravity's agy: its hooks, its offer
+    // The same dots from agy's hooks (AntigravityHooks.h): the offer a
+    // stand-in agy brings, the write into the scratch HOME's
+    // ~/.gemini/config/hooks.json beside a hook of the user's, the dots
+    // following `mutible notify --from-agy-hook`, and the menu's undo. The
+    // real ~/.gemini is never read or written: HOME is the harness's.
+    __block NSString *agyFile = nil, *agyOriginal = nil;
+    MCGuiStep(@"Antigravity's hooks file under the scratch HOME, with a hook of the user's", ^{
+        agyFile = MCAntigravityHooksPath();
+        GCHECK([agyFile hasPrefix:MCGuiScratch()]);   // never the real ~/.gemini
+        GCHECK([agyFile hasSuffix:@"/.gemini/config/hooks.json"]);
+        agyOriginal = @"{\n  \"reminder\": {\n    \"PreInvocation\": [\n      {\"type\": \"command\", "
+                      @"\"command\": \"./scripts/remind.sh\"}\n    ]\n  }\n}\n";
+        MCGuiWriteFile(agyFile, agyOriginal);
+        MCInstallBarSetMuted(MCAntigravityHooksOfferKey, NO);
+        GCHECK(!MCAntigravityHooksInstalled());
+        GCHECK([MCAntigravityHooksPreview() containsString:@"notify --from-agy-hook"]);
+        GCHECK(Panel(c).noticeBar == nil);
+        // A stand-in for agy: a program named agy, started as a task is.
+        NSString *bin = [MCGuiScratch() stringByAppendingPathComponent:@"attention-bin"];
+        MCGuiWriteFile([bin stringByAppendingPathComponent:@"agy"], @"#!/bin/sh\nsleep 2\n");
+        chmod([bin stringByAppendingPathComponent:@"agy"].fileSystemRepresentation, 0755);
+        [Panel(c) selectTab:0];
+        [t1 runCommand:[NSString stringWithFormat:@"%@ -i 'look around'",
+                        Quote([bin stringByAppendingPathComponent:@"agy"])]];
+    });
+    MCGuiWait(@"agy's bar comes over the terminals", 10, ^BOOL { return Panel(c).noticeBar != nil; });
+    MCGuiStep(@"it names Antigravity and what agy cannot report; Turn On, then Cancel", ^{
+        MCInstallBar *bar = (MCInstallBar *)Panel(c).noticeBar;
+        GCHECK_EQ_STR(bar.text, @"mutible can show which Antigravity session has finished or asks "
+                                @"you something.");
+        GCHECK([bar.installButton.title isEqualToString:@"Turn On…"]);
+        // Its tooltip says what agy cannot report.
+        NSString *tip = ((NSView *)[bar valueForKey:@"label"]).toolTip;
+        GCHECK([tip containsString:@"no hook event for a permission prompt"]);
+        GCHECK([[NSString stringWithContentsOfFile:agyFile encoding:NSUTF8StringEncoding error:nil]
+                   isEqualToString:agyOriginal]);
+        alertsBefore = MCGuiAlertsShown().count;
+        MCGuiAnswerAlerts(@[@(NSAlertSecondButtonReturn)]);
+        [bar.installButton performClick:nil];
+    });
+    MCGuiWait(@"agy's question was asked", 5, ^BOOL { return MCGuiAlertsShown().count > alertsBefore; });
+    MCGuiStep(@"Cancel wrote nothing; then Add the Hook", ^{
+        GCHECK_EQ_STR(MCGuiAlertsShown()[alertsBefore],
+                      @"Add mutible's hook to Antigravity's hooks file?");
+        GCHECK([[NSString stringWithContentsOfFile:agyFile encoding:NSUTF8StringEncoding error:nil]
+                   isEqualToString:agyOriginal]);
+        GCHECK(Panel(c).noticeBar != nil);
+        alertsBefore = MCGuiAlertsShown().count;
+        MCGuiAnswerAlerts(@[@(NSAlertFirstButtonReturn), @(NSAlertFirstButtonReturn)]);
+        [((MCInstallBar *)Panel(c).noticeBar).installButton performClick:nil];
+    });
+    MCGuiWait(@"Add the Hook, then where it went, and the bar goes", 5, ^BOOL {
+        return MCGuiAlertsShown().count >= alertsBefore + 2 && Panel(c).noticeBar == nil;
+    });
+    MCGuiStep(@"the hook is merged in beside the user's, with one backup", ^{
+        GCHECK_EQ_STR(MCGuiAlertsShown()[alertsBefore + 1], @"The hook is on");
+        NSData *d = [NSData dataWithContentsOfFile:agyFile];
+        NSDictionary *j = d ? [NSJSONSerialization JSONObjectWithData:d options:0 error:nil] : nil;
+        GCHECK([j[@"reminder"][@"PreInvocation"][0][@"command"] isEqual:@"./scripts/remind.sh"]);
+        NSDictionary *ours = j[@"mutible-waiting-dots"];
+        GCHECK_EQ_STR(ours[@"Stop"][0][@"command"], MCAntigravityHooksCommand());
+        GCHECK_EQ_STR(ours[@"PreInvocation"][0][@"command"], MCAntigravityHooksCommand());
+        GCHECK([ours[@"PreToolUse"][0][@"matcher"] isEqual:@"ask_question"] &&
+               [ours[@"PostToolUse"][0][@"matcher"] isEqual:@"ask_question"]);
+        GCHECK_EQ_STR(ours[@"PreToolUse"][0][@"hooks"][0][@"command"], MCAntigravityHooksCommand());
+        NSString *dir = agyFile.stringByDeletingLastPathComponent;
+        NSArray *backups = [[NSFileManager.defaultManager contentsOfDirectoryAtPath:dir error:nil]
+            filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:
+                @"SELF BEGINSWITH 'hooks.json.mutible-backup-'"]];
+        GCHECK(backups.count == 1);
+        if (backups.count == 1)
+            GCHECK([[NSString stringWithContentsOfFile:[dir stringByAppendingPathComponent:backups[0]]
+                                              encoding:NSUTF8StringEncoding error:nil]
+                       isEqualToString:agyOriginal]);
+        GCHECK(MCAntigravityHooksInstalled() && MCAntigravityHooksPreview() == nil);
+        // Started again, agy brings no bar now.
+        GCHECK(!MCOfferAntigravityHooksForTerminal(t1) && Panel(c).noticeBar == nil);
+    });
+    MCGuiAsync(@"tab 2 starts with no mark", 20, ^(MCGuiDone done) {
+        MCGuiRunProcess(@[CLI(), @"notify", @"--terminal",
+                          [NSString stringWithFormat:@"%ld", (long)t2.terminalID], @"--state",
+                          @"clear", @"--pid", [NSString stringWithFormat:@"%d", getpid()]],
+                        nil, ^(int s, NSString *, NSString *) {
+            GCHECK(s == 0 && Item(c, 1).attention == MCTabAttentionNone);
+            done();
+        });
+    });
+    MCGuiAsync(@"agy's Stop: tab 2 is green, and the hook printed {}", 20, ^(MCGuiDone done) {
+        RunAgyHook(t2, AgyHookFile(@"stop", @{@"hookEventName": @"Stop",
+                                              @"terminationReason": @"NO_TOOL_CALL",
+                                              @"fullyIdle": @YES, @"executionNum": @0}),
+                   ^(int status, NSString *out) {
+            GCHECK(status == 0 && [out isEqualToString:@"{}\n"]);
+            GCHECK(Item(c, 1).attention == MCTabAttentionDone && [Badge() isEqualToString:@""]);
+            GCHECK([[[MCTerminalAttention shared] sessionIdForTerminal:t2] isEqualToString:kAgyConv]);
+            done();
+        });
+    });
+    MCGuiAsync(@"PreInvocation: working again, the dot goes", 20, ^(MCGuiDone done) {
+        RunAgyHook(t2, AgyHookFile(@"pre", @{@"hookEventName": @"PreInvocation", @"invocationNum": @0}),
+                   ^(int status, NSString *out) {
+            GCHECK(status == 0 && [out isEqualToString:@"{}\n"]);
+            GCHECK(Item(c, 1).attention == MCTabAttentionNone);
+            done();
+        });
+    });
+    MCGuiAsync(@"ask_question: orange at once, the question as the tooltip", 20, ^(MCGuiDone done) {
+        NSDictionary *call = @{@"id": @"t9", @"name": @"ask_question",
+                               @"args": @{@"questions": @[@{@"question": @"Which database?",
+                                                            @"options": @[@"sqlite", @"postgres"],
+                                                            @"is_multi_select": @NO}]}};
+        RunAgyHook(t2, AgyHookFile(@"ask", @{@"hookEventName": @"PreToolUse", @"toolCall": call,
+                                             @"stepIdx": @4}),
+                   ^(int status, NSString *out) {
+            GCHECK(status == 0 && [out isEqualToString:@"{}\n"]);
+            GCHECK(Item(c, 1).attention == MCTabAttentionWaiting && [Badge() isEqualToString:@"1"]);
+            GCHECK([Item(c, 1).toolTip hasPrefix:@"Which database?\n"]);
+            done();
+        });
+    });
+    MCGuiAsync(@"another tool finishing, or a model call, is no answer", 20, ^(MCGuiDone done) {
+        RunAgyHook(t2, AgyHookFile(@"other", @{@"hookEventName": @"PostToolUse",
+                                               @"toolCall": @{@"name": @"run_command"}}),
+                   ^(int s1, NSString *) {
+            RunAgyHook(t2, AgyHookFile(@"pre2", @{@"hookEventName": @"PreInvocation"}),
+                       ^(int s2, NSString *) {
+                GCHECK(s1 == 0 && s2 == 0);
+                GCHECK(Item(c, 1).attention == MCTabAttentionWaiting &&
+                       [Item(c, 1).toolTip hasPrefix:@"Which database?\n"]);
+                done();
+            });
+        });
+    });
+    MCGuiAsync(@"ask_question's own PostToolUse answers it", 20, ^(MCGuiDone done) {
+        RunAgyHook(t2, AgyHookFile(@"answered", @{@"hookEventName": @"PostToolUse",
+                                                  @"toolCall": @{@"name": @"ask_question"}}),
+                   ^(int status, NSString *) {
+            GCHECK(status == 0 && Item(c, 1).attention == MCTabAttentionNone &&
+                   [Badge() isEqualToString:@""]);
+            done();
+        });
+    });
+    MCGuiAsync(@"outside mutible, and on garbage: {} and exit 0", 20, ^(MCGuiDone done) {
+        NSString *cmd = [NSString stringWithFormat:
+            @"%1$@ notify --from-agy-hook < %2$@ && echo garbage | %1$@ notify --from-agy-hook && "
+            @"%1$@ notify --from-agy-hook --what < /dev/null",
+            Quote(CLI()), Quote(AgyHookFile(@"outside", @{@"hookEventName": @"Stop"}))];
+        MCGuiRunProcess(@[@"/bin/sh", @"-c", cmd], NoVariables(), ^(int status, NSString *out,
+                                                                    NSString *err) {
+            GCHECK(status == 0 && [out isEqualToString:@"{}\n{}\n{}\n"] && err.length == 0);
+            if (![out isEqualToString:@"{}\n{}\n{}\n"]) MCGuiNote(@"printed: %@ / %@", out, err);
+            done();
+        });
+    });
+    MCGuiStep(@"mutible > Remove Antigravity Hooks…: Remove the Hook, then what happened", ^{
+        NSMenuItem *item = nil, *install = nil;
+        for (NSMenuItem *top in NSApp.mainMenu.itemArray)
+            for (NSMenuItem *i in top.submenu.itemArray) {
+                if (i.action == @selector(removeAntigravityHooks:)) item = i;
+                if (i.action == @selector(installAntigravityHooks:)) install = i;
+            }
+        GCHECK([item.title isEqualToString:@"Remove Antigravity Hooks…"]);
+        GCHECK([install.title isEqualToString:@"Install Antigravity Hooks…"]);
+        alertsBefore = MCGuiAlertsShown().count;
+        MCGuiAnswerAlerts(@[@(NSAlertFirstButtonReturn), @(NSAlertFirstButtonReturn)]);
+        if (item) [NSApp sendAction:item.action to:item.target from:item];
+    });
+    MCGuiWait(@"it asks, then says what it did", 5, ^BOOL {
+        return MCGuiAlertsShown().count >= alertsBefore + 2;
+    });
+    MCGuiStep(@"undone: the user's hook as it was, a second backup, and no hook of mutible's", ^{
+        GCHECK_EQ_STR(MCGuiAlertsShown()[alertsBefore],
+                      @"Remove mutible's hook from Antigravity's hooks file?");
+        GCHECK_EQ_STR(MCGuiAlertsShown()[alertsBefore + 1], @"The hook is off");
+        NSData *d = [NSData dataWithContentsOfFile:agyFile];
+        id now = d ? [NSJSONSerialization JSONObjectWithData:d options:0 error:nil] : nil;
+        id before = [NSJSONSerialization JSONObjectWithData:[agyOriginal dataUsingEncoding:NSUTF8StringEncoding]
+                                                    options:0 error:nil];
+        GCHECK(now && [now isEqual:before]);
+        GCHECK(!MCAntigravityHooksInstalled());
+        NSArray *backups = [[NSFileManager.defaultManager
+            contentsOfDirectoryAtPath:agyFile.stringByDeletingLastPathComponent error:nil]
+            filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:
+                @"SELF BEGINSWITH 'hooks.json.mutible-backup-'"]];
+        GCHECK(backups.count == 2);
+    });
+    MCGuiWait(@"the stand-in agy has exited", 10, ^BOOL { return t1.atPrompt; });
+
 
     MCGuiStep(@"the suite's window closes, leaving the first window to the next suite", ^{
         [c.window close];
