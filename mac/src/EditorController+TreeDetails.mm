@@ -183,15 +183,26 @@ static NSString *MCGroupedCount(long long n) {
 }
 
 // tree.font-size: the rows as tall as their names need, which the system's
-// own medium row (24) is at 13 points.
+// own medium row (24) is at 13 points. An outline that has laid out rows
+// at the medium style keeps their height when it turns custom, whatever
+// rowHeight then says, until its rows are reloaded (a scratch outline:
+// rowHeight 33, rectOfRow: 24, through tile, noteHeightOfRows..., begin
+// and end updates, and a turn of the run loop; reloadData gave 33), so a
+// changed height reloads them, keeping what is open, selected and in view.
 - (void)applyTreeFontSize {
+    BOOL changed = NO;
     if (MCPanelResized(FontElement::Tree)) {
         const CGFloat h = MCPanelHeight(FontElement::Tree, 24, 13, 18);
-        self.outline.rowSizeStyle = NSTableViewRowSizeStyleCustom;
-        if (self.outline.rowHeight != h) self.outline.rowHeight = h;
+        if (self.outline.rowSizeStyle != NSTableViewRowSizeStyleCustom || self.outline.rowHeight != h) {
+            self.outline.rowSizeStyle = NSTableViewRowSizeStyleCustom;
+            self.outline.rowHeight = h;
+            changed = YES;
+        }
     } else if (self.outline.rowSizeStyle != NSTableViewRowSizeStyleMedium) {
         self.outline.rowSizeStyle = NSTableViewRowSizeStyleMedium;
+        changed = YES;
     }
+    if (changed && self.outline.numberOfRows > 0) [self reloadTreeKeepingState:NO];
     [self refreshTreeCells];
 }
 

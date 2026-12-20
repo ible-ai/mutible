@@ -736,10 +736,15 @@ MC_GUI_SUITE(agents) {
     });
 
     // ---- one scroll, at agents.font-size, that stays where the reader is
-    NSString *kindsT = [gBase stringByAppendingPathComponent:@"kinds/sess-kinds.jsonl"];
+    // (The path is made in the step: gBase is set by the suite's first
+    // step, after these are listed, so a path made here was nil and no page
+    // came.)
+    __block NSString *kindsT = nil;
     __block NSString *atTop = nil;
     __block NSString *settingsWere = nil;
     MCGuiStep(@"the Evidence page again", ^{
+        kindsT = [gBase stringByAppendingPathComponent:@"kinds/sess-kinds.jsonl"];
+        GCHECK(kindsT.length > 0);
         [Agents(c) showEvidenceForTranscript:kindsT name:@"Make tabs faster"];
     });
     MCGuiWait(@"it is read", 15, ^BOOL {
@@ -778,13 +783,16 @@ MC_GUI_SUITE(agents) {
         NSTextView *tv = e.commandsView;
         NSClipView *clip = tv.enclosingScrollView.contentView;
         [tv.layoutManager ensureLayoutForTextContainer:tv.textContainer];
+        [tv sizeToFit];
         const NSRange make = [e entryRange:4];
         const NSUInteger glyph = [tv.layoutManager glyphIndexForCharacterAtIndex:make.location];
         const NSRect line = [tv.layoutManager lineFragmentRectForGlyphAtIndex:glyph effectiveRange:NULL];
         [clip scrollToPoint:NSMakePoint(0, NSMinY(line) + tv.textContainerInset.height + 4)];
         [tv.enclosingScrollView reflectScrolledClipView:clip];
-        GCHECK(NSMinY(clip.bounds) > 100);
         atTop = TextAtTop(tv);
+        MCGuiNote(@"evidence at 26 points: %.0f high, scrolled to %.0f of %.0f, \"%@\" at the top",
+                  NSHeight(clip.bounds), NSMinY(clip.bounds), NSMinY(line), atTop);
+        GCHECK(NSMinY(clip.bounds) > 100);
         GCHECK(atTop.length > 0);
         Append(kindsT, [Use(@"sess-kinds", 583, @"k9", @"Bash",
                             @{@"command": @"echo later", @"description": @"One more"})

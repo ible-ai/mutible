@@ -156,6 +156,9 @@ MC_GUI_SUITE(font_sizes) {
         return NSHeight([Tree(c) rectOfRow:0]) > treeRow;
     });
     MCGuiStep(@"the tree's names are 20 points, the status bar back at 24", ^{
+        MCGuiNote(@"tree rows: %.0f with nothing set, %.0f at 20 points (rowHeight %.0f)", treeRow,
+                  NSHeight([Tree(c) rectOfRow:0]), Tree(c).rowHeight);
+        GCHECK(NSHeight([Tree(c) rectOfRow:0]) == MCPanelHeight(FontElement::Tree, 24, 13, 18));
         CheckRows(Tree(c), FontElement::Tree, 13, @"tree");
         GCHECK(NSHeight(Bar(c).frame) == 24);
         MCGuiSnapshot(Tree(c), @"font-sizes-tree-20");
