@@ -68,6 +68,16 @@ NSEvent *Mouse(NSWindow *w, NSEventType type, NSPoint p, NSEventModifierFlags fl
                               pressure:type == NSEventTypeLeftMouseDown ? 1 : 0];
 }
 
+// The pointer leaving the view, as its tracking area reports it: NSTextView's
+// mouseExited: asks the event for its trackingArea, which any other type of
+// event throws at.
+NSEvent *Exited(NSWindow *w, NSEventModifierFlags flags) {
+    return [NSEvent enterExitEventWithType:NSEventTypeMouseExited location:NSZeroPoint
+                             modifierFlags:flags timestamp:NSProcessInfo.processInfo.systemUptime
+                              windowNumber:w.windowNumber context:nil eventNumber:0
+                            trackingNumber:0 userData:NULL];
+}
+
 void Move(CodeTextView *tv, NSUInteger i, NSEventModifierFlags flags) {
     [tv mouseMoved:Mouse(tv.window, NSEventTypeMouseMoved, PointOf(tv, i), flags, 0)];
 }
@@ -225,7 +235,7 @@ MC_GUI_SUITE(editor_links) {
         Move(tv, 2, kCmd);
         GCHECK(Nothing(tv));
         Move(tv, url.location + 4, kCmd);
-        [tv mouseExited:Mouse(c.window, NSEventTypeMouseMoved, NSZeroPoint, kCmd, 0)];
+        [tv mouseExited:Exited(c.window, kCmd)];
         GCHECK(Nothing(tv));
         Move(tv, url.location + 4, kCmd);
         GCHECK(tv.urls.handShown);
@@ -414,8 +424,15 @@ MC_GUI_SUITE(editor_links) {
         MCGuiWriteFile(F(@"large.txt"), text);
         GCHECK(ShowSource(c, F(@"large.txt")));
         GCHECK([[[c valueForKey:@"activeTab"] valueForKey:@"largeFile"] boolValue]);
+    });
+    // Not in the step that shows it: the line numbers widen for six digits
+    // as that turn ends (Gutter's updateThicknessLater), and with
+    // non-contiguous layout the narrower text's estimates moved the last
+    // line 13,000 points, out of a pane scrolled to it before. Placed as the
+    // editor places a character in large-file mode, again until it stays.
+    MCGuiStep(@"scrolled to its end", ^{
         const NSRange r = [tv.string rangeOfString:@"https://x.y/large" options:NSBackwardsSearch];
-        [tv scrollRangeToVisible:r];
+        [c scrollEditorToCharacter:r.location offset:NSHeight(tv.visibleRect) / 2];
     });
     MCGuiWait(@"its end is on show", 10, ^BOOL {
         const NSRange r = [tv.string rangeOfString:@"https://x.y/large" options:NSBackwardsSearch];
@@ -423,6 +440,8 @@ MC_GUI_SUITE(editor_links) {
     });
     MCGuiStep(@"its URL is a link as any other, and a scroll takes the underline from under the pointer", ^{
         const NSRange r = [tv.string rangeOfString:@"https://x.y/large" options:NSBackwardsSearch];
+        MCGuiNote(@"the URL at %@, the pane %@", NSStringFromRect(BoxOf(tv, r.location)),
+                  NSStringFromRect(tv.visibleRect));
         [opened removeAllObjects];
         ClickAt(tv, r.location + 5, kCmd, 1);
         GCHECK_EQ_STR(opened.lastObject, @"https://x.y/large");
@@ -483,12 +502,13 @@ MC_GUI_SUITE(editor_links) {
     });
     MCGuiStep(@"close", ^{
         GCHECK(tv.urls.hintText == nil);
-        [tv mouseExited:Mouse(c.window, NSEventTypeMouseMoved, NSZeroPoint, 0, 0)];
+        [tv mouseExited:Exited(c.window, 0)];
         tv.urls.onOpen = windowOpener;
         windowOpener = nil;
         [c.window close];
         c = nil;
         tv = nil;
         MCGuiSetKeyWindow(nil);
+        MCGuiSetSettings(@"lsp.enabled = false\n");
     });
 }
