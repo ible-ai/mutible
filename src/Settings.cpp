@@ -1396,6 +1396,28 @@ const std::vector<Settings::KeyRule>& Settings::keyTable() {
         MC_KEY("browser.bookmarks", Path, false,
                s.browserBookmarks_ = lower(v) == "auto" ? "" : v;
                return true;),
+        MC_KEY("browser.open-in", Path, false,
+               s.browserOpenIn_ = lower(v) == "mutible" ? "" : v;
+               return true;),
+        MC_KEY("browser.open-in.drive", Word, false,
+               const std::string w = lower(v);
+               if (w == "auto") s.browserDrive_ = BrowserDrive::Auto;
+               else if (w == "on" || w == "true") s.browserDrive_ = BrowserDrive::On;
+               else if (w == "off" || w == "false") s.browserDrive_ = BrowserDrive::Off;
+               else {
+                   e = "'" + v + "' is not auto, on or off";
+                   return false;
+               }
+               return true;),
+        MC_KEY("browser.open-in.place", Word, false,
+               const std::string w = lower(v);
+               if (w == "beside") s.browserPlace_ = BrowserPlace::Beside;
+               else if (w == "off" || w == "false" || w == "none") s.browserPlace_ = BrowserPlace::Off;
+               else {
+                   e = "'" + v + "' is not beside or off";
+                   return false;
+               }
+               return true;),
         MC_KEY("control.page-input", Word, false, return boolValue(v, s.pageInput_, e);),
         MC_KEY("agent.ide-link", Word, false, return boolValue(v, s.ideLink_, e);),
     };
@@ -2190,6 +2212,29 @@ const char* Settings::defaultFileText() {
 # page in a browser tab; a .url or .webloc file opened from Finder or this
 # folder's tree loads in the browser. auto is ~/Bookmarks.
 # browser.bookmarks = auto
+# Where web addresses open: mutible for the browser pane, default for the
+# Mac's default browser, or another browser application by its name
+# (Google Chrome), bundle id (com.google.Chrome) or path. Set to one, every
+# address opened from a link, a bookmark, the Processes panel or the
+# command line goes to that app, and no remote page loads in the pane,
+# which keeps local files; an agent's `mutible browse` keeps local pages
+# there too. An app that is not found is said in the status bar, and the
+# pane opens the address. macOS only for now.
+# browser.open-in = mutible
+# Whether that browser is driven through AppleScript. auto drives Google
+# Chrome, Chromium, Microsoft Edge, Brave and Vivaldi: each window's pages
+# share one tab of their own (an agent's another), brought forward, and a
+# page from a server on this Mac reloads there when its files change, as
+# in the pane. macOS asks once whether mutible may control the browser;
+# refused, or with any other browser, each address opens in a new tab as a
+# plain open does. on drives any app as Chrome (a renamed Chromium); off
+# never drives.
+# browser.open-in.drive = auto
+# Where a driven browser's first page for a window opens: off for a new
+# tab in its front window, beside for a window of its own beside mutible's
+# (in the room the screen has to its right or left, else over the side the
+# browser pane would take).
+# browser.open-in.place = off
 
 # The status bar along the bottom.
 # statusbar.background = #181818
@@ -2201,8 +2246,9 @@ const char* Settings::defaultFileText() {
 # one below that doesn't set its own, and of the tab titles when
 # tabs.font-size is not set. auto, the same as leaving the line out, is the
 # size mutible picks for that part on each system. A panel's smaller text,
-# such as counts and captions, stays in proportion to its size, and a diff
-# shown in a page keeps editor.font-size.
+# such as counts and captions, stays in proportion to its size. None of them
+# changes a diff shown in a page, which keeps its own size (on Linux,
+# editor.font-size).
 # workbench.font-size = auto
 # The names in the file tree.
 # tree.font-size = auto

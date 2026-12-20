@@ -67,7 +67,7 @@ constexpr int kSurfaceCount = 6;
 //              tabsFontSize() still reads alone).
 // The editor's and the terminal's text keep editor.font-size and
 // terminal.font-size, and their zoom; a diff's lines shown in these pages
-// keep the editor's size (an Evidence page's commands are the page's text,
+// keep the editor's size, or on the Mac the diff's own (an Evidence page's commands are the page's text,
 // and follow agents.font-size). The size is the element's main text: its
 // secondary text (captions, counts, dim lines, headings) stays relative to
 // it, which is each port's work, as is its default when nothing is set.
@@ -660,6 +660,19 @@ public:
     // Bookmark writes to, as written in the file ("~" not expanded); empty
     // for the default, ~/Bookmarks (WebBookmark.h).
     const std::string& browserBookmarks() const { return browserBookmarks_; }
+    // browser.open-in: where web addresses open, as written (WebOpenIn.h
+    // reads it); empty for the browser pane ("mutible").
+    const std::string& browserOpenIn() const { return browserOpenIn_; }
+    // browser.open-in.drive: whether the browser browser.open-in names is
+    // driven through its AppleScript dictionary (WebDrive.h): Auto for the
+    // Chromium family by bundle id, On for any app as one of them, Off for
+    // a plain open of every address.
+    enum class BrowserDrive { Auto, On, Off };
+    BrowserDrive browserDrive() const { return browserDrive_; }
+    // browser.open-in.place: where a window the driven browser opens for a
+    // workspace goes; Beside puts it beside mutible's window (WebDrive.h).
+    enum class BrowserPlace { Off, Beside };
+    BrowserPlace browserPlace() const { return browserPlace_; }
     // control.page-input: whether `mutible page --paste` may type Cmd+A and
     // Cmd+V into the field the user clicked into on the agent page (off by
     // default; PageCheck.h).
@@ -772,6 +785,9 @@ private:
     AgentHarness::Choice agentHarness_ = AgentHarness::Choice::Auto;
     bool pageAnyOrigin_ = false;
     std::string browserBookmarks_;
+    std::string browserOpenIn_;
+    BrowserDrive browserDrive_ = BrowserDrive::Auto;
+    BrowserPlace browserPlace_ = BrowserPlace::Off;
     bool pageInput_ = false;
 
     bool apply(const std::string& key, const std::string& value,

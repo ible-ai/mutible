@@ -1,5 +1,6 @@
 // TreeDetails.mm — see TreeDetails.h.
 #import "TreeDetails.h"
+#import "PanelFont.h"
 #include <memory>
 
 NSNotificationName const MCTreeDetailsDidChangeNotification = @"MCTreeDetailsDidChange";
@@ -316,21 +317,27 @@ NSString *MCSavedPhrase(NSDate *date, NSDate *now) {
 
 // ------------------------------------------------------------ the row view
 static const CGFloat kIconX = 2, kNameX = 23, kRightPad = 2, kGap = 4;
-static const CGFloat kSizeWidth = 58, kDateWidth = 54, kMinNameWidth = 72;
+static const CGFloat kMinNameWidth = 72;
+// The columns' widths, which hold their widest text at the tree's size.
+static CGFloat SizeWidth(void) { return MCPanelWidth(FontElement::Tree, 58); }
+static CGFloat DateWidth(void) { return MCPanelWidth(FontElement::Tree, 54); }
 
 CGFloat MCTreeCellWidthFor(MCTreeColumns columns) {
-    CGFloat w = kNameX + 110 + kRightPad;
-    if (columns & MCTreeColumnSize) w += kSizeWidth + kGap;
-    if (columns & MCTreeColumnSaved) w += kDateWidth + kGap;
-    if (columns & MCTreeColumnCreated) w += kDateWidth + kGap;
+    CGFloat w = kNameX + MCPanelWidth(FontElement::Tree, 110) + kRightPad;
+    if (columns & MCTreeColumnSize) w += SizeWidth() + kGap;
+    if (columns & MCTreeColumnSaved) w += DateWidth() + kGap;
+    if (columns & MCTreeColumnCreated) w += DateWidth() + kGap;
     return w;
 }
 
 NSFont *MCTreeNameFont(BOOL root) {
     static NSFont *plain, *heavier;
-    if (!plain) {
-        plain = [NSFont systemFontOfSize:13];
-        heavier = [NSFont systemFontOfSize:13 weight:NSFontWeightMedium];
+    static CGFloat points;
+    const CGFloat now = MCPanelPoints(FontElement::Tree, 13);
+    if (!plain || points != now) {
+        points = now;
+        plain = [NSFont systemFontOfSize:now];
+        heavier = [NSFont systemFontOfSize:now weight:NSFontWeightMedium];
     }
     return root ? heavier : plain;
 }
@@ -344,7 +351,6 @@ NSFont *MCTreeNameFont(BOOL root) {
 
 static NSTextField *MCDetailField(void) {
     NSTextField *f = [NSTextField labelWithString:@""];
-    f.font = [NSFont monospacedDigitSystemFontOfSize:11 weight:NSFontWeightRegular];
     f.alignment = NSTextAlignmentRight;
     f.lineBreakMode = NSLineBreakByClipping;
     f.hidden = YES;
@@ -381,7 +387,11 @@ static NSTextField *MCDetailField(void) {
     _sizeField.stringValue = size ?: @"";
     _savedField.stringValue = saved ?: @"";
     _createdField.stringValue = created ?: @"";
-    for (NSTextField *f in @[_sizeField, _savedField, _createdField]) f.textColor = color;
+    NSFont *digits = MCPanelDigitFont(FontElement::Tree, 11);
+    for (NSTextField *f in @[_sizeField, _savedField, _createdField]) {
+        f.textColor = color;
+        if (![f.font isEqual:digits]) f.font = digits;
+    }
     // Middle truncation keeps a name's extension in view beside the
     // details; without them the name is clipped, as it always was.
     self.textField.lineBreakMode = _details ? NSLineBreakByTruncatingMiddle
@@ -441,12 +451,12 @@ static NSTextField *MCDetailField(void) {
     const NSRect b = self.bounds;
     const CGFloat H = b.size.height, right = b.size.width - kRightPad;
     self.imageView.frame = NSMakeRect(kIconX, floor((H - 16) / 2), 16, 16);
-    const CGFloat lineH = 16;
+    const CGFloat lineH = MCPanelHeight(FontElement::Tree, 16, 13);
     const CGFloat y = floor((H - lineH) / 2);
     // The columns switched on, left to right; while the name would get less
     // than its minimum, the rightmost goes.
     NSArray<NSTextField *> *all = @[_sizeField, _savedField, _createdField];
-    const CGFloat widths[] = {kSizeWidth, kDateWidth, kDateWidth};
+    const CGFloat widths[] = {SizeWidth(), DateWidth(), DateWidth()};
     NSMutableArray<NSTextField *> *on = [NSMutableArray array];
     CGFloat need = 0;
     if (_details)

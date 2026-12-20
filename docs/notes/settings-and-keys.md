@@ -67,9 +67,32 @@ found through that list.
   too (2026-11-30). The panels that had no surface got one (`agents`,
   `processes`, `problems`, `search`, `palette`, `hints`), each opening at
   its font size, so View > Adjust Settings reaches every key; the ports'
-  right-click menus on those panels should name them (the Mac's Agents and
-  Processes panels say `tree`, its Problems `terminal`, until its half is
-  done: ROADMAP.md). **GTK's half** (2026-11-30, `linux/HANDOFF.md` item
+  right-click menus on those panels name them.
+  **The Mac's half** (2026-12-13, the `font_sizes` suite): a panel keeps the
+  sizes it was designed at and asks for each as it is now. `PanelFont.{h,mm}`
+  holds each element's base on the Mac (`MCPanelBase`: Tree, Search, Agents
+  and Palette 13, Git and Processes 12.5, Problems, Hints and Tabs 12,
+  Statusbar 11) and gives a font (`MCPanelFont(e, design)`), a row's or a
+  line's height (`MCPanelHeight(e, design, textPoints)`), a column's width
+  (`MCPanelWidth`), and a button that fits its text (`MCPanelButton`); the
+  arithmetic is `src/PanelText.h` (`panels:text-sizes`), which gives back
+  the design's own number when nothing is set, so an unset panel is drawn
+  as it was. Nothing is cached: drawing asks each time, and what holds a
+  font (labels, buttons, `rowHeight`) is set again from the panel's
+  `applySettings`. The status bar is `MCStatusBarHeight()` (24 unset) and
+  its lines `MCStatusTextRect`; `applyStatusBarFonts` sets them. The hints
+  panel scales by `HintsScale()`, its size over 12 times the editor's zoom.
+  The Agents panel and its pages went from 9.5 to 12.5 points up to 10 to
+  13, the tree's size, when nothing is set. A diff's lines keep 12.5 on the
+  review page and the session-file page. Never write a font size or a row
+  height as a bare number in a panel: the `font_sizes` suite finds text
+  cut off at 9 and at 20 points. **Trap** (the Mac): the system's button
+  bezels have one height each, whatever the font (rounded 24, small
+  rounded and recessed 20, inline 18, whose width ignores the font too),
+  and cut larger text off; only the flexible one
+  (`NSBezelStyleRegularSquare`) grows, so `MCPanelButton` takes it when
+  the text needs it. A borderless button draws its title a few points left
+  of its frame, which a scroll view cuts off. **GTK's half** (2026-11-30, `linux/HANDOFF.md` item
   183, the `font_sizes` suite): `theme::fontSizeRules` (ThemeCss.cpp) puts
   `font-size: <n>pt` on each element's root only when `fontSizeSet` (the
   tree and its Focus on Folder bar, `.minicode-git` with
@@ -389,3 +412,4 @@ text is in place in its section.
 - Keys: the registry, keys.conf and the key monitor: **Trap** (the hints' keys on Linux): a monospace font gives a thin space a whole cell, so a key's spaces are drawn at half the keys' size.
 - Keys: the registry, keys.conf and the key monitor: **Trap** (the hints' columns on Linux): Pango's absolute line height does not make lines that mix fonts as tall as asked, so the columns are drawn a line at a time.
 - Settings: the panels' font sizes: **Trap** (GTK): a size in px in GTK CSS ignores the desktop's text scaling (gtk-xft-dpi scales pt and em, never px), so the Agents panel's fixed 12px read at about 60% of the tree under GNOME's 1.36; write em, %, or pt (`linux/HANDOFF.md` item 183).
+- Settings: the panels' font sizes: **Trap** (the Mac): the system's button bezels have one height each, whatever the font, and cut larger text off; only `NSBezelStyleRegularSquare` grows (`MCPanelButton`).

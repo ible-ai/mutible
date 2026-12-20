@@ -291,7 +291,7 @@ MC_GUI_SUITE(tree_focus) {
         if (NSIntersectsRect(NSInsetRect(bar.frame, 0, 0.5), clip))
             MCGuiNote(@"bar %@, clip view %@", NSStringFromRect(bar.frame), NSStringFromRect(clip));
         GCHECK(!NSIntersectsRect(NSInsetRect(bar.frame, 0, 0.5), clip));
-        GCHECK(bar.frame.size.height == kMCTreeFocusBarHeight);
+        GCHECK(bar.frame.size.height == MCTreeFocusBarHeight());
         GCHECK(!TreeMenuItem(c, @selector(showWholeFolderInTree:)).hidden);
         // Kept in the folder's session at once.
         GCHECK_EQ_STR(StoredFocus(repo), @"mac/src");

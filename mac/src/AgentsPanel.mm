@@ -3,6 +3,7 @@
 #import "AgentModel.h"
 #import "AppSettings.h"
 #import "Appearance.h"
+#import "PanelFont.h"
 #import "TreeDetails.h"
 #import "TerminalAttention.h"
 #import "Terminal.h"
@@ -25,6 +26,15 @@ static NSString *ANS(const std::string &s) {
                                   encoding:NSUTF8StringEncoding] ?: @"";
 }
 static std::string AU8(NSString *s) { return s.UTF8String ? std::string(s.UTF8String) : ""; }
+
+// Sizes as designed round 13-point names, as the tree's are, at
+// agents.font-size now: a session's two lines and its row, and a row of one
+// line (a file, a heading over files).
+static const FontElement kPanel = FontElement::Agents;
+static CGFloat TitleHeight(void) { return MCPanelHeight(kPanel, 17, 13); }
+static CGFloat DetailHeight(void) { return MCPanelHeight(kPanel, 16, 11.5); }
+static CGFloat SessionRowHeight(void) { return TitleHeight() + DetailHeight() + 7; }
+static CGFloat FileRowHeight(void) { return MCPanelHeight(kPanel, 22, 13); }
 
 static NSString *KeyOf(id item) {
     if ([item isKindOfClass:MCAgentTask.class]) return [@"task:" stringByAppendingString:((MCAgentTask *)item).path];
@@ -87,26 +97,29 @@ static NSString *TaskDetailOf(MCAgentTask *t, NSDate *now) {
     ps.lineBreakMode = NSLineBreakByTruncatingTail;
     const NSStringDrawingOptions opts =
         NSStringDrawingUsesLineFragmentOrigin | NSStringDrawingTruncatesLastVisibleLine;
+    const CGFloat titleH = TitleHeight(), dotY = floor(titleH / 2 + 0.5);
+    const NSRect titleRect = NSMakeRect(14, 3, MAX(0, b.size.width - 16), titleH);
+    const NSRect detailRect = NSMakeRect(14, 3 + titleH, MAX(0, b.size.width - 16), DetailHeight());
     if ([self.item isKindOfClass:MCAgentTask.class]) {
         MCAgentTask *t = self.item;
         // A ring, not a dot: started, its session not seen yet.
-        NSBezierPath *ring = [NSBezierPath bezierPathWithOvalInRect:NSMakeRect(2.5, 8.5, 6, 6)];
+        NSBezierPath *ring =
+            [NSBezierPath bezierPathWithOvalInRect:NSMakeRect(2.5, dotY + 0.5, 6, 6)];
         ring.lineWidth = 1.2;
         [AHex(0x4EA1F7) setStroke];
         [ring stroke];
         NSString *title = [t.prompt componentsSeparatedByCharactersInSet:
                                NSCharacterSet.newlineCharacterSet].firstObject;
         if (!title.length) title = t.name ?: @"";
-        [title drawWithRect:NSMakeRect(14, 2, MAX(0, b.size.width - 16), 17)
+        [title drawWithRect:titleRect
                     options:opts
-                 attributes:@{NSFontAttributeName: [NSFont systemFontOfSize:12.5
-                                                                    weight:NSFontWeightMedium],
+                 attributes:@{NSFontAttributeName: MCPanelFont(kPanel, 13, NSFontWeightMedium),
                               NSForegroundColorAttributeName: text,
                               NSParagraphStyleAttributeName: ps}];
         [TaskDetailOf(t, self.now ?: [NSDate date])
-            drawWithRect:NSMakeRect(14, 19, MAX(0, b.size.width - 16), 15)
+            drawWithRect:detailRect
                  options:opts
-              attributes:@{NSFontAttributeName: [NSFont systemFontOfSize:10.5],
+              attributes:@{NSFontAttributeName: MCPanelFont(kPanel, 11.5),
                            NSForegroundColorAttributeName: muted,
                            NSParagraphStyleAttributeName: ps}];
         return;
@@ -120,17 +133,16 @@ static NSString *TaskDetailOf(MCAgentTask *t, NSDate *now) {
                        : state == AgentView::RowState::Running ? AHex(0x73C991)
                                                                : AHex(0x858585);
         [dot setFill];
-        [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(2, 8, 7, 7)] fill];
-        [s.name drawWithRect:NSMakeRect(14, 2, MAX(0, b.size.width - 16), 17)
+        [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(2, dotY, 7, 7)] fill];
+        [s.name drawWithRect:titleRect
                      options:opts
-                  attributes:@{NSFontAttributeName: [NSFont systemFontOfSize:12.5
-                                                                     weight:NSFontWeightMedium],
+                  attributes:@{NSFontAttributeName: MCPanelFont(kPanel, 13, NSFontWeightMedium),
                                NSForegroundColorAttributeName: text,
                                NSParagraphStyleAttributeName: ps}];
         [DetailOf(s, self.now ?: [NSDate date])
-            drawWithRect:NSMakeRect(14, 19, MAX(0, b.size.width - 16), 15)
+            drawWithRect:detailRect
                  options:opts
-              attributes:@{NSFontAttributeName: [NSFont systemFontOfSize:10.5],
+              attributes:@{NSFontAttributeName: MCPanelFont(kPanel, 11.5),
                            NSForegroundColorAttributeName: muted,
                            NSParagraphStyleAttributeName: ps}];
         return;
@@ -139,10 +151,10 @@ static NSString *TaskDetailOf(MCAgentTask *t, NSDate *now) {
         MCAgentFileGroup *g = self.item;
         NSString *title = [NSString stringWithFormat:@"%@  %lu", g.title.uppercaseString,
                            (unsigned long)g.files.count];
-        [title drawWithRect:NSMakeRect(2, 4, MAX(0, b.size.width - 4), 14)
+        const CGFloat h = MCPanelHeight(kPanel, 14, 10);
+        [title drawWithRect:NSMakeRect(2, floor((b.size.height - h) / 2), MAX(0, b.size.width - 4), h)
                     options:opts
-                 attributes:@{NSFontAttributeName: [NSFont systemFontOfSize:9.5
-                                                                    weight:NSFontWeightSemibold],
+                 attributes:@{NSFontAttributeName: MCPanelFont(kPanel, 10, NSFontWeightSemibold),
                               NSForegroundColorAttributeName: muted,
                               NSKernAttributeName: @0.5,
                               NSParagraphStyleAttributeName: ps}];
@@ -150,7 +162,7 @@ static NSString *TaskDetailOf(MCAgentTask *t, NSDate *now) {
     }
     if ([self.item isKindOfClass:MCAgentFile.class]) {
         MCAgentFile *f = self.item;
-        NSMutableDictionary *name = [@{NSFontAttributeName: [NSFont systemFontOfSize:12],
+        NSMutableDictionary *name = [@{NSFontAttributeName: MCPanelFont(kPanel, 13),
                                        NSForegroundColorAttributeName: f.exists ? text : muted,
                                        NSParagraphStyleAttributeName: ps} mutableCopy];
         if (!f.exists) {
@@ -166,13 +178,14 @@ static NSString *TaskDetailOf(MCAgentTask *t, NSDate *now) {
         NSString *fileName = f.path.lastPathComponent ?: @"";
         const CGFloat avail = MAX(0, b.size.width - 4);
         const CGFloat nameW = MIN(avail, ceil([fileName sizeWithAttributes:name].width) + 1);
-        [fileName drawWithRect:NSMakeRect(2, 3, nameW, 16) options:opts attributes:name];
+        [fileName drawWithRect:NSMakeRect(2, 3, nameW, MCPanelHeight(kPanel, 16, 13)) options:opts attributes:name];
         NSString *dir = f.folderText;
         const CGFloat gap = 8, dirX = 2 + nameW + gap;
         if (dir.length && dirX + 20 < b.size.width - 2)
-            [dir drawWithRect:NSMakeRect(dirX, 4, b.size.width - 2 - dirX, 15)
+            [dir drawWithRect:NSMakeRect(dirX, 3 + MCPanelDrop(kPanel, 13, 11.5),
+                                         b.size.width - 2 - dirX, MCPanelHeight(kPanel, 15, 11.5))
                       options:opts
-                   attributes:@{NSFontAttributeName: [NSFont systemFontOfSize:10.5],
+                   attributes:@{NSFontAttributeName: MCPanelFont(kPanel, 11.5),
                                 NSForegroundColorAttributeName: muted,
                                 NSParagraphStyleAttributeName: middle}];
     }
@@ -277,14 +290,8 @@ static NSString *TaskDetailOf(MCAgentTask *t, NSDate *now) {
 - (void)build {
     __weak MCAgentsPanel *weakSelf = self;
     _heading = [NSTextField labelWithString:@""];
-    _heading.attributedStringValue = [[NSAttributedString alloc]
-        initWithString:@"AGENTS"
-            attributes:@{NSFontAttributeName: [NSFont systemFontOfSize:10 weight:NSFontWeightSemibold],
-                         NSForegroundColorAttributeName: AHex(0x9D9D9D),
-                         NSKernAttributeName: @0.6}];
     [self addSubview:_heading];
     _summary = [NSTextField labelWithString:@""];
-    _summary.font = [NSFont systemFontOfSize:11];
     _summary.textColor = AHex(0x9D9D9D);
     _summary.alignment = NSTextAlignmentRight;
     _summary.lineBreakMode = NSLineBreakByTruncatingTail;
@@ -294,13 +301,11 @@ static NSString *TaskDetailOf(MCAgentTask *t, NSDate *now) {
     _hooks.alignment = NSTextAlignmentLeft;
     _hooks.toolTip = @"Adds a hook to Claude Code's settings, after showing you what it adds, so "
                       "a terminal's tab gets an orange dot while its session waits for you.";
-    [self setHooksTitle];
     [self addSubview:_hooks];
     _usage = [[MCUsageView alloc] initWithFrame:NSMakeRect(0, 0, 240, 80)];
     _usage.onHeightChange = ^{ [weakSelf layoutPanel]; };
     [self addSubview:_usage];
-        _notice = [NSTextField wrappingLabelWithString:@""];
-    _notice.font = [NSFont systemFontOfSize:12];
+    _notice = [NSTextField wrappingLabelWithString:@""];
     _notice.textColor = AHex(0x9D9D9D);
     _notice.selectable = YES;
     [self addSubview:_notice];
@@ -352,7 +357,7 @@ static NSString *TaskDetailOf(MCAgentTask *t, NSDate *now) {
 
 - (NSMenu *)menuForEvent:(NSEvent *)event {
     (void)event;
-    NSMenu *menu = MCAdjustSettingsMenu(@"tree", self);
+    NSMenu *menu = MCAdjustSettingsMenu(@"agents", self);
     // Where the tasks are listed: New Agent Task (the window's command, a
     // nil target; round 13's walkers found it only in the Edit menu).
     [menu insertItem:[[NSMenuItem alloc] initWithTitle:@"New Agent Task…"
@@ -367,7 +372,17 @@ static NSString *TaskDetailOf(MCAgentTask *t, NSDate *now) {
     AppSettings *cfg = [AppSettings shared];
     self.layer.backgroundColor = [cfg background:Surface::Sidebar].CGColor;
     _text = [cfg text:Surface::Sidebar];
-    [_usage applyTextColor:_text];
+    // agents.font-size; the rows read it as they are drawn.
+    _heading.attributedStringValue = [[NSAttributedString alloc]
+        initWithString:@"AGENTS"
+            attributes:@{NSFontAttributeName: MCPanelFont(kPanel, 10, NSFontWeightSemibold),
+                         NSForegroundColorAttributeName: AHex(0x9D9D9D),
+                         NSKernAttributeName: @0.6}];
+    _summary.font = MCPanelFont(kPanel, 11);
+    _notice.font = MCPanelFont(kPanel, 12);
+    [self setHooksTitle];
+    [_usage applySettingsWithTextColor:_text];
+    [self layoutPanel];
     [_outline reloadData];
     [self restoreExpansion];
 }
@@ -379,16 +394,22 @@ static NSString *TaskDetailOf(MCAgentTask *t, NSDate *now) {
 
 - (void)layoutPanel {
     const CGFloat W = self.bounds.size.width, H = self.bounds.size.height, pad = 10;
-    _heading.frame = NSMakeRect(pad, 10, 80, 16);
-    _summary.frame = NSMakeRect(pad + 60, 10, MAX(0, W - 2 * pad - 60), 16);
-    const CGFloat usageTop = _hooks.hidden ? 32 : 52;
-    _hooks.frame = NSMakeRect(pad - 2, 30, MAX(0, W - 2 * pad + 2), 18);
+    const CGFloat headW = MCPanelWidth(kPanel, 60), headH = MCPanelHeight(kPanel, 16, 11);
+    const CGFloat hooksH = MCPanelHeight(kPanel, 18, 12);
+    _heading.frame = NSMakeRect(pad, 10, headW + 4, headH);
+    _summary.frame = NSMakeRect(pad + headW, 10, MAX(0, W - 2 * pad - headW), headH);
+    _hooks.frame = NSMakeRect(pad - 2, 14 + headH, MAX(0, W - 2 * pad + 2), hooksH);
+    const CGFloat usageTop = 16 + headH + (_hooks.hidden ? 0 : hooksH + 2);
     const CGFloat usageW = MAX(40, W - 2 * pad);
-    const CGFloat usageH = _usage.hidden ? 0 : [_usage heightForWidth:usageW];
+    // At most half of what is left, scrolling past that, so large text
+    // never takes the sessions' room.
+    const CGFloat usageH = _usage.hidden ? 0 : MIN([_usage heightForWidth:usageW], MAX(60, floor((H - usageTop) / 2)));
     _usage.frame = NSMakeRect(pad, usageTop + 4, usageW, usageH);
     const CGFloat top = usageTop + 4 + usageH + 6;
     _notice.preferredMaxLayoutWidth = MAX(40, W - 2 * pad);
-    _notice.frame = NSMakeRect(pad, top + 2, MAX(40, W - 2 * pad), 80);
+    const CGFloat noticeH =
+        ceil([_notice.cell cellSizeForBounds:NSMakeRect(0, 0, usageW, 10000)].height) + 2;
+    _notice.frame = NSMakeRect(pad, top + 2, usageW, MAX(80, noticeH));
     _scroll.frame = NSMakeRect(0, top, W, MAX(0, H - top));
     [self fitColumn];
 }
@@ -406,7 +427,7 @@ static NSString *TaskDetailOf(MCAgentTask *t, NSDate *now) {
     ps.lineBreakMode = NSLineBreakByTruncatingTail;
     _hooks.attributedTitle = [[NSAttributedString alloc]
         initWithString:@"Show which session is waiting on you…"
-            attributes:@{NSFontAttributeName: [NSFont systemFontOfSize:11.5],
+            attributes:@{NSFontAttributeName: MCPanelFont(kPanel, 12),
                          NSForegroundColorAttributeName: AHex(0x4EA1F7),
                          NSParagraphStyleAttributeName: ps}];
 }
@@ -554,7 +575,8 @@ static NSString *TaskDetailOf(MCAgentTask *t, NSDate *now) {
 }
 - (CGFloat)outlineView:(NSOutlineView *)ov heightOfRowByItem:(id)item {
     (void)ov;
-    return [item isKindOfClass:MCAgentWork.class] || [item isKindOfClass:MCAgentTask.class] ? 38 : 21;
+    return [item isKindOfClass:MCAgentWork.class] || [item isKindOfClass:MCAgentTask.class]
+        ? SessionRowHeight() : FileRowHeight();
 }
 - (NSView *)outlineView:(NSOutlineView *)ov viewForTableColumn:(NSTableColumn *)col item:(id)item {
     (void)col;
@@ -756,7 +778,7 @@ static NSString *TaskDetailOf(MCAgentTask *t, NSDate *now) {
             [NSPasteboard.generalPasteboard setString:f.path forType:NSPasteboardTypeString];
         }];
     }
-    MCAddAdjustSettingsItem(m, @"tree", _outline);
+    MCAddAdjustSettingsItem(m, @"agents", _outline);
     return m;
 }
 
