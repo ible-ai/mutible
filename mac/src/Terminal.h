@@ -115,6 +115,9 @@ extern NSNotificationName const MCTerminalClaudeDidStartNotification;
 // Claude Code holds the terminal: the command running is `claude`
 // (ClaudeHooks::startsClaude), or the foreground process is its binary.
 @property(nonatomic, readonly) BOOL runsClaudeCode;
+// The same for Antigravity's `agy` (AgentHarness::startsAgent and
+// isAgentProgramPath), for an @-mention typed into its prompt.
+@property(nonatomic, readonly) BOOL runsAntigravity;
 // When the user last typed or pasted into it (MCTerminalUserDidType), in
 // NSDate's reference seconds; 0 when never.
 @property(nonatomic, readonly) NSTimeInterval lastTypedAt;

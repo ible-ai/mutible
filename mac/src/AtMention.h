@@ -21,6 +21,12 @@
 // typing the request; in 3 the keyboard stays. With none of these, the
 // mention is put on the clipboard and the status bar says so. Either way
 // the status bar shows the mention.
+//
+// With Antigravity the harness (agent.harness, AgentHarness.h), which has
+// no IDE link: 2 alone, into the terminal running `agy` typed into last
+// (TerminalView runsAntigravity), as agy's prompt reads a mention
+// (" @src/a.ts (line 42) ", IdeLink::mentionText(kind, ...)); else the
+// clipboard.
 #import <Cocoa/Cocoa.h>
 
 @class EditorController;

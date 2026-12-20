@@ -175,13 +175,15 @@ static std::string trim(const std::string &s) {
 }
 
 std::string startCommand(const std::string &command, const std::string &dir,
-                         const std::string &prompt, const std::string &promptFile) {
-    const std::string head = "cd " + RunFile::shellQuote(dir) + " && " + trim(command) + " ";
+                         const std::string &prompt, const std::string &promptFile,
+                         AgentHarness::Kind kind) {
     // Always in quotes, even a plain word, so the line reads the same way
     // whatever was typed.
-    if (promptFitsOnLine(prompt))
-        return head + "'" + RunFile::quoteInside(prompt, '\'') + "'";
-    return head + "\"$(cat " + RunFile::shellQuote(promptFile) + ")\"";
+    const std::string word = promptFitsOnLine(prompt)
+                                 ? "'" + RunFile::quoteInside(prompt, '\'') + "'"
+                                 : "\"$(cat " + RunFile::shellQuote(promptFile) + ")\"";
+    return "cd " + RunFile::shellQuote(dir) + " && " +
+           AgentHarness::withFirstPrompt(kind, command, word);
 }
 
 std::string startsFromText(const std::string &branch, int changed) {

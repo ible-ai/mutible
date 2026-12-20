@@ -6,12 +6,11 @@
 
 #include <algorithm>
 #include <cctype>
+#include <initializer_list>
 
 namespace InlineAgent {
 
-const char* const kPrintFlags =
-    "-p --tools Read,Grep,Glob --no-session-persistence --output-format stream-json --verbose "
-    "--include-partial-messages";
+const char* const kPrintFlags = AgentHarness::kClaudePrintFlags;
 
 namespace {
 
@@ -475,19 +474,31 @@ bool Stream::finish() {
     return changed_;
 }
 
+void Stream::setText(std::string v) {
+    if (v != text_) { text_ = std::move(v); changed_ = true; }
+}
+void Stream::setActivity(std::string v) {
+    if (v != activity_) { activity_ = std::move(v); changed_ = true; }
+}
+
 void Stream::line(const std::string& l) {
     const std::string t = trim(l);
     if (t.empty() || t[0] != '{') return;
     Json j;
-    if (!Json::parse(t, j) || !j.isObject() || !j["type"].isString()) return;
+    if (!Json::parse(t, j) || !j.isObject()) return;
+    if (kind_ == AgentHarness::Kind::Antigravity) {
+        if (!j["event"].isString()) return;
+        sawJson_ = true;
+        antigravityLine(j);
+        return;
+    }
+    if (!j["type"].isString()) return;
     sawJson_ = true;
+    claudeLine(j);
+}
+
+void Stream::claudeLine(const Json& j) {
     const std::string type = j["type"].asString();
-    auto setText = [&](std::string v) {
-        if (v != text_) { text_ = std::move(v); changed_ = true; }
-    };
-    auto setActivity = [&](std::string v) {
-        if (v != activity_) { activity_ = std::move(v); changed_ = true; }
-    };
     if (type == "stream_event") {
         const Json& ev = j["event"];
         const std::string et = ev["type"].asString();
@@ -541,6 +552,99 @@ void Stream::line(const std::string& l) {
     }
 }
 
+namespace {
+
+// The first of `keys` a tool's parameters have as a string. Antigravity's
+// tools name theirs in their own way (view_file's AbsolutePath,
+// grep_search's Query, run_command's CommandLine), so several spellings.
+std::string param(const Json& params, std::initializer_list<const char*> keys) {
+    for (const char* k : keys)
+        if (params[k].isString() && !params[k].asString().empty()) return params[k].asString();
+    return "";
+}
+
+// An Antigravity tool step as the bar names it. Its parameters may come
+// as an object or as JSON in a string.
+std::string describeAntigravityTool(const std::string& name, const Json& given) {
+    Json params = given;
+    if (given.isString()) {
+        Json parsed;
+        if (Json::parse(given.asString(), parsed)) params = parsed;
+    }
+    const std::string file = param(params, {"AbsolutePath", "TargetFile", "file_path", "path",
+                                            "FilePath", "absolute_path", "target_file"});
+    const std::string query = param(params, {"Query", "query", "Pattern", "pattern", "SearchQuery"});
+    const std::string dir = param(params, {"DirectoryPath", "SearchDirectory", "SearchPath",
+                                           "directory", "dir_path"});
+    const std::string command = param(params, {"CommandLine", "command", "Command"});
+    std::string n = name;
+    for (char& c : n) c = (char)std::tolower((unsigned char)c);
+    auto has = [&](const char* w) { return n.find(w) != std::string::npos; };
+    if (has("view_file") || has("read_file") || has("view_code_item"))
+        return file.empty() ? "Reading a file" : "Reading " + fileName(file);
+    if (has("write") || has("replace") || has("edit"))
+        return file.empty() ? "Changing a file" : "Changing " + fileName(file);
+    if (has("grep") || has("search"))
+        return query.empty() ? "Searching the project" : "Searching for " + shortened(query, 40);
+    if (has("find") || has("glob"))
+        return query.empty() ? "Looking for files" : "Looking for " + shortened(query, 40);
+    if (has("list_dir"))
+        return dir.empty() ? "Listing a folder" : "Listing " + fileName(dir);
+    if (has("command") || has("shell"))
+        return command.empty() ? "Running a command" : "Running " + shortened(command, 40);
+    return name.empty() ? "Using a tool" : "Using " + name;
+}
+
+std::string lowerWord(std::string s) {
+    for (char& c : s) c = (char)std::tolower((unsigned char)c);
+    return s;
+}
+
+}  // namespace
+
+void Stream::antigravityLine(const Json& j) {
+    const std::string event = j["event"].asString();
+    if (event == "step_update") {
+        const Json& st = j["step_update"];
+        const std::string type = st["step_type"].asString();
+        const long index = (long)st["step_index"].asInt(-1);
+        const bool stepDone = st["state"].asString() == "DONE";
+        if (type == "agent_response" || (type.empty() && st["text_delta"].isString())) {
+            // A new response step: what an earlier one said gives way, as
+            // a later Claude turn's text does.
+            if (index != step_) {
+                step_ = index;
+                setText("");
+            }
+            const std::string d = st["text_delta"].asString();
+            if (!d.empty()) {
+                setActivity("");
+                // A step's last line may carry its whole text again.
+                if (stepDone && d.size() >= text_.size() && d.compare(0, text_.size(), text_) == 0)
+                    setText(d);
+                else
+                    setText(text_ + d);
+                lastText_ = text_;
+            }
+        } else if (type == "tool") {
+            const Json& info = st["tool_info"];
+            std::string name = info["name"].asString();
+            if (name.empty()) name = st["tool_name"].asString();
+            setActivity(stepDone ? "" : describeAntigravityTool(name, info["parameters"]));
+        }
+    } else if (event == "result") {
+        const Json& r = j["result"];
+        done_ = true;
+        subtype_ = r["status"].asString();
+        failed_ = !subtype_.empty() && subtype_ != "SUCCESS";
+        result_ = r["response"].asString();
+        const Json& err = r["error"];
+        errorText_ = err.isString() ? err.asString() : err["message"].asString();
+        setActivity("");
+        changed_ = true;
+    }
+}
+
 std::string Stream::reply() const {
     if (!sawJson_) return raw_;
     if (done_ && !result_.empty()) return result_;
@@ -549,14 +653,23 @@ std::string Stream::reply() const {
 }
 
 std::string Stream::error() const {
+    const std::string agent = AgentHarness::info(kind_).name;
+    if (failed_ && kind_ == AgentHarness::Kind::Antigravity) {
+        if (!trim(errorText_).empty()) return trim(errorText_);
+        if (subtype_ == "CANCELED" || subtype_ == "INTERRUPTED")
+            return agent + " stopped: the run was " + lowerWord(subtype_) + ".";
+        if (subtype_ == "WAITING")
+            return agent + " stopped to wait for an answer, which the bar cannot give.";
+        return agent + " reported an error (" + subtype_ + ").";
+    }
     if (failed_) {
         if (!trim(result_).empty()) return trim(result_);
-        if (subtype_ == "error_max_turns") return "Claude Code stopped: it used all its turns.";
+        if (subtype_ == "error_max_turns") return agent + " stopped: it used all its turns.";
         if (!subtype_.empty() && subtype_ != "success")
-            return "Claude Code stopped: " + subtype_ + ".";
-        return "Claude Code reported an error.";
+            return agent + " stopped: " + subtype_ + ".";
+        return agent + " reported an error.";
     }
-    if (sawJson_ && !done_) return "Claude Code stopped before it finished its answer.";
+    if (sawJson_ && !done_) return agent + " stopped before it finished its answer.";
     return "";
 }
 

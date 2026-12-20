@@ -30,6 +30,7 @@ add_library(minicode SHARED
     ${CORE}/AutoIndent.cpp
     ${CORE}/KeepSorted.cpp
     ${CORE}/Settings.cpp
+    ${CORE}/AgentHarness.cpp
     ${CORE}/TerminalStream.cpp
     ${CORE}/TerminalScreen.cpp
     ${CORE}/LatexDoc.cpp

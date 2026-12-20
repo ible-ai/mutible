@@ -14,7 +14,10 @@
 // and lists the task in the Agents panel; a long prompt over several lines
 // arrives whole too; a name already taken gets -2; once a session for the
 // task is in the transcripts, its row stands for the task and offers
-// Compare with Main…, which opens the worktree's review.
+// Compare with Main…, which opens the worktree's review. With agent.command
+// naming a stand-in agy (Antigravity, AgentHarness.h), the task's terminal
+// runs `agy -i <prompt>`, the prompt one argument after -i, and the bar and
+// the status bar name Antigravity.
 #import "Harness.h"
 #import "EditorController.h"
 #import "AgentModel.h"
@@ -256,6 +259,38 @@ MC_GUI_SUITE(agent_task) {
         MCGuiNote(@"session menu: %@", titles);
         GCHECK([titles containsObject:@"Compare with Main…"]);
         [Agents(c).model refreshWorktrees];
+    });
+    // Antigravity: a stand-in agy starts the task with -i.
+    NSString *fakeAgy = [base stringByAppendingPathComponent:@"bin/agy"];
+    NSString *const prompt3 = @"Antigravity: tidy the README's \"intro\" and $(whoami) `id`";
+    NSString *const name3 = @(AgentTask::nameFromPrompt(prompt3.UTF8String).c_str());
+    NSString *wt3 = @(AgentTask::worktreePath(repo.UTF8String, name3.UTF8String).c_str());
+    MCGuiStep(@"agent.command names a stand-in agy; the bar names Antigravity", ^{
+        MCGuiWriteFile(fakeAgy, @"#!/bin/sh\nprintf '%s\\n' \"$@\" > .fake-agy-args\n");
+        chmod(fakeAgy.fileSystemRepresentation, 0755);
+        settings(fakeAgy);
+        [c newAgentTask:nil];
+        GCHECK(T().barShown);
+        NSString *placeholder = [T().bar.textView valueForKey:@"placeholder"];
+        MCGuiNote(@"placeholder: %@", placeholder);
+        GCHECK([placeholder hasPrefix:@"What should Antigravity do?"]);
+        GCHECK([T().bar.startButton.toolTip containsString:@"start Antigravity"]);
+        TypePrompt(T().bar, prompt3);
+    });
+    MCGuiWait(@"the look", 20, ^BOOL { return T().repositoryChecked; });
+    MCGuiStep(@"Return starts agy on its worktree", ^{ [T() start]; });
+    MCGuiWait(@"the agy task started", 60, ^BOOL { return !T().busy; });
+    MCGuiWait(@"the stand-in agy ran in the worktree", 30, ^BOOL {
+        return [NSFileManager.defaultManager fileExistsAtPath:[wt3 stringByAppendingPathComponent:@".fake-agy-args"]];
+    });
+    MCGuiStep(@"it was given -i and the prompt as one argument, exactly", ^{
+        MCGuiNote(@"problem: %@", T().lastProblem);
+        GCHECK(T().lastProblem == nil);
+        GCHECK_EQ_STR(T().lastTask.path, wt3);
+        NSString *got = Read([wt3 stringByAppendingPathComponent:@".fake-agy-args"]);
+        MCGuiNote(@"arguments: %@", got);
+        GCHECK_EQ_STR(got, ([NSString stringWithFormat:@"-i\n%@\n", prompt3]));
+        settings(fake);
     });
     MCGuiWait(@"git lists the worktree", 20, ^BOOL { return [Agents(c) worktreeAtPath:wt2] != nil; });
     MCGuiStep(@"Compare with Main from the task's row: the worktree's review", ^{

@@ -156,6 +156,96 @@ found through that list.
   session: its folder-trust question for the new worktree is answered in
   the terminal.
 
+## Agent harnesses: Claude Code and Antigravity (Mac, 2026-12-20)
+
+- **Why**: the owner's employer asks for Google's Antigravity CLI (`agy`)
+  for agentic work. **The choice** is `agent.harness` = auto | claude |
+  antigravity (`Settings::agentHarness`, `agentKind()` against
+  agent.command, `developKind()` against develop.command); auto goes by
+  the command's program (`AgentHarness::programOf`, the words
+  ClaudeHooks::startsClaude used to skip: assignments, exec, env, ...), so
+  `agent.command = agy` alone is enough, and `agent.harness = antigravity`
+  with no command runs agy for both commands. `antigravity` (the IDE's own
+  launcher, like `code`) is not the CLI and stays Claude Code.
+- **Core** `AgentHarness.{h,cpp}` (`harness:*`, no I/O, no dependencies:
+  Settings.cpp and ClaudeHooks.cpp call it, so every port's list has it):
+  `info(kind)` (name, program, install hint, and the capability flags
+  `ideLink`, `hooks`, `transcripts`, `planUsage`, `inlineReadOnly`, all
+  false for Antigravity until the change that brings each),
+  `inlineShellLine`/`inlineFlags`, `inlinePrompt` (Antigravity's asks it
+  to change nothing), `inlineNote` (the bar's line saying it is not
+  read-only), `withFirstPrompt` (`claude '<p>'`, `agy -i '<p>'`),
+  `continueCommand`, `startsAgent`/`isAgentProgramPath` (ClaudeHooks'
+  two forward here), `transcriptRoot`. `AgentTask::startCommand` and
+  `ChangeRequest::{startCommand,cloneThenStartCommand,resumeCommand}` take
+  the kind (Claude Code by default, so their old callers read the same).
+  `IdeLink::mentionText(kind, ...)`: agy's prompt takes `@path` and says
+  nothing of lines, so `@src/a.ts (lines 40-45)`, a path with white space
+  in quotes; a `#` is no trouble to it. `InlineAgent::Stream(kind)` reads
+  agy's stream (below).
+- **agy 1.1.22, as read** from `--help` (and `agy help <sub>`) and
+  antigravity.google/docs/cli (headless, modes, permissions, reference,
+  at-mentions); no real session was run for this change (a sandboxed
+  session was refused), so the stream's shapes are the docs': one JSON
+  object a line named by `"event"`, the payload under the same key:
+  `init` (`init.permission_mode`: `request-review`, or `always-proceed`
+  under --dangerously-skip-permissions), `step_update` (`step_index`,
+  `state` ACTIVE|DONE, `step_type` user_input|agent_response|tool|
+  checkpoint, `tool_name`, `text_delta`, `tool_info {name, parameters,
+  output, error {type, message}}`), `result` (`status` SUCCESS|ERROR|
+  CANCELED|INTERRUPTED|INVALID|WAITING|RUNNING, `response`, `error`,
+  `duration_seconds`, `num_turns`, `usage`). The parser takes a response
+  step's deltas as its text (a new step's text replaces the last, as a
+  later Claude turn's does; a DONE line that repeats the whole text is not
+  doubled), a tool step as the activity (Antigravity's own tool names and
+  parameter spellings: view_file AbsolutePath, grep_search Query,
+  run_command CommandLine, replace_file_content TargetFile; changes and
+  commands are named too, since nothing holds agy to reading), and the
+  result's `response` as the reply, any other status a failure with
+  `error` (a string or `{message}`). Fixtures:
+  `tests/fixtures/antigravity/stream`, written to those shapes. **Check
+  them against a real `agy -p --output-format stream-json` once one can be
+  run**, and record its version here.
+- **The inline agent with agy**: `exec agy --output-format stream-json
+  --sandbox -p "$(cat)"` (the prompt is -p's value; MCAgentRun still
+  writes it to stdin, and the shell reads it into the argument; at most
+  about 120 KB, well under ARG_MAX). **Not read-only**: agy has no
+  per-run tool list or read-only mode. `--mode` takes accept-edits and plan
+  (plan is an instruction prefix, not enforced, and may stop for a plan's
+  approval); permission rules (`deny: write_file(*), command(*)`) live only
+  in `~/.gemini/antigravity-cli/settings.json`, for every session, which
+  mutible never writes; headless soft-denies a tool that needs approval,
+  but in `auto` mode (agy's default where available) workspace edits need
+  none. So the prompt asks it to change nothing, `--sandbox` contains its
+  commands, and the bar's working line says "Antigravity has no read-only
+  mode: it is asked not to change files, but nothing stops it." Never
+  `--dangerously-skip-permissions`.
+- **Terminals**: tasks, Request a Change and Cmd+Return type `agy -i
+  '<prompt>'` (or `-i "$(cat <file>)"`); a restart resumes with `agy
+  --continue`. `TerminalView runsAntigravity` (the typed program, or the
+  foreground binary named agy) is where Insert @-Mention types; no IDE
+  link, so else the clipboard.
+- **What hides**: View > Claude Code IDE Link (hidden while the harness has
+  no link, on each settings change), the Agents panel's hooks line and plan
+  usage. The hooks offer never comes (it fires only for `claude`). The
+  Agents panel still reads Claude Code's transcripts, and an agy task stays
+  a "starting" row. The hints panel's row says "@-mention in Antigravity";
+  the menu item keeps the registry's title.
+- Trap: agy refuses a bare argument ("Prompts are read only from
+  -p/--print, -i/--prompt-interactive, or stdin"), so a task's first
+  prompt goes after `-i`, and `-p` takes the prompt as its value; nothing
+  in agy 1.1.22 makes one run read-only.
+- **Linux**: InlineAgentBar picks the kind by agent.command's program
+  (no agent.harness there yet); written without a GTK build here.
+- Checked by `harness:*` (including `harness:shell`: the task's line and
+  the bar's line through /bin/sh with printf standing in for agy), and the
+  GUI steps in `agent_panel` (a stand-in agy streams the fixture: the
+  arguments, the note, the tool step, the edit kept; its error),
+  `agent_task` (a stand-in agy gets `-i` and the prompt; the bar names
+  Antigravity) and `idelink` (the item hidden; the mention typed into a
+  stand-in agy's prompt, then the clipboard). Those GUI steps were compiled
+  in this change, not run.
+
 ## The Claude Code IDE link (Mac, agent.ide-link)
 
 Claude Code's `/ide` answered per window, as VS Code's extension does. Off by
@@ -502,4 +592,5 @@ text is in place in its section.
 - The inline agent, Request a Change and restarting (Mac): Traps: `NSTextView string` is the live storage, so "the text before" must be a copy; the bar's place uses line fragments up to the caret only (the first Cmd+I once laid out the whole file: 1.7 s);
 - The agent workspace (Mac): Trap: Claude Code's Notification for a question or an idle prompt comes a minute after it asks, so "waiting" must come from Stop's reply, PreToolUse and PermissionRequest, and a PostToolUse is an answer only from the tool that asked.
 - The agent workspace (Mac): Trap: once a Control+Command key reaches the main menu, AppKit redraws its own Emoji & Symbols and Start Dictation items in their Globe-key form beside hidden twins with the same key; a menu key clash check must skip them (ControlSuite does).
+- Agent harnesses: Trap: agy refuses a bare argument ("Prompts are read only from -p/--print, -i/--prompt-interactive, or stdin"), so a task's first prompt goes after `-i`, and `-p` takes the prompt as its value; nothing in agy 1.1.22 makes one run read-only.
 - The plan usage forecast (Mac, A13, 2026-11-18): Trap: the status line runs every few seconds, so `mutible statusline` is handled before the command line's parse and reads no more than the last 512 bytes of its log.

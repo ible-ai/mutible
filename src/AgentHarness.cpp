@@ -1,0 +1,190 @@
+// AgentHarness.cpp — see AgentHarness.h.
+#include "AgentHarness.h"
+
+#include <cctype>
+#include <vector>
+
+namespace AgentHarness {
+
+namespace {
+
+std::string lower(std::string s) {
+    for (char &c : s) c = (char)std::tolower((unsigned char)c);
+    return s;
+}
+
+std::string trim(const std::string &s) {
+    size_t a = 0, b = s.size();
+    while (a < b && std::isspace((unsigned char)s[a])) a++;
+    while (b > a && std::isspace((unsigned char)s[b - 1])) b--;
+    return s.substr(a, b - a);
+}
+
+std::string baseName(const std::string &word) {
+    const size_t slash = word.rfind('/');
+    return slash == std::string::npos ? word : word.substr(slash + 1);
+}
+
+bool isAssignment(const std::string &w) {
+    const size_t eq = w.find('=');
+    if (eq == std::string::npos || eq == 0) return false;
+    for (size_t i = 0; i < eq; i++) {
+        const char c = w[i];
+        const bool ok = c == '_' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                        (i > 0 && c >= '0' && c <= '9');
+        if (!ok) return false;
+    }
+    return true;
+}
+
+// The line's words, quotes taken off; stops at the first ; & | or newline,
+// since only the line's first command is looked at.
+std::vector<std::string> firstCommandWords(const std::string &line) {
+    std::vector<std::string> words;
+    std::string w;
+    bool in = false;
+    char quote = 0;
+    for (size_t i = 0; i < line.size(); i++) {
+        const char c = line[i];
+        if (quote) {
+            if (c == quote) quote = 0;
+            else w += c;
+            continue;
+        }
+        if (c == '\'' || c == '"') { quote = c; in = true; continue; }
+        if (c == '\\' && i + 1 < line.size()) { w += line[++i]; in = true; continue; }
+        if (c == ';' || c == '&' || c == '|' || c == '\n' || c == '(' || c == ')') break;
+        if (c == ' ' || c == '\t') {
+            if (in) words.push_back(w);
+            w.clear();
+            in = false;
+            continue;
+        }
+        w += c;
+        in = true;
+    }
+    if (in) words.push_back(w);
+    return words;
+}
+
+const Info kClaude = {Kind::ClaudeCode, "Claude Code", "claude", "claude.com/claude-code",
+                      /*ideLink*/ true, /*hooks*/ true, /*transcripts*/ true,
+                      /*planUsage*/ true, /*inlineReadOnly*/ true};
+const Info kAntigravity = {Kind::Antigravity, "Antigravity", "agy", "antigravity.google",
+                           false, false, false, false, false};
+
+}  // namespace
+
+bool parseChoice(const std::string &word, Choice &out) {
+    const std::string w = lower(trim(word));
+    if (w == "auto") out = Choice::Auto;
+    else if (w == "claude" || w == "claude-code") out = Choice::ClaudeCode;
+    else if (w == "antigravity" || w == "agy") out = Choice::Antigravity;
+    else return false;
+    return true;
+}
+
+const char *choiceName(Choice c) {
+    switch (c) {
+    case Choice::ClaudeCode: return "claude";
+    case Choice::Antigravity: return "antigravity";
+    case Choice::Auto: break;
+    }
+    return "auto";
+}
+
+std::string programOf(const std::string &commandLine) {
+    const std::vector<std::string> words = firstCommandWords(commandLine);
+    size_t i = 0;
+    while (i < words.size()) {
+        const std::string &w = words[i];
+        if (isAssignment(w)) { i++; continue; }
+        if (w == "exec" || w == "command" || w == "builtin" || w == "noglob" || w == "nohup" ||
+            w == "time" || w == "env" || w == "caffeinate") {
+            i++;
+            // Their own options (env -i, exec -a name, caffeinate -i).
+            while (i < words.size() && !words[i].empty() && words[i][0] == '-') {
+                if ((w == "exec" && words[i] == "-a") || (w == "env" && words[i] == "-u")) i++;
+                i++;
+            }
+            continue;
+        }
+        return baseName(w);
+    }
+    return "";
+}
+
+Kind kindOfCommand(const std::string &commandLine) {
+    return programOf(commandLine) == "agy" ? Kind::Antigravity : Kind::ClaudeCode;
+}
+
+Kind resolve(Choice choice, const std::string &commandLine) {
+    switch (choice) {
+    case Choice::ClaudeCode: return Kind::ClaudeCode;
+    case Choice::Antigravity: return Kind::Antigravity;
+    case Choice::Auto: break;
+    }
+    return kindOfCommand(commandLine);
+}
+
+const char *defaultProgram(Choice choice) {
+    return choice == Choice::Antigravity ? kAntigravity.program : kClaude.program;
+}
+
+const Info &info(Kind kind) { return kind == Kind::Antigravity ? kAntigravity : kClaude; }
+
+// ------------------------------------------------------------ the inline agent
+const char *inlineFlags(Kind kind) {
+    if (kind == Kind::Antigravity)
+        // -p takes the prompt as its value; the run's stdin is read into it.
+        return "--output-format stream-json --sandbox -p \"$(cat)\"";
+    return kClaudePrintFlags;
+}
+
+std::string inlineShellLine(Kind kind, const std::string &command) {
+    return "exec " + trim(command) + " " + inlineFlags(kind);
+}
+
+std::string inlinePrompt(Kind kind, const std::string &prompt) {
+    if (info(kind).inlineReadOnly) return prompt;
+    std::string p = prompt;
+    if (!p.empty() && p.back() != '\n') p += "\n";
+    return p + "\nNobody can answer a question or approve a step while you work, and mutible "
+               "applies your answer itself, so change nothing: create, edit and delete no "
+               "file, and run no command that changes anything. Read what you need, then "
+               "reply only as asked above.\n";
+}
+
+std::string inlineNote(Kind kind) {
+    if (info(kind).inlineReadOnly) return "";
+    return std::string(info(kind).name) +
+           " has no read-only mode: it is asked not to change files, but nothing stops it.";
+}
+
+// ------------------------------------------------------- an agent in a terminal
+std::string withFirstPrompt(Kind kind, const std::string &command, const std::string &promptWord) {
+    return trim(command) + (kind == Kind::Antigravity ? " -i " : " ") + promptWord;
+}
+
+std::string continueCommand(Kind, const std::string &command) {
+    return trim(command) + " --continue";
+}
+
+bool startsAgent(Kind kind, const std::string &commandLine) {
+    return programOf(commandLine) == info(kind).program;
+}
+
+bool isAgentProgramPath(Kind kind, const std::string &path) {
+    if (baseName(path) == info(kind).program) return true;
+    // Claude Code's native installer keeps each version under its number,
+    // and the process is named for it.
+    return kind == Kind::ClaudeCode && path.find("/claude/versions/") != std::string::npos;
+}
+
+std::string transcriptRoot(Kind kind, const std::string &home) {
+    std::string h = home;
+    while (h.size() > 1 && h.back() == '/') h.pop_back();
+    return h + (kind == Kind::Antigravity ? "/.gemini/antigravity-cli/brain" : "/.claude/projects");
+}
+
+}  // namespace AgentHarness

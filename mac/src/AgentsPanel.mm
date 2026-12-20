@@ -383,7 +383,7 @@ static NSString *TaskDetailOf(MCAgentTask *t, NSDate *now) {
     const CGFloat usageTop = _hooks.hidden ? 32 : 52;
     _hooks.frame = NSMakeRect(pad - 2, 30, MAX(0, W - 2 * pad + 2), 18);
     const CGFloat usageW = MAX(40, W - 2 * pad);
-    const CGFloat usageH = [_usage heightForWidth:usageW];
+    const CGFloat usageH = _usage.hidden ? 0 : [_usage heightForWidth:usageW];
     _usage.frame = NSMakeRect(pad, usageTop + 4, usageW, usageH);
     const CGFloat top = usageTop + 4 + usageH + 6;
     _notice.preferredMaxLayoutWidth = MAX(40, W - 2 * pad);
@@ -415,10 +415,15 @@ static NSString *TaskDetailOf(MCAgentTask *t, NSDate *now) {
 
 // The line shows only while the hooks are missing; the file is small and
 // read on each reload (the model's changes and the 30 s timer).
+// Both are Claude Code's alone: hidden while the agent is one without them
+// (agent.harness, AgentHarness.h).
 - (void)updateHooksLine {
-    const BOOL hide = MCClaudeHooksInstalled();
-    if (_hooks.hidden == hide) return;
+    const AgentHarness::Info &agent = AgentHarness::info([AppSettings shared].settings.agentKind());
+    const BOOL hide = !agent.hooks || MCClaudeHooksInstalled();
+    const BOOL hideUsage = !agent.planUsage;
+    if (_hooks.hidden == hide && _usage.hidden == hideUsage) return;
     _hooks.hidden = hide;
+    _usage.hidden = hideUsage;
     [self layoutPanel];
 }
 
@@ -492,7 +497,7 @@ static NSString *TaskDetailOf(MCAgentTask *t, NSDate *now) {
     _notice.hidden = _sessions.count + _tasks.count > 0;
     _scroll.hidden = _sessions.count + _tasks.count == 0;
     [self updateHooksLine];
-    [_usage refresh];
+    if (!_usage.hidden) [_usage refresh];
 }
 
 - (void)restoreExpansion {

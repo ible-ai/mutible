@@ -23,7 +23,7 @@ BIN      := $(BUILD)/mutible
 # the same list as core_sources in meson.build: CI builds only with Meson, so
 # a file missing here is noticed by nobody until someone runs this.
 CORE := ../src/SyntaxHighlighter.cpp ../src/MarkdownParser.cpp ../src/MarkdownEmoji.cpp ../src/MarkdownEdit.cpp \
-        ../src/MarkdownTasks.cpp ../src/MarkdownPage.cpp ../src/PreviewScroll.cpp ../src/MarkdownHtml.cpp ../src/MermaidDiagram.cpp ../src/MathTex.cpp ../src/Settings.cpp ../src/LineComments.cpp \
+        ../src/MarkdownTasks.cpp ../src/MarkdownPage.cpp ../src/PreviewScroll.cpp ../src/MarkdownHtml.cpp ../src/MermaidDiagram.cpp ../src/MathTex.cpp ../src/Settings.cpp ../src/AgentHarness.cpp ../src/LineComments.cpp \
         ../src/AutoIndent.cpp ../src/KeepSorted.cpp ../src/FolderSearch.cpp ../src/TextFind.cpp ../src/TextScan.cpp \
         ../src/Regex.cpp ../src/FindRules.cpp ../src/EditSpans.cpp ../src/Text.cpp ../src/Document.cpp ../src/UndoHistory.cpp \
         ../src/Ot.cpp ../src/SessionProtocol.cpp ../src/SessionHost.cpp ../src/SessionClient.cpp ../src/SessionServer.cpp \
@@ -130,7 +130,7 @@ TEST_BIN := $(BUILD)/run_tests
 test:
 	@mkdir -p $(BUILD)
 	$(CXX) $(CXXFLAGS) $(INCLUDES) tests/run_tests.cpp src/ThemeCss.cpp \
-	    ../src/SyntaxHighlighter.cpp ../src/Settings.cpp ../src/AutoIndent.cpp ../src/LineComments.cpp \
+	    ../src/SyntaxHighlighter.cpp ../src/Settings.cpp ../src/AgentHarness.cpp ../src/AutoIndent.cpp ../src/LineComments.cpp \
 	    src/PageWords.cpp ../src/LatexDoc.cpp ../src/SyncTex.cpp \
 	    ../src/TermLinks.cpp src/TermLinkPath.cpp \
 	    ../src/GitStatus.cpp ../src/GitGraph.cpp ../src/GitModel.cpp \

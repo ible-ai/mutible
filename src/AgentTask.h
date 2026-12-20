@@ -14,6 +14,8 @@
 // review and Apply to Main are the worktree's, as for any other.
 #pragma once
 
+#include "AgentHarness.h"
+
 #include <functional>
 #include <string>
 #include <vector>
@@ -74,12 +76,14 @@ bool promptFitsOnLine(const std::string &prompt);
 
 // The line typed into the terminal: `cd <dir> && <command> <prompt>` with
 // the prompt shell-quoted when it fits on the line, else `cd <dir> &&
-// <command> "$(cat <promptFile>)"`. The folder and the file are quoted
+// <command> "$(cat <promptFile>)"`; for Antigravity `<command> -i <prompt>`
+// (AgentHarness::withFirstPrompt). The folder and the file are quoted
 // too; `command` is the agent.command setting, a whole command line
 // ("claude" by default), typed as written. Nothing of the prompt ever
 // reaches the shell unquoted.
 std::string startCommand(const std::string &command, const std::string &dir,
-                         const std::string &prompt, const std::string &promptFile);
+                         const std::string &prompt, const std::string &promptFile,
+                         AgentHarness::Kind kind = AgentHarness::Kind::ClaudeCode);
 
 // The line under the box's heading: where the task starts from, and that
 // uncommitted changes stay behind. `branch` is "" on a detached HEAD;

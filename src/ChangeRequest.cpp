@@ -37,9 +37,10 @@ std::string prompt(const Context &c) {
 }
 
 std::string startCommand(const std::string &command, const std::string &source,
-                         const std::string &promptFile) {
-    return "cd " + RunFile::shellQuote(source) + " && " + trim(command) + " \"$(cat " +
-           RunFile::shellQuote(promptFile) + ")\"";
+                         const std::string &promptFile, AgentHarness::Kind kind) {
+    return "cd " + RunFile::shellQuote(source) + " && " +
+           AgentHarness::withFirstPrompt(kind, command,
+                                         "\"$(cat " + RunFile::shellQuote(promptFile) + ")\"");
 }
 
 const char *const kRepository = "https://github.com/ible-ai/mutible.git";
@@ -55,12 +56,14 @@ std::string cloneCommand(const std::string &version, const std::string &dir) {
 }
 
 std::string cloneThenStartCommand(const std::string &version, const std::string &command,
-                                  const std::string &dir, const std::string &promptFile) {
-    return cloneCommand(version, dir) + " && " + startCommand(command, dir, promptFile);
+                                  const std::string &dir, const std::string &promptFile,
+                                  AgentHarness::Kind kind) {
+    return cloneCommand(version, dir) + " && " + startCommand(command, dir, promptFile, kind);
 }
 
-std::string resumeCommand(const std::string &command, const std::string &source) {
-    return "cd " + RunFile::shellQuote(source) + " && " + trim(command) + " --continue";
+std::string resumeCommand(const std::string &command, const std::string &source,
+                          AgentHarness::Kind kind) {
+    return "cd " + RunFile::shellQuote(source) + " && " + AgentHarness::continueCommand(kind, command);
 }
 
 bool promptFileIsStale(const std::string &name, double ageSeconds,

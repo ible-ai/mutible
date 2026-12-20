@@ -12,7 +12,8 @@
 // Compare with Main and Apply to Main already look; then a terminal tab
 // runs `cd <worktree> && <agent.command> <prompt>` (AgentTask::startCommand:
 // the prompt quoted on the line, or read from a file when it is long or has
-// several lines), and the task is listed in the Agents panel
+// several lines; `agy -i <prompt>` for Antigravity, AgentHarness.h), and
+// the task is listed in the Agents panel
 // (MCAgentModel addTask:) until Claude Code's session for it shows up there.
 //
 // What it says no to, in the bar's line: a folder outside a git repository,
@@ -51,6 +52,9 @@
 - (void)setBackground:(NSColor *)background text:(NSColor *)text field:(NSColor *)field;
 - (CGFloat)heightForWidth:(CGFloat)width;
 - (void)clear;
+// The agent the box's placeholder and Start's tooltip name ("Claude Code",
+// "Antigravity": agent.harness), set each time the bar is shown.
+- (void)setAgentName:(NSString *)name;
 @end
 
 @interface MCAgentTaskSession : NSObject

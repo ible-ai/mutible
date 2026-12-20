@@ -7,7 +7,10 @@
 // calls; the editor's side is checked on the window (tabs, the diff with
 // Accept and Reject, the keyboard left where it was). Insert @-Mention in
 // Claude Code (AtMention.h): at_mentioned to the client, then, with no
-// client, the mention pasted into a stand-in claude in a terminal.
+// client, the mention pasted into a stand-in claude in a terminal. With
+// agent.command naming a stand-in agy (Antigravity, which has no link):
+// View's IDE link item hidden, and the mention pasted into agy's prompt in
+// its own words (@ide/a.py (line 4)).
 //
 // mermaid: ```mermaid blocks in the Markdown preview (MarkdownMermaid.h),
 // drawn by a stand-in mmdc that writes a known picture and records how it
@@ -716,6 +719,62 @@ MC_GUI_SUITE(idelink) {
         [c.window makeFirstResponder:[c valueForKey:@"textView"]];
     });
     MCGuiWait(@"the stand-in ended", 10, ^BOOL { return claudeTerm.atPrompt && !claudeTerm.runsClaudeCode; });
+
+    // The same with Antigravity as the agent: no link, so its prompt.
+    static __weak TerminalView *agyTerm;
+    MCGuiStep(@"agent.command names agy: the IDE link item is hidden; a stand-in agy runs", ^{
+        NSString *fake = [MCGuiScratch() stringByAppendingPathComponent:@"mention-bin/agy"];
+        NSString *claudeFake = [MCGuiScratch() stringByAppendingPathComponent:@"mention-bin/claude"];
+        [NSFileManager.defaultManager removeItemAtPath:fake error:nil];
+        GCHECK([NSFileManager.defaultManager copyItemAtPath:claudeFake toPath:fake error:nil]);
+        MCGuiSetSettings([settingsBefore stringByAppendingFormat:@"\nagent.ide-link = on\nagent.command = %@\n", fake]);
+        NSMenuItem *linkItem = nil;
+        for (NSMenuItem *top in NSApp.mainMenu.itemArray)
+            for (NSMenuItem *i in top.submenu.itemArray)
+                if (i.action == @selector(toggleIdeLink:)) linkItem = i;
+        GCHECK(linkItem != nil && linkItem.hidden);
+        EditorController *c = MCGuiController();
+        MCTerminalPanel *panel = [c valueForKey:@"terminalPanel"];
+        agyTerm = panel.activeTerminal;
+        GCHECK(agyTerm != nil);
+        [agyTerm runCommand:[NSString stringWithFormat:@"%@ %@", fake, pasted]];
+    });
+    MCGuiWait(@"the terminal runs agy, which takes pastes", 20, ^BOOL {
+        return agyTerm.runsAntigravity && !agyTerm.runsClaudeCode && agyTerm.programTakesBracketedPaste;
+    });
+    MCGuiStep(@"Insert @-Mention with lines 2 to 4 selected", ^{
+        EditorController *c = MCGuiController();
+        GCHECK(ShowTab(c, @"a.py"));
+        NSTextView *tv = [c valueForKey:@"textView"];
+        [c.window makeFirstResponder:tv];
+        NSString *t = tv.string;
+        const NSUInteger from = [t rangeOfString:@"    return 1"].location;
+        const NSUInteger to = [t rangeOfString:@"def beta"].location + 3;
+        tv.selectedRange = NSMakeRange(from, to - from);
+        [c insertAtMention:nil];
+    });
+    MCGuiWait(@"the stand-in agy read the paste", 10, ^BOOL {
+        return [[NSString stringWithContentsOfFile:pasted encoding:NSUTF8StringEncoding error:nil]
+                   containsString:@"[201~"];
+    });
+    MCGuiStep(@"agy's mention pasted, relative to the terminal's folder, lines in words", ^{
+        NSString *got = [NSString stringWithContentsOfFile:pasted encoding:NSUTF8StringEncoding error:nil];
+        MCGuiNote(@"pasted %@", [got stringByReplacingOccurrencesOfString:@"\033" withString:@"ESC"]);
+        GCHECK_EQ_STR(got, @"\033[200~ @ide/a.py (lines 2-4) \033[201~");
+        GCHECK([StatusNote(MCGuiController()) containsString:@"in Antigravity"]);
+        EditorController *c = MCGuiController();
+        [c.window makeFirstResponder:[c valueForKey:@"textView"]];
+    });
+    MCGuiWait(@"the stand-in agy ended", 10, ^BOOL { return agyTerm.atPrompt && !agyTerm.runsAntigravity; });
+    MCGuiStep(@"no agy in the terminals: the mention goes to the clipboard", ^{
+        EditorController *c = MCGuiController();
+        [c insertAtMention:nil];
+        NSString *clip = [[NSPasteboard generalPasteboard] stringForType:NSPasteboardTypeString];
+        MCGuiNote(@"clipboard %@; status %@", clip, StatusNote(c));
+        GCHECK_EQ_STR(clip, @"@ide/a.py (lines 2-4)");
+        GCHECK([StatusNote(c) containsString:@"No Antigravity in this window's terminals"]);
+        MCGuiSetSettings([settingsBefore stringByAppendingString:@"\nagent.ide-link = on\n"]);
+    });
 
     // With MC_GUI_NODE naming node (22 or later), node's own WebSocket client
     // (undici, another implementation than the one above) dials in as Claude

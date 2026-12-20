@@ -12,6 +12,7 @@
 // (falling back to window.opacity), while text keeps its own alpha, so text
 // stays solid over a see-through panel.
 #pragma once
+#include "AgentHarness.h"        // Choice, Kind
 #include "AutoIndent.h"          // Preference
 #include "SyntaxHighlighter.h"   // TokenStyle
 #include "WrapIndent.h"
@@ -615,23 +616,36 @@ public:
     enum class FormatOnSave { Off, On, Project };
     FormatOnSave formatOnSaveMode() const { return formatOnSave_; }
     bool formatOnSave() const { return formatOnSave_ != FormatOnSave::Off; }
-    // Request a Change to mutible (macOS). develop.command is the Claude
-    // Code command line the request is handed to, a whole command line like
-    // lsp.* ("claude" when unset). develop.source is mutible's source
+    // Request a Change to mutible (macOS). develop.command is the agent
+    // command line the request is handed to, a whole command line like
+    // lsp.* (the harness's program when unset: "claude", or "agy" with
+    // agent.harness = antigravity). develop.source is mutible's source
     // folder, a path that may hold spaces (a leading ~ is the GUI's to
     // expand); "" lets mutible find it (the folder its own build is in,
     // else its own clone in Application Support, made on first use).
     std::string developCommand() const {
-        return developCommand_.empty() ? "claude" : developCommand_;
+        return developCommand_.empty() ? AgentHarness::defaultProgram(agentHarness_)
+                                       : developCommand_;
     }
     const std::string& developSource() const { return developSource_; }
-    // The inline agent (Cmd+I, macOS). agent.command is the Claude Code
-    // command line it runs, a whole command line like lsp.* ("claude" when
-    // unset): print mode and the read-only tools are added to it for an
+    // The inline agent (Cmd+I, macOS) and New Agent Task. agent.command is
+    // the agent's command line, a whole command line like lsp.* (the
+    // harness's program when unset): print mode is added to it for an
     // answer in the bar, and it runs as written, with the request, for a
     // task handed to a terminal.
     std::string agentCommand() const {
-        return agentCommand_.empty() ? "claude" : agentCommand_;
+        return agentCommand_.empty() ? AgentHarness::defaultProgram(agentHarness_)
+                                     : agentCommand_;
+    }
+    // agent.harness: which agent CLI those commands are (AgentHarness.h):
+    // auto (the default) goes by agent.command's program, claude or
+    // antigravity say so whatever the command is called.
+    AgentHarness::Choice agentHarness() const { return agentHarness_; }
+    AgentHarness::Kind agentKind() const {
+        return AgentHarness::resolve(agentHarness_, agentCommand());
+    }
+    AgentHarness::Kind developKind() const {
+        return AgentHarness::resolve(agentHarness_, developCommand());
     }
     // agent.ide-link: whether each window offers Claude Code the IDE link
     // (`/ide`: the selection, diagnostics, files opened and diffs offered
@@ -755,6 +769,7 @@ private:
     std::string developCommand_;
     std::string developSource_;
     std::string agentCommand_;
+    AgentHarness::Choice agentHarness_ = AgentHarness::Choice::Auto;
     bool pageAnyOrigin_ = false;
     std::string browserBookmarks_;
     bool pageInput_ = false;

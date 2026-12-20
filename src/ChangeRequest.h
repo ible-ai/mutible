@@ -10,6 +10,8 @@
 // and resuming the conversation (`--continue`) in a terminal.
 #pragma once
 
+#include "AgentHarness.h"
+
 #include <functional>
 #include <string>
 
@@ -32,8 +34,10 @@ std::string prompt(const Context &c);
 // tab's title and the shell's history stay one short line. `command` is the
 // develop.command setting, a whole command line ("claude" by default)
 // typed as written.
+// For Antigravity the prompt follows -i (AgentHarness::withFirstPrompt).
 std::string startCommand(const std::string &command, const std::string &source,
-                         const std::string &promptFile);
+                         const std::string &promptFile,
+                         AgentHarness::Kind kind = AgentHarness::Kind::ClaudeCode);
 // mutible's public repository, which a copy installed without its source
 // clones on first use.
 extern const char *const kRepository;   // "https://github.com/ible-ai/mutible.git"
@@ -47,11 +51,13 @@ std::string cloneCommand(const std::string &version, const std::string &dir);
 // cloneCommand, then startCommand in that folder: one line in the
 // terminal, so the clone's progress shows before Claude starts.
 std::string cloneThenStartCommand(const std::string &version, const std::string &command,
-                                  const std::string &dir, const std::string &promptFile);
+                                  const std::string &dir, const std::string &promptFile,
+                                  AgentHarness::Kind kind = AgentHarness::Kind::ClaudeCode);
 
 // `cd <source> && <command> --continue`: the last conversation in that
 // folder, after a restart.
-std::string resumeCommand(const std::string &command, const std::string &source);
+std::string resumeCommand(const std::string &command, const std::string &source,
+                          AgentHarness::Kind kind = AgentHarness::Kind::ClaudeCode);
 
 // The prompt files mutible writes for Claude Code to read as it starts
 // ("request-<pid>-<n>.txt" for Request a Change, "task-<pid>-<n>.txt" for

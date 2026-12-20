@@ -1,9 +1,11 @@
 // AtMention.mm — see AtMention.h; the mention's text and the notification's
 // shape are the core's (IdeLink.h, `ide:mention`).
 #import "AtMention.h"
+#import "AppSettings.h"
 #import "EditorController.h"
 #import "IdeLinkServer.h"
 #import "Terminal.h"
+#include "AgentHarness.h"
 #include "IdeLink.h"
 #include <libproc.h>
 #include <limits.h>
@@ -46,6 +48,36 @@ static TerminalView *MCClaudeTerminal(EditorController *c) {
     return best;
 }
 
+// Antigravity in this window's terminals: the one typed into last.
+static TerminalView *MCAntigravityTerminal(EditorController *c) {
+    TerminalView *best = nil;
+    for (TerminalView *t in [c controlTerminals])
+        if (t.runsAntigravity && (!best || t.lastTypedAt > best.lastTypedAt)) best = t;
+    return best;
+}
+
+// The mention for an agent with no IDE link (Antigravity): typed into its
+// prompt in a terminal, else the clipboard.
+static void MCMentionWithoutLink(EditorController *c, AgentHarness::Kind kind, const std::string &path,
+                                 const IdeLink::MentionLines &lines) {
+    NSString *name = NSOf(AgentHarness::info(kind).name);
+    TerminalView *t = MCAntigravityTerminal(c);
+    if (t) {
+        NSString *shown = NSOf(IdeLink::mentionText(kind, path, MCRealPath(t.directory), lines));
+        if ([t sendToProgram:[NSString stringWithFormat:@" %@ ", shown] bracketed:t.programTakesBracketedPaste]) {
+            [c revealTerminal:t];
+            [c showAgentStatusNote:[NSString stringWithFormat:@"Mentioned %@ in %@", shown, name]];
+            return;
+        }
+    }
+    NSString *fromRoot = NSOf(IdeLink::mentionText(kind, path, MCRealPath(c.rootPath), lines));
+    NSPasteboard *pb = [NSPasteboard generalPasteboard];
+    [pb clearContents];
+    [pb setString:fromRoot forType:NSPasteboardTypeString];
+    [c showAgentStatusNote:[NSString stringWithFormat:
+        @"No %@ in this window's terminals: %@ copied, to paste into its prompt", name, fromRoot]];
+}
+
 void MCInsertAtMention(EditorController *c) {
     NSDictionary *sel = [c controlSelection];
     if (!sel) {
@@ -58,6 +90,18 @@ void MCInsertAtMention(EditorController *c) {
         lines = IdeLink::mentionLines([sel[@"start"][@"line"] intValue], [sel[@"start"][@"column"] intValue],
                                       [sel[@"end"][@"line"] intValue], [sel[@"end"][@"column"] intValue]);
     const std::string path = MCRealPath(sel[@"path"]);
+    const AgentHarness::Kind kind = [AppSettings shared].settings.agentKind();
+    if (!AgentHarness::info(kind).ideLink) {
+        if (IdeLink::mentionText(kind, path, "", lines).empty()) {
+            NSBeep();
+            [c showAgentStatusNote:[NSString stringWithFormat:
+                @"%s would misread %@ as a mention (a quote in its path)", AgentHarness::info(kind).name,
+                [sel[@"path"] lastPathComponent]]];
+            return;
+        }
+        MCMentionWithoutLink(c, kind, path, lines);
+        return;
+    }
     if (IdeLink::mentionText(path, "", lines).empty()) {
         NSBeep();
         [c showAgentStatusNote:[NSString stringWithFormat:

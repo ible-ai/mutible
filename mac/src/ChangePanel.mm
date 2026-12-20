@@ -4,6 +4,7 @@
 #import "Lsp.h"   // MCFindProgram
 #import "Terminal.h"
 #import "TreeDetails.h"   // MCAppDefaults
+#include "AgentHarness.h"
 #include "ChangeRequest.h"
 
 #include <cerrno>
@@ -13,6 +14,12 @@
 #include <unistd.h>
 
 #include "ProcessEnv.h"
+
+// The agent develop.command runs, as the bar names it ("Claude Code",
+// "Antigravity": agent.harness, AgentHarness.h).
+static NSString *MCDevelopAgent(void) {
+    return @(AgentHarness::info([AppSettings shared].settings.developKind()).name);
+}
 
 static std::string Std(NSString *s) { return s.UTF8String ?: ""; }
 static NSString *NS(const std::string &s) { return @(s.c_str()) ?: @""; }
@@ -93,7 +100,7 @@ static const CGFloat kMaxLines = 10;   // the box grows to this many, then scrol
     if (!(self = [super initWithFrame:frame])) return nil;
     self.wantsLayer = YES;
     _pill = [[MCDevPill alloc] initWithFrame:NSZeroRect];
-    _pill.toolTip = @"You are changing mutible itself: Claude Code edits its source and rebuilds it";
+    _pill.toolTip = @"You are changing mutible itself: the agent edits its source and rebuilds it";
     _label = [NSTextField labelWithString:@""];
     _label.font = [NSFont systemFontOfSize:12];
     _label.lineBreakMode = NSLineBreakByTruncatingTail;
@@ -173,7 +180,8 @@ static const CGFloat kMaxLines = 10;   // the box grows to this many, then scrol
     _action.hidden = mode == MCChangeBarNote;
     _action.title = prompt ? @"Send"
                   : mode == MCChangeBarWorking ? @"Show Terminal" : @"Restart";
-    _action.toolTip = prompt ? @"Send the request to Claude Code (Return)" : nil;
+    _action.toolTip = prompt ? [NSString stringWithFormat:@"Send the request to %@ (Return)",
+                                                          MCDevelopAgent()] : nil;
     if (prompt) {
         _label.stringValue = @"Change mutible";
         _close.toolTip = @"Close (Esc)";
@@ -513,7 +521,8 @@ static double MCFileTime(NSString *path) {
 - (void)begin {
     if ([self claudeRunning]) {
         [_host focusChangeTerminal:_terminal];
-        [_host showStatusNote:@"Claude is still on the last request: type in its terminal"];
+        [_host showStatusNote:[NSString stringWithFormat:
+            @"%@ is still on the last request: type in its terminal", MCDevelopAgent()]];
         return;
     }
     NSWindow *w = _host.window;
@@ -529,7 +538,7 @@ static double MCFileTime(NSString *path) {
     NSString *problem = nil;
     NSString *source = MCChangeSourceFolder(&problem);
     NSString *where = source
-        ? [NSString stringWithFormat:@"Claude Code edits %@ and rebuilds it.",
+        ? [NSString stringWithFormat:@"%@ edits %@ and rebuilds it.", MCDevelopAgent(),
               source.stringByAbbreviatingWithTildeInPath]
         : problem ? @"develop.source in the settings is not mutible's source folder."
                   : [NSString stringWithFormat:@"The source is cloned into %@ first.",
@@ -580,6 +589,7 @@ static double MCFileTime(NSString *path) {
     c.appPath = Std(NSBundle.mainBundle.bundlePath);
     const std::string prompt = ChangeRequest::prompt(c);
     const std::string command = [AppSettings shared].settings.developCommand();
+    const AgentHarness::Kind kind = [AppSettings shared].settings.developKind();
     // The prompt in a file the command reads, so the typed line stays short.
     NSString *dir = [NSTemporaryDirectory() stringByAppendingPathComponent:@"Mutible-change"];
     [[NSFileManager defaultManager] createDirectoryAtPath:dir withIntermediateDirectories:YES
@@ -595,8 +605,8 @@ static double MCFileTime(NSString *path) {
         return;
     }
     NSString *line = clone
-        ? NS(ChangeRequest::cloneThenStartCommand(c.version, command, Std(source), Std(file)))
-        : NS(ChangeRequest::startCommand(command, Std(source), Std(file)));
+        ? NS(ChangeRequest::cloneThenStartCommand(c.version, command, Std(source), Std(file), kind))
+        : NS(ChangeRequest::startCommand(command, Std(source), Std(file), kind));
     _source = [source copy];
     _request = [request copy];
     [_bar clearRequest];
@@ -610,10 +620,10 @@ static double MCFileTime(NSString *path) {
     NSString *shortReq = request.length > 80
         ? [[request substringToIndex:80] stringByAppendingString:@"…"] : request;
     [self showBar:MCChangeBarWorking message:[NSString stringWithFormat:clone
-        ? @"Fetching mutible's source, then Claude starts on “%@” in the terminal. "
+        ? @"Fetching mutible's source, then %@ starts on “%@” in the terminal. "
           @"mutible offers a restart once it is rebuilt."
-        : @"Claude is working on “%@” in the terminal. mutible offers a restart once it is rebuilt.",
-        shortReq]];
+        : @"%@ is working on “%@” in the terminal. mutible offers a restart once it is rebuilt.",
+        MCDevelopAgent(), shortReq]];
 }
 
 - (void)resumeWithSource:(NSString *)source command:(NSString *)command {
@@ -627,12 +637,14 @@ static double MCFileTime(NSString *path) {
         }))
         return;
     _source = [source copy];
-    NSString *line = NS(ChangeRequest::resumeCommand(
-        [AppSettings shared].settings.developCommand(), Std(source)));
+    const Settings &settings = [AppSettings shared].settings;
+    NSString *line = NS(ChangeRequest::resumeCommand(settings.developCommand(), Std(source),
+                                                     settings.developKind()));
     _terminal = [_host changeTerminalRunning:line focus:NO];
     [self watchFrom:MCFileTime(NS(ChangeRequest::buildStamp(Std(source))))];
     [self showBar:MCChangeBarNote message:
-        @"Restarted into the new build. The conversation with Claude goes on in the terminal."];
+        [NSString stringWithFormat:@"Restarted into the new build. The conversation with %@ goes "
+                                   @"on in the terminal.", MCDevelopAgent()]];
 }
 
 - (void)watchFrom:(double)stamp {
@@ -659,8 +671,8 @@ static double MCFileTime(NSString *path) {
         [self showBar:MCChangeBarRebuilt
               message:@"The new build of mutible is ready. Restart to try the change."];
         _bar.actionButton.toolTip = [NSString stringWithFormat:
-            @"Quit and open %@, with every window's folder and the conversation with Claude",
-            app.stringByAbbreviatingWithTildeInPath];
+            @"Quit and open %@, with every window's folder and the conversation with %@",
+            app.stringByAbbreviatingWithTildeInPath, MCDevelopAgent()];
     }
     // Nothing more to wait for once Claude's terminal is gone.
     TerminalView *t = _terminal;

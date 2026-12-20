@@ -736,4 +736,19 @@ std::string mentionText(const std::string &path, const std::string &base, const 
     return "@" + m;
 }
 
+std::string mentionText(AgentHarness::Kind kind, const std::string &path, const std::string &base,
+                        const MentionLines &lines) {
+    if (kind == AgentHarness::Kind::ClaudeCode) return mentionText(path, base, lines);
+    if (path.empty() || path.find_first_of("\"\n\r") != std::string::npos) return "";
+    std::string m = pathFrom(path, base);
+    m = m.find_first_of(" \t") != std::string::npos ? "@\"" + m + "\"" : "@" + m;
+    if (lines.any()) {
+        const int end = std::max(lines.start, lines.end);
+        m += end == lines.start ? " (line " + std::to_string(lines.start) + ")"
+                                : " (lines " + std::to_string(lines.start) + "-" +
+                                      std::to_string(end) + ")";
+    }
+    return m;
+}
+
 }  // namespace IdeLink

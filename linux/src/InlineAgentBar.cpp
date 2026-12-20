@@ -433,7 +433,11 @@ void InlineAgentBar::start(const std::string& prompt) {
     const std::string shell = sh && *sh ? sh : "/bin/sh";
     // A login shell, so the PATH the user's profile sets finds claude; exec,
     // so the task is Claude itself and stopping it stops Claude.
-    const std::string line = "exec " + cmd + " " + InlineAgent::kPrintFlags;
+    // The agent by its program (agy is Antigravity, AgentHarness.h): its
+    // flags, the prompt it is given and the stream it prints. agent.harness
+    // itself is the Mac's for now (ROADMAP.md).
+    const AgentHarness::Kind kind = AgentHarness::kindOfCommand(cmd);
+    const std::string line = AgentHarness::inlineShellLine(kind, cmd);
     lastPrompt_ = prompt;
     lastCommand_ = line;
     std::string cwd = folder ? folder() : std::string();
@@ -460,7 +464,8 @@ void InlineAgentBar::start(const std::string& prompt) {
         return G_SOURCE_CONTINUE;
     }, this);
 
-    std::thread([run, shell, line, cwd, environ, prompt, self, gen]() {
+    std::thread([run, shell, line, cwd, environ, prompt = AgentHarness::inlinePrompt(kind, prompt),
+                 self, gen, kind]() {
         struct Done {
             InlineAgentBar* bar;
             unsigned gen;
@@ -491,7 +496,7 @@ void InlineAgentBar::start(const std::string& prompt) {
             return;
         }
         for (int fd : {inFd, outFd, errFd}) fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK);
-        InlineAgent::Stream stream;
+        InlineAgent::Stream stream(kind);
         std::string err;
         size_t written = 0;
         bool timedOut = false, outOpen = true, errOpen = true;
@@ -941,7 +946,9 @@ void InlineAgentBar::runTask(const std::string& request) {
     const std::string cmd = command ? command() : std::string("claude");
     std::string cwd = root;
     if (cwd.empty()) cwd = g_get_home_dir();
-    const std::string line = "cd " + shQuote(cwd) + " && " + cmd + " \"$(cat " + shQuote(file) + ")\"";
+    const std::string line = "cd " + shQuote(cwd) + " && " +
+                             AgentHarness::withFirstPrompt(AgentHarness::kindOfCommand(cmd), cmd,
+                                                           "\"$(cat " + shQuote(file) + ")\"");
     lastTypedLine_ = line;
     close();   // before typing: the terminal takes the keyboard
     const bool typed = typeLine && typeLine(line);
