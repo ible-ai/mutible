@@ -217,6 +217,9 @@ goes here first, with tests; the GUI only displays it.
   `AgentHarness` (which agent CLI: Claude Code or Antigravity's `agy`,
   agent.harness; its lines, inline flags, prompt note and capability flags;
   the stream parser for each is `InlineAgent::Stream(kind)`),
+  `AntigravityHooks` (the waiting dots from agy's hooks: its hook input,
+  what each event means, the `mutible-waiting-dots` entry merged into and
+  taken out of ~/.gemini/config/hooks.json; ClaudeHooks' file I/O),
   `LineHistory` (blame porcelain, the lines a session's edits wrote, each
   line's answer), `ClaudeUsage` (the plan usage forecast: transcript
   tokens, prices, blocks, burn rate, status line samples, the fit) and
@@ -333,6 +336,7 @@ goes here first, with tests; the GUI only displays it.
   `ControlServer`, `ControlCommands`, `IdeLinkServer` (Claude Code's /ide),
   `AtMention` (Insert @-Mention in Claude Code, Option+K),
   `ClaudeHooksOffer` (the waiting dots' hooks, offered in the app),
+  `AntigravityHooksOffer` (the same for agy, with its undo),
   `StatusLineOffer` and `UsageView` (the plan usage forecast in the
   Agents panel, and its status line log's install and undo),
   `AgentNotes`, `AgentModel`, `EditorLineHistory` (Show Line History),

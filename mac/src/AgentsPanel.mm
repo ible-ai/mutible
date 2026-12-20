@@ -8,6 +8,7 @@
 #import "TerminalAttention.h"
 #import "Terminal.h"
 #import "TabStrip.h"
+#import "AntigravityHooksOffer.h"
 #import "ClaudeHooksOffer.h"
 #import "UsageView.h"
 
@@ -435,13 +436,24 @@ static NSString *TaskDetailOf(MCAgentTask *t, NSDate *now) {
 - (MCUsageView *)usageView { return _usage; }
 
 // The line shows only while the hooks are missing; the file is small and
-// read on each reload (the model's changes and the 30 s timer).
-// Both are Claude Code's alone: hidden while the agent is one without them
-// (agent.harness, AgentHarness.h).
+// read on each reload (the model's changes and the 30 s timer). It offers
+// the agent's own (agent.harness, AgentHarness.h): Claude Code's settings,
+// or Antigravity's hooks file (AntigravityHooksOffer.h). The plan usage is
+// Claude Code's alone.
 - (void)updateHooksLine {
-    const AgentHarness::Info &agent = AgentHarness::info([AppSettings shared].settings.agentKind());
-    const BOOL hide = !agent.hooks || MCClaudeHooksInstalled();
+    const AgentHarness::Kind kind = [AppSettings shared].settings.agentKind();
+    const AgentHarness::Info &agent = AgentHarness::info(kind);
+    const BOOL antigravity = kind == AgentHarness::Kind::Antigravity;
+    const BOOL hide = !agent.hooks ||
+                      (antigravity ? MCAntigravityHooksInstalled() : MCClaudeHooksInstalled());
     const BOOL hideUsage = !agent.planUsage;
+    _hooks.toolTip = antigravity
+        ? @"Adds a hook to Antigravity's hooks file, after showing you what it adds, so a "
+           "terminal's tab gets a green dot when its agy session has finished and an orange one "
+           "while it asks you a question. agy has no event for a permission prompt, so that "
+           "wait shows no dot."
+        : @"Adds a hook to Claude Code's settings, after showing you what it adds, so "
+           "a terminal's tab gets an orange dot while its session waits for you.";
     if (_hooks.hidden == hide && _usage.hidden == hideUsage) return;
     _hooks.hidden = hide;
     _usage.hidden = hideUsage;
@@ -451,10 +463,14 @@ static NSString *TaskDetailOf(MCAgentTask *t, NSDate *now) {
 - (void)offerHooks:(id)sender {
     (void)sender;
     __weak MCAgentsPanel *weakSelf = self;
-    MCInstallClaudeHooks(self.window, ^(BOOL installed) {
+    void (^after)(BOOL) = ^(BOOL installed) {
         (void)installed;
         [weakSelf updateHooksLine];
-    });
+    };
+    if ([AppSettings shared].settings.agentKind() == AgentHarness::Kind::Antigravity)
+        MCInstallAntigravityHooks(self.window, after);
+    else
+        MCInstallClaudeHooks(self.window, after);
 }
 
 - (void)viewDidMoveToWindow {

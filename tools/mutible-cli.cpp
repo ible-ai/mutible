@@ -22,6 +22,7 @@
 #include "ControlPaths.h"
 #include "Rename.h"
 #include "ControlProtocol.h"
+#include "AntigravityHooks.h"
 #include "ClaudeHooks.h"
 #include "ClaudeStatusLine.h"
 #include "HostIntegration.h"
@@ -963,6 +964,12 @@ int mutibleCliMain(int argc, char **argv) {
             readStdin(1 << 20);
             return kExitOK;
         }
+        if (!args.empty() && args[0] == "notify" &&
+            std::find(args.begin(), args.end(), "--from-agy-hook") != args.end()) {
+            readStdin(1 << 20);
+            std::fputs(AntigravityHooks::kHookReply, stdout);
+            return kExitOK;
+        }
         return usageError(c.error);
     }
     if (!c.hooksAction.empty()) return runHooks(c.hooksAction);
@@ -986,12 +993,22 @@ int mutibleCliMain(int argc, char **argv) {
     // none; with --from-hook nothing at all is ever reported (R7.2).
     const bool notify = c.cmd == "notify";
     const bool quiet = c.fromHook;
+    if (notify && c.fromAgyHook) {
+        // agy reads a hook's stdout as JSON: {} leaves it to carry on, on
+        // every way out from here (stdout is flushed at exit).
+        std::fputs(AntigravityHooks::kHookReply, stdout);
+    }
     if (notify && c.fromHook) {
         int pid = 0;
         Json hookArgs;
-        if (!ClaudeHooks::notifyArgsFromHook(readStdin(1 << 20), getenv("MUTIBLE_TERMINAL_ID"),
-                                             getenv("MUTIBLE_PID"), hookArgs, pid))
-            return kExitOK;
+        const std::string hookInput = readStdin(1 << 20);
+        const bool send =
+            c.fromAgyHook
+                ? AntigravityHooks::notifyArgsFromHook(hookInput, getenv("MUTIBLE_TERMINAL_ID"),
+                                                       getenv("MUTIBLE_PID"), hookArgs, pid)
+                : ClaudeHooks::notifyArgsFromHook(hookInput, getenv("MUTIBLE_TERMINAL_ID"),
+                                                  getenv("MUTIBLE_PID"), hookArgs, pid);
+        if (!send) return kExitOK;
         c.args = hookArgs;
         if (!c.pid) c.pid = pid;
     } else if (notify && !c.pid) {

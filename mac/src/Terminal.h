@@ -54,6 +54,10 @@ extern NSNotificationName const MCTerminalDidCloseNotification;
 // it started (an alias). What offers the waiting dots listens
 // (ClaudeHooksOffer.h).
 extern NSNotificationName const MCTerminalClaudeDidStartNotification;
+// The same for Antigravity's `agy` (AgentHarness::startsAgent, or its
+// binary in the foreground): what offers its hooks listens
+// (AntigravityHooksOffer.h).
+extern NSNotificationName const MCTerminalAntigravityDidStartNotification;
 
 @class MCSessionTermPlace, MCSessionLinkRef;
 @interface TerminalView : NSView

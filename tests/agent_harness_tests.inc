@@ -59,7 +59,7 @@ static void testAgentHarness() {
         // What each can do; the UI hides what Antigravity cannot yet.
         const Info &cc = info(Kind::ClaudeCode), &ag = info(Kind::Antigravity);
         CHECK(cc.ideLink && cc.hooks && cc.transcripts && cc.planUsage && cc.inlineReadOnly);
-        CHECK(!ag.ideLink && !ag.hooks && !ag.transcripts && !ag.planUsage && !ag.inlineReadOnly);
+        CHECK(!ag.ideLink && ag.hooks && !ag.transcripts && !ag.planUsage && !ag.inlineReadOnly);
         CHECK(std::string(ag.name) == "Antigravity" && std::string(ag.program) == "agy");
         CHECK(transcriptRoot(Kind::ClaudeCode, "/Users/me/") == "/Users/me/.claude/projects");
         CHECK(transcriptRoot(Kind::Antigravity, "/Users/me") ==

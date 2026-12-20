@@ -70,8 +70,11 @@ std::vector<std::string> firstCommandWords(const std::string &line) {
 const Info kClaude = {Kind::ClaudeCode, "Claude Code", "claude", "claude.com/claude-code",
                       /*ideLink*/ true, /*hooks*/ true, /*transcripts*/ true,
                       /*planUsage*/ true, /*inlineReadOnly*/ true};
+// Its hooks drive the waiting dots (AntigravityHooks.h), without the
+// permission prompt, which agy has no event for.
 const Info kAntigravity = {Kind::Antigravity, "Antigravity", "agy", "antigravity.google",
-                           false, false, false, false, false};
+                           /*ideLink*/ false, /*hooks*/ true, /*transcripts*/ false,
+                           /*planUsage*/ false, /*inlineReadOnly*/ false};
 
 }  // namespace
 

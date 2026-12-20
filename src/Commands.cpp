@@ -325,6 +325,11 @@ const std::vector<Command>& all() {
         // The waiting dots' hooks in Claude Code's settings (ClaudeHooksOffer.h).
         {"mutible.installClaudeHooks", "Install Claude Code Hooks…", "mutible", "", A,
          "installClaudeHooks:", 0, 0, nullptr},
+        // The same for Antigravity's agy, and undoing it (AntigravityHooksOffer.h).
+        {"mutible.installAntigravityHooks", "Install Antigravity Hooks…", "mutible", "", A,
+         "installAntigravityHooks:", 0, 0, nullptr},
+        {"mutible.removeAntigravityHooks", "Remove Antigravity Hooks…", "mutible", "", A,
+         "removeAntigravityHooks:", 0, 0, nullptr},
         {"mutible.requestChange", "Request a Change to mutible…", "mutible", "shift+cmd+k", A,
          "requestChange:", 0, 0, nullptr},
         {"mutible.restart", "Restart mutible", "mutible", "", A, "restartMutible:", 0, 0,

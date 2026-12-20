@@ -222,6 +222,8 @@ NSNotificationName const MCTerminalUserDidTypeNotification = @"MCTerminalUserDid
 NSNotificationName const MCTerminalDidCloseNotification = @"MCTerminalDidCloseNotification";
 NSNotificationName const MCTerminalClaudeDidStartNotification =
     @"MCTerminalClaudeDidStartNotification";
+NSNotificationName const MCTerminalAntigravityDidStartNotification =
+    @"MCTerminalAntigravityDidStartNotification";
 NSNotificationName const MCTerminalCommandDidFinishNotification =
     @"MCTerminalCommandDidFinish";
 NSString *const MCTerminalExitStatusKey = @"status";
@@ -2051,13 +2053,20 @@ static BOOL MCIsOtherShell(pid_t pid) {
     _integrated = YES;
 }
 
-// Claude Code starting here (MCTerminalClaudeDidStartNotification): the
-// typed command names it, or, a second later and still running, the
-// foreground process is its binary (an alias such as `c`, or a script).
+// Claude Code starting here (MCTerminalClaudeDidStartNotification), or
+// Antigravity's agy (MCTerminalAntigravityDidStartNotification): the typed
+// command names it, or, a second later and still running, the foreground
+// process is its binary (an alias such as `c`, or a script).
 - (void)lookForClaude {
-    if (ClaudeHooks::startsClaude(_runningCommand.UTF8String ?: "")) {
+    const std::string line = _runningCommand.UTF8String ?: "";
+    if (ClaudeHooks::startsClaude(line)) {
         [[NSNotificationCenter defaultCenter]
             postNotificationName:MCTerminalClaudeDidStartNotification object:self];
+        return;
+    }
+    if (AgentHarness::startsAgent(AgentHarness::Kind::Antigravity, line)) {
+        [[NSNotificationCenter defaultCenter]
+            postNotificationName:MCTerminalAntigravityDidStartNotification object:self];
         return;
     }
     __weak TerminalView *weakSelf = self;
@@ -2071,9 +2080,13 @@ static BOOL MCIsOtherShell(pid_t pid) {
         const pid_t fg = [s ptyForeground];
         char path[PROC_PIDPATHINFO_MAXSIZE] = {0};
         if (fg <= 0 || fg == s->_shellPid || proc_pidpath(fg, path, sizeof path) <= 0) return;
-        if (!ClaudeHooks::isClaudeProgramPath(path)) return;
-        [[NSNotificationCenter defaultCenter]
-            postNotificationName:MCTerminalClaudeDidStartNotification object:s];
+        NSNotificationName name =
+            ClaudeHooks::isClaudeProgramPath(path) ? MCTerminalClaudeDidStartNotification
+            : AgentHarness::isAgentProgramPath(AgentHarness::Kind::Antigravity, path)
+                ? MCTerminalAntigravityDidStartNotification
+                : nil;
+        if (!name) return;
+        [[NSNotificationCenter defaultCenter] postNotificationName:name object:s];
     });
 }
 
