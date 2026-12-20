@@ -125,11 +125,17 @@ void MCGuiWaitQuiet(NSString *what, NSTimeInterval quiet, NSTimeInterval timeout
 // ---- checks
 BOOL MCGuiCheck(BOOL ok, NSString *what, const char *file, int line);
 #define GCHECK(cond) MCGuiCheck((cond) ? YES : NO, @#cond, __FILE__, __LINE__)
-// A check with the actual value printed when it fails.
-#define GCHECK_EQ_STR(a, b)                                                    \
-    MCGuiCheck([(a) ?: @"(nil)" isEqualToString:(b)],                         \
-               [NSString stringWithFormat:@"%s == %s (got \"%@\")", #a, #b, (a)], \
-               __FILE__, __LINE__)
+// A check with the actual value printed when it fails. Each side is
+// evaluated once: the message's `(a)` used to run it a second time, so a
+// check on what a call returned made the call twice (browser_driven's
+// first link opened two tabs).
+#define GCHECK_EQ_STR(a, b)                                                       \
+    do {                                                                          \
+        NSString *mcGuiEqA_ = (a), *mcGuiEqB_ = (b);                              \
+        MCGuiCheck([mcGuiEqA_ ?: @"(nil)" isEqualToString:mcGuiEqB_],             \
+                   [NSString stringWithFormat:@"%s == %s (got \"%@\")", #a, #b, mcGuiEqA_], \
+                   __FILE__, __LINE__);                                           \
+    } while (0)
 void MCGuiNote(NSString *format, ...) NS_FORMAT_FUNCTION(1, 2);
 
 // ---- timing bounds that hold on a loaded machine

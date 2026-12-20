@@ -250,10 +250,14 @@ static void MCDriverCallback(ConstFSEventStreamRef stream, void *info, size_t n,
 
 // Files changed: each tab whose page they may matter to is asked where it
 // is, described there, and reloaded when its page follows one of them.
+// The blocks below take every std::string by value: a block captures a C++
+// reference as a reference, and `tab` bound to toLocate()'s temporary
+// vector was gone by the time the answer came (no tab found, no reload).
 - (void)filesChanged:(const std::vector<std::string> &)files {
     const std::vector<std::string> changed = files;   // a copy for the blocks
     __weak MCBrowserDriver *weakSelf = self;
-    for (const std::string &tab : _session.tabs.toLocate(changed)) {
+    for (const std::string &located : _session.tabs.toLocate(changed)) {
+        const std::string tab = located;
         const WebDrive::Tabs::Entry *e = _session.tabs.byTab(tab);
         if (!e) continue;
         const std::string bundleId = e->bundleId;
@@ -281,7 +285,8 @@ static void MCDriverCallback(ConstFSEventStreamRef stream, void *info, size_t n,
     }
 }
 
-- (void)reload:(const std::string &)tab bundleId:(const std::string &)bundleId {
+- (void)reload:(const std::string &)tabRef bundleId:(const std::string &)bundleIdRef {
+    const std::string tab = tabRef, bundleId = bundleIdRef;   // values, for the block
     _reloads++;
     __weak MCBrowserDriver *weakSelf = self;
     [self run:WebDrive::reloadScript(bundleId, tab) done:^(NSString *answer, int error) {
