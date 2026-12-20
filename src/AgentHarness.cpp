@@ -71,9 +71,11 @@ const Info kClaude = {Kind::ClaudeCode, "Claude Code", "claude", "claude.com/cla
                       /*ideLink*/ true, /*hooks*/ true, /*transcripts*/ true,
                       /*planUsage*/ true, /*inlineReadOnly*/ true};
 // Its hooks drive the waiting dots (AntigravityHooks.h), without the
-// permission prompt, which agy has no event for.
+// permission prompt, which agy has no event for; its sessions are listed
+// from its conversation_summaries.db and read from its brain folder
+// (AntigravitySessions.h).
 const Info kAntigravity = {Kind::Antigravity, "Antigravity", "agy", "antigravity.google",
-                           /*ideLink*/ false, /*hooks*/ true, /*transcripts*/ false,
+                           /*ideLink*/ false, /*hooks*/ true, /*transcripts*/ true,
                            /*planUsage*/ false, /*inlineReadOnly*/ false};
 
 }  // namespace

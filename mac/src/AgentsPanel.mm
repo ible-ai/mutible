@@ -528,9 +528,14 @@ static NSString *TaskDetailOf(MCAgentTask *t, NSDate *now) {
         ? [NSString stringWithFormat:@"%lu starting · ", (unsigned long)_tasks.count] : @"";
     _summary.stringValue = total == 0 ? (_tasks.count ? [starting substringToIndex:starting.length - 3] : @"")
         : [starting stringByAppendingString:ANS(AgentView::summaryLine(waiting, running, total))];
-    _notice.stringValue = ANS(AgentView::emptyText(self.model.projectsMissing, self.model.loaded,
-                                                   AU8([self.model.projectsDir
-                                                       stringByAbbreviatingWithTildeInPath])));
+    // Whose folder it names: the harness's (Antigravity's sessions show
+    // beside Claude Code's, AgentModel.h).
+    const AgentHarness::Kind kind = [AppSettings shared].settings.agentKind();
+    const BOOL agy = kind == AgentHarness::Kind::Antigravity;
+    _notice.stringValue = ANS(AgentView::emptyText(
+        agy ? self.model.antigravityMissing : self.model.projectsMissing, self.model.loaded,
+        AU8([agy ? self.model.antigravityDir : self.model.projectsDir stringByAbbreviatingWithTildeInPath]),
+        AgentHarness::info(kind).name));
     _notice.hidden = _sessions.count + _tasks.count > 0;
     _scroll.hidden = _sessions.count + _tasks.count == 0;
     [self updateHooksLine];
@@ -592,12 +597,14 @@ static NSString *TaskDetailOf(MCAgentTask *t, NSDate *now) {
                      f.exists ? @"" : @"\nNo longer on disk"];
     } else if ([item isKindOfClass:MCAgentTask.class]) {
         MCAgentTask *t = item;
-        v.toolTip = [NSString stringWithFormat:@"%@\nWorktree: %@ (branch %@)\nClaude Code's session shows "
+        v.toolTip = [NSString stringWithFormat:@"%@\nWorktree: %@ (branch %@)\n%s's session shows "
                                                @"here once it starts\nClick: its terminal",
-                     t.prompt ?: @"", [t.path stringByAbbreviatingWithTildeInPath], t.name];
+                     t.prompt ?: @"", [t.path stringByAbbreviatingWithTildeInPath], t.name,
+                     AgentHarness::info([AppSettings shared].settings.agentKind()).name];
     } else if ([item isKindOfClass:MCAgentWork.class]) {
         MCAgentWork *s = item;
         NSMutableArray *tip = [NSMutableArray arrayWithObject:s.name ?: @""];
+        if (s.agent) [tip addObject:[s.agent stringByAppendingString:@" session"]];
         if (s.cwd) [tip addObject:[s.cwd stringByAbbreviatingWithTildeInPath]];
         if (s.worktreePath) [tip addObject:[@"Worktree: " stringByAppendingString:
                                                [s.worktreePath stringByAbbreviatingWithTildeInPath]]];

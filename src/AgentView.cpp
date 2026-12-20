@@ -122,11 +122,12 @@ std::string detailLine(RowState state, const std::string &age, const std::string
     return s;
 }
 
-std::string emptyText(bool projectsMissing, bool loaded, const std::string &projectsDir) {
+std::string emptyText(bool projectsMissing, bool loaded, const std::string &projectsDir,
+                      const std::string &agent) {
     if (!loaded) return "Reading agent transcripts\xE2\x80\xA6";
     if (projectsMissing)
-        return "No Claude Code transcripts: " + projectsDir +
-               " does not exist. Sessions show here once Claude Code has worked in this folder.";
+        return "No " + agent + " transcripts: " + projectsDir +
+               " does not exist. Sessions show here once " + agent + " has worked in this folder.";
     return "No agent sessions have worked in this folder.";
 }
 
@@ -278,6 +279,18 @@ std::string notFoundText(const std::string &target, const std::vector<std::strin
         s += t;
     }
     return s + ")";
+}
+
+bool taskMatches(const std::string &taskPath, const std::string &taskPrompt, double taskStarted,
+                 const std::string &sessionWorktree, const std::string &sessionCwd,
+                 const std::string &sessionPrompt, double sessionStarted) {
+    if (!taskPath.empty()) {
+        if (!sessionWorktree.empty() && sessionWorktree == taskPath) return true;
+        if (!sessionCwd.empty() && AgentIndex::isInside(sessionCwd, taskPath)) return true;
+    }
+    const std::string want = AgentIndex::describePrompt(taskPrompt, 80);
+    return !want.empty() && want == sessionPrompt && sessionStarted > 0 &&
+           sessionStarted >= taskStarted - 60;
 }
 
 }  // namespace AgentView

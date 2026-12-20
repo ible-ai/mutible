@@ -31,6 +31,7 @@
 #pragma once
 #include "AgentTranscript.h"
 
+#include <functional>
 #include <map>
 #include <memory>
 #include <string>
@@ -100,9 +101,29 @@ struct Session {
     bool running(double now, double window = 120) const;
 };
 
+// A session another agent lists itself (Antigravity's
+// conversation_summaries.db, AntigravitySessions.h), where its transcript
+// lines carry no folder: the list says which folders it worked in.
+struct CatalogEntry {
+    std::string transcript;     // its transcript (need not exist yet)
+    std::string sessionId;      // its own id
+    std::string parentId;       // the session that started it, "" for a top-level one
+    std::vector<std::string> folders;   // the folders it worked in (absolute)
+    std::string title;          // its title, "" for none
+    std::string preview;        // its first prompt as the list keeps it
+    double lastActivity = 0;    // Unix seconds, 0 for unknown
+    double started = 0;
+    bool finished = false;      // the agent says it is idle or ended
+};
+
 struct Options {
     std::string projectsDir;    // ~/.claude/projects, expanded
     std::string tmpRoot;        // /private/tmp/claude-<uid> ("" to skip scratchpads)
+    // When set, the sessions are these, not the projects folder's: called
+    // on every refresh (it should be cheap). A session is in the folder
+    // when one of its folders is the folder or under it; its transcript
+    // is read like Claude Code's, from where the last read stopped.
+    std::function<std::vector<CatalogEntry>()> catalog = nullptr;
 };
 
 struct RefreshStats {
@@ -145,6 +166,9 @@ public:
     // has answered.
     std::vector<std::string> worktrees() const;
 
+    // The format its transcripts are read with.
+    const AgentTranscript::Format &format() const { return format_; }
+
     // Approximate bytes the index holds (R2.3: at most 10 MB for 50 sessions).
     size_t memoryEstimate() const;
 
@@ -160,10 +184,17 @@ private:
     bool inFolder(const std::string &cwd);
     bool readFile(File &f, const AgentTranscript::Stat &st, RefreshStats &rs);
     bool readMeta(File &f);
+    void applyCatalog(File &f, const CatalogEntry &c);
     void classify(Session &s) const;
     void link();
     void findScratchpads(bool all);
 };
+
+// Two indexes' rows as one list (Claude Code's and Antigravity's): each
+// top-level session with its subagents kept together, the groups newest
+// activity first, as rows() orders one index's.
+std::vector<Index::Row> mergeRows(const std::vector<Index::Row> &a,
+                                  const std::vector<Index::Row> &b);
 
 // The groups' order and names, for the panel.
 const char *placeName(Place p);    // "In the folder", "In its worktree", "Outside the folder"

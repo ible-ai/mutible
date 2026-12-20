@@ -189,6 +189,8 @@ struct Index::File {
     Session s;
     std::map<std::string, size_t> fileIndex;               // path -> files[]
     std::vector<std::pair<std::string, size_t>> pending;   // file tool calls awaiting results
+    bool catalogued = false;    // listed by Options::catalog
+    std::string catalogKey;     // what of its entry a row shows, to see it change
 
     void resetContent() {
         std::string transcript = s.transcript, metaPath = s.metaPath;
@@ -260,6 +262,31 @@ bool Index::readMeta(File &f) {
     if (j["worktreeBranch"].isString()) f.s.worktreeBranch = j["worktreeBranch"].asString();
     describe(f.s, f.metaDescription);
     return true;
+}
+
+// A catalogued session's facts, from its entry: which folder it is in
+// (its lines say none), its ids, its name and times. Called before and
+// after its transcript is read, since a reset clears the session.
+void Index::applyCatalog(File &f, const CatalogEntry &c) {
+    Session &s = f.s;
+    f.catalogued = true;
+    f.subagent = !c.parentId.empty();
+    // As Claude Code's: a subagent carries its parent's session id, and
+    // its own as the agent id.
+    s.sessionId = f.subagent ? c.parentId : c.sessionId;
+    s.agentId = f.subagent ? c.sessionId : "";
+    std::string in;
+    for (const std::string &folder : c.folders)
+        if (!folder.empty() && inFolder(folder)) { in = normalizePath(folder); break; }
+    f.decision = in.empty() ? File::Decision::Out : File::Decision::In;
+    s.cwd = !in.empty() ? in : c.folders.empty() ? "" : normalizePath(c.folders.front());
+    if (!c.title.empty()) s.title = describePrompt(c.title, 200);
+    if (s.firstPrompt.empty() && !c.preview.empty()) s.firstPrompt = describePrompt(c.preview, 80);
+    if (c.started > 0 && (s.started == 0 || c.started < s.started)) s.started = c.started;
+    if (c.lastActivity > s.lastActivity) s.lastActivity = c.lastActivity;
+    s.finished = c.finished;
+    if (s.worktreePath.empty()) s.worktreePath = worktreeOf(s.cwd);
+    describe(s, f.metaDescription);
 }
 
 bool Index::readFile(File &f, const Stat &st, RefreshStats &rs) {
@@ -384,7 +411,8 @@ bool Index::refresh(RefreshStats *stats) {
     RefreshStats rs;
     bool changed = false;
     std::set<std::string> present;
-    auto visit = [&](const std::string &path, bool sub, const std::string &metaPath) {
+    auto visit = [&](const std::string &path, bool sub, const std::string &metaPath,
+                     const CatalogEntry *entry) {
         Stat st = fs_.stat(path);
         if (!st.exists || st.isDir) return;
         present.insert(path);
@@ -399,6 +427,46 @@ bool Index::refresh(RefreshStats *stats) {
             it = files_.emplace(path, std::move(f)).first;
         }
         File &f = *it->second;
+        if (entry) {
+            // Its folder is the list's to say, on every refresh: one that
+            // left the folder is dropped, one that came is read from 0.
+            const bool wasIn = f.decision == File::Decision::In;
+            const std::string key = entry->title + '\n' + entry->preview + '\n' +
+                                    std::to_string(entry->lastActivity) +
+                                    (entry->finished ? "f" : "r") + entry->parentId;
+            applyCatalog(f, *entry);
+            if (f.decision == File::Decision::Out) {
+                if (wasIn) {
+                    f.resetContent();
+                    f.tail = AgentTranscript::Tail();
+                    f.tail.path = path;
+                    f.seen = Stat();
+                    f.decision = File::Decision::Out;
+                    changed = true;
+                }
+                f.catalogKey.clear();
+                return;
+            }
+            if (!wasIn) {
+                f.seen = Stat();
+                f.tail = AgentTranscript::Tail();
+                f.tail.path = path;
+            }
+            if (key != f.catalogKey) {
+                f.catalogKey = key;
+                changed = true;
+            }
+            const bool same = f.seen.exists && st.size == f.seen.size && st.mtime == f.seen.mtime &&
+                              st.inode == f.seen.inode;
+            if (same) return;
+            f.seen = st;
+            rs.read++;
+            readFile(f, st, rs);
+            applyCatalog(f, *entry);
+            classify(f.s);
+            changed = true;
+            return;
+        }
         const bool replaced = f.seen.exists && (st.inode != f.seen.inode || st.size < f.seen.size);
         if (f.decision == File::Decision::Out && !replaced) {
             f.seen = st;
@@ -425,12 +493,15 @@ bool Index::refresh(RefreshStats *stats) {
         if (isIn && (grew || metaChanged || !wasIn || f.s.written != written)) changed = true;
         if (wasIn && !isIn) changed = true;
     };
-    if (!folder_.empty() && !opt_.projectsDir.empty()) {
+    if (!folder_.empty() && opt_.catalog) {
+        for (const CatalogEntry &c : opt_.catalog())
+            if (!c.transcript.empty()) visit(c.transcript, !c.parentId.empty(), "", &c);
+    } else if (!folder_.empty() && !opt_.projectsDir.empty()) {
         for (const std::string &proj : fs_.list(opt_.projectsDir)) {
             const std::string dir = joinPath(opt_.projectsDir, proj);
             for (const std::string &name : fs_.list(dir)) {
                 if (endsWith(name, ".jsonl")) {
-                    visit(joinPath(dir, name), false, "");
+                    visit(joinPath(dir, name), false, "", nullptr);
                     continue;
                 }
                 if (name.find('.') != std::string::npos) continue;
@@ -439,7 +510,7 @@ bool Index::refresh(RefreshStats *stats) {
                     if (m.compare(0, 6, "agent-") != 0 || !endsWith(m, ".jsonl")) continue;
                     const std::string meta =
                         joinPath(subDir, m.substr(0, m.size() - 6) + ".meta.json");
-                    visit(joinPath(subDir, m), true, meta);
+                    visit(joinPath(subDir, m), true, meta, nullptr);
                 }
             }
         }
@@ -549,6 +620,35 @@ std::vector<Index::Row> Index::rows() const {
     };
     for (const Session *s : top) add(s, 0);
     for (const Session *s : all) add(s, 0);   // a cycle of parents, should one occur
+    return out;
+}
+
+std::vector<Index::Row> mergeRows(const std::vector<Index::Row> &a,
+                                  const std::vector<Index::Row> &b) {
+    // Each list as groups: a top-level row and the deeper rows after it.
+    auto groups = [](const std::vector<Index::Row> &rows) {
+        std::vector<std::pair<size_t, size_t>> out;   // [from, to)
+        for (size_t i = 0; i < rows.size(); i++) {
+            if (rows[i].depth == 0 || out.empty()) out.push_back({i, i + 1});
+            else out.back().second = i + 1;
+        }
+        return out;
+    };
+    const auto ga = groups(a), gb = groups(b);
+    std::vector<Index::Row> out;
+    out.reserve(a.size() + b.size());
+    size_t i = 0, j = 0;
+    while (i < ga.size() || j < gb.size()) {
+        bool fromA = j >= gb.size();
+        if (i < ga.size() && j < gb.size()) {
+            const Session *x = a[ga[i].first].session, *y = b[gb[j].first].session;
+            fromA = x->lastActivity != y->lastActivity ? x->lastActivity > y->lastActivity
+                                                       : x->transcript <= y->transcript;
+        }
+        const auto &g = fromA ? ga[i++] : gb[j++];
+        const std::vector<Index::Row> &rows = fromA ? a : b;
+        out.insert(out.end(), rows.begin() + (long)g.first, rows.begin() + (long)g.second);
+    }
     return out;
 }
 

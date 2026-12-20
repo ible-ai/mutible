@@ -177,8 +177,9 @@ struct Evidence {
 // Reads one transcript incrementally.
 class Reader {
 public:
-    explicit Reader(std::string transcript,
-                    const AgentTranscript::Format &format = AgentTranscript::claudeCode());
+    // In the format its path says (AgentTranscript::formatFor), or `format`.
+    explicit Reader(std::string transcript);
+    Reader(std::string transcript, const AgentTranscript::Format &format);
     // Reads what was added. True when the evidence changed. A transcript
     // replaced or cut shorter is read again from the start.
     bool update(const Fs &fs);

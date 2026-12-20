@@ -13,6 +13,14 @@
 // tests/fixtures/claude (the paths in them rewritten to the scratch ones),
 // named through MUTIBLE_CLAUDE_PROJECTS and MUTIBLE_CLAUDE_TMP. The real
 // ~/.claude and /private/tmp/claude-<uid> are never read or written.
+//
+// Last, Antigravity's sessions: the scratch HOME gets a
+// ~/.gemini/antigravity-cli built from tests/fixtures/antigravity/cli (two
+// sessions recorded from agy 1.1.22, a written subagent, another folder's
+// session and a Cmd+I run; the database made from its SQL), and a window
+// on its folder lists them, opens their Evidence and drops a task's
+// "starting" row for the session that stands for it. The tree is removed
+// after; the real ~/.gemini is never read or written.
 #import "Harness.h"
 #import "EditorController.h"
 #import "AgentModel.h"
@@ -30,6 +38,7 @@
 #import "TerminalPanel.h"
 #import "StatusLineOffer.h"
 #import "UsageView.h"
+#include <sqlite3.h>
 #include <string>
 #include <sys/stat.h>
 #include <sys/time.h>
@@ -1327,5 +1336,144 @@ MC_GUI_SUITE(agents) {
         MCSetEnv("MUTIBLE_CLAUDE_PROJECTS", nullptr);
         MCSetEnv("MUTIBLE_CLAUDE_TMP", nullptr);
         GCHECK(Win() == nil);
+    });
+
+    // ------------------------------------------------- Antigravity's sessions
+    __block NSString *agyProj = nil, *agyCli = nil;
+    __block EditorController *a = nil;
+    MCGuiStep(@"a scratch HOME's ~/.gemini/antigravity-cli from the fixtures, and a window on its folder", ^{
+        NSFileManager *fm = NSFileManager.defaultManager;
+        agyProj = Real([gBase stringByAppendingPathComponent:@"agy-demo"]);
+        [fm createDirectoryAtPath:agyProj withIntermediateDirectories:YES attributes:nil error:nil];
+        agyProj = Real(agyProj);
+        MCGuiWriteFile([agyProj stringByAppendingPathComponent:@"a.py"], @"print(\"hello\")\n");
+        NSString *other = [gBase stringByAppendingPathComponent:@"agy-elsewhere"];
+        agyCli = [NSHomeDirectory() stringByAppendingPathComponent:@".gemini/antigravity-cli"];
+        GCHECK([NSHomeDirectory() hasPrefix:MCGuiScratch()] || [NSHomeDirectory() hasPrefix:@"/tmp/mcgui-"] ||
+               [NSHomeDirectory() hasPrefix:@"/private/tmp/mcgui-"]);
+        GCHECK(![fm fileExistsAtPath:agyCli]);
+        GCHECK_EQ_STR([MCAgentModel defaultAntigravityDir], agyCli);
+        NSString *fixtures = [MCGuiBuildDir().stringByDeletingLastPathComponent
+            stringByAppendingPathComponent:@"tests/fixtures/antigravity/cli"];
+        auto fill = ^NSString *(NSString *text) {
+            return [[text stringByReplacingOccurrencesOfString:@"@FOLDER@" withString:agyProj]
+                stringByReplacingOccurrencesOfString:@"@OTHER@" withString:other];
+        };
+        NSDirectoryEnumerator *walk = [fm enumeratorAtPath:fixtures];
+        int copied = 0;
+        for (NSString *rel in walk) {
+            if (![rel.pathExtension isEqualToString:@"jsonl"]) continue;
+            NSString *text = [NSString stringWithContentsOfFile:[fixtures stringByAppendingPathComponent:rel]
+                                                       encoding:NSUTF8StringEncoding error:nil];
+            MCGuiWriteFile([agyCli stringByAppendingPathComponent:rel], fill(text ?: @""));
+            copied++;
+        }
+        GCHECK(copied == 5);
+        NSString *sql = fill([NSString stringWithContentsOfFile:[fixtures stringByAppendingPathComponent:
+                                                                    @"conversation_summaries.sql"]
+                                                       encoding:NSUTF8StringEncoding error:nil] ?: @"");
+        sqlite3 *db = nullptr;
+        NSString *dbPath = [agyCli stringByAppendingPathComponent:@"conversation_summaries.db"];
+        GCHECK(sqlite3_open(dbPath.fileSystemRepresentation, &db) == SQLITE_OK);
+        sqlite3_exec(db, "PRAGMA journal_mode=WAL", nullptr, nullptr, nullptr);
+        GCHECK(sqlite3_exec(db, sql.UTF8String, nullptr, nullptr, nullptr) == SQLITE_OK);
+        sqlite3_close(db);
+        [(id<MCControlAppHost>)NSApp.delegate controlOpenWindowAtPath:agyProj];
+        for (EditorController *w in MCGuiControllers())
+            if ([w.rootPath isEqualToString:agyProj]) a = w;
+        GCHECK(a != nil);
+        MCGuiSetKeyWindow(a.window);
+        [a toggleAgents:nil];
+        GCHECK([[a valueForKey:@"agentsVisible"] boolValue]);
+    });
+    MCGuiWait(@"agy's sessions in the folder are listed", 10, ^BOOL {
+        return RowWith(Panel(a), @"Change a.py to print hello") >= 0 &&
+               RowWith(Panel(a), @"Read a.py and say what it prints") >= 0;
+    });
+    MCGuiStep(@"newest first, named Antigravity, the edit and the refused command counted; not the other folder's or Cmd+I's", ^{
+        MCAgentsPanel *p = Panel(a);
+        NSArray<NSString *> *rows = [p rowDescriptions];
+        MCGuiNote(@"agy rows: %@", rows);
+        GCHECK(rows.count == 2);
+        GCHECK(RowWith(p, @"Change a.py") < RowWith(p, @"Read a.py"));
+        NSString *edit = rows[(NSUInteger)MAX(0, RowWith(p, @"Change a.py"))];
+        GCHECK([edit hasPrefix:@"S 0 "] && [edit containsString:@"Antigravity"]);
+        GCHECK([edit containsString:@"1 file, 1 command"]);
+        GCHECK(RowWith(p, @"Fix the build") < 0 && RowWith(p, @"inline agent") < 0);
+        GCHECK_EQ_STR(p.summaryText, @"3 sessions");
+        // Its subagent (a written row: no recorded session had one) under it.
+        [p.outline expandItem:[p.outline itemAtRow:RowWith(p, @"Change a.py")]];
+        rows = [p rowDescriptions];
+        MCGuiNote(@"expanded: %@", rows);
+        GCHECK(RowWith(p, @"S 1 ") > RowWith(p, @"Change a.py") &&
+               [rows[(NSUInteger)MAX(0, RowWith(p, @"S 1 "))] containsString:@"List the Python files."]);
+        GCHECK(RowWith(p, [@"F " stringByAppendingString:[agyProj stringByAppendingPathComponent:@"a.py"]]) > 0 ||
+               RowWith(p, @"G In the folder") > 0);
+        MCGuiSnapshot(p, @"agents-panel-antigravity");
+    });
+    MCGuiStep(@"a task whose session agy started is no longer a starting row; another task still is", ^{
+        MCAgentModel *m = Panel(a).model;
+        MCAgentTask *done = [MCAgentTask new], *waiting = [MCAgentTask new];
+        done.name = @"read-it";
+        done.path = [agyProj stringByAppendingPathComponent:@".claude/worktrees/read-it"];
+        done.prompt = @"Read a.py and say what it prints. Change nothing.";
+        done.started = 1797801440;   // a few seconds before the recorded session
+        waiting.name = @"other";
+        waiting.path = [agyProj stringByAppendingPathComponent:@".claude/worktrees/other"];
+        waiting.prompt = @"Something agy has not started";
+        waiting.started = 1797801440;
+        [m addTask:done];
+        [m addTask:waiting];
+        NSArray<MCAgentTask *> *pending = [m pendingTasks];
+        GCHECK(pending.count == 1 && pending.firstObject == waiting);
+    });
+    MCGuiStep(@"Return on the edit's row shows its Evidence", ^{
+        MCAgentsPanel *p = Panel(a);
+        [p.outline selectRowIndexes:[NSIndexSet indexSetWithIndex:(NSUInteger)RowWith(p, @"Change a.py")]
+               byExtendingSelection:NO];
+        [p.outline keyDown:Key(a.window, 36, @"\r")];
+        GCHECK_EQ_STR(ActiveTab(a)[@"kind"], @"evidence");
+        GCHECK([ActivePage(a) isKindOfClass:MCEvidencePage.class]);
+    });
+    MCGuiWait(@"agy's evidence and its outputs are read", 10, ^BOOL {
+        MCEvidencePage *e = ActivePage(a);
+        return [e isKindOfClass:MCEvidencePage.class] && e.outputsLoaded;
+    });
+    MCGuiStep(@"the prompt, the read, the edit and the refused command, from agy's transcript", ^{
+        MCEvidencePage *e = ActivePage(a);
+        NSMutableArray *kinds = [NSMutableArray array];
+        for (NSUInteger i = 0; i < e.entryCount; i++) [kinds addObject:[e entryKind:i]];
+        MCGuiNote(@"agy entries: %@", [kinds componentsJoinedByString:@" "]);
+        GCHECK([kinds isEqualToArray:(@[@"prompt", @"tool", @"edit", @"command"])]);
+        GCHECK(e.commandCount == 1 && e.editCount == 1);
+        NSString *c0 = e.commandCount ? [e commandText:0] : @"";
+        MCGuiNote(@"agy command: %@", c0);
+        GCHECK([c0 containsString:@"python3 a.py"] && [c0 containsString:@"Run a.py"]);
+        GCHECK([c0 containsString:@"error"] && [c0 containsString:@"user denied permission"]);
+        GCHECK([e.commandsView.string containsString:@"Change a.py to print hello"]);
+        MCGuiSnapshot(e.pageView, @"agents-evidence-antigravity");
+    });
+    MCGuiStep(@"the read session's answer is its final message", ^{
+        [Agents(a) showEvidenceForTranscript:[agyCli stringByAppendingPathComponent:
+            @"brain/a3d5fea4-a1b2-47fb-bb05-8e56cb205ab5/.system_generated/logs/transcript.jsonl"]
+                                        name:@"Read a.py"];
+    });
+    MCGuiWait(@"its evidence is read", 10, ^BOOL {
+        MCEvidencePage *e = ActivePage(a);
+        return [e isKindOfClass:MCEvidencePage.class] && e.outputsLoaded &&
+               [e.transcript containsString:@"a3d5fea4"];
+    });
+    MCGuiStep(@"what agy said, by Antigravity", ^{
+        MCEvidencePage *e = ActivePage(a);
+        MCGuiNote(@"final: %@", e.finalMessageText);
+        GCHECK([e.finalMessageText containsString:@"prints:"]);
+        GCHECK([e.commandsView.string containsString:@"Antigravity"]);
+        GCHECK(![e.commandsView.string containsString:@"Claude"]);
+    });
+    MCGuiStep(@"its window closes and the scratch tree goes", ^{
+        [a.window close];
+        a = nil;
+        MCGuiSetKeyWindow(nil);
+        GCHECK([NSFileManager.defaultManager removeItemAtPath:agyCli error:nil]);
     });
 }

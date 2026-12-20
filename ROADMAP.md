@@ -63,17 +63,17 @@ says what each built and what is left.
   work). The first change made the harness a choice (`agent.harness`,
   core `AgentHarness.{h,cpp}`, `docs/notes/agents.md` "Agent harnesses")
   and has agy start tasks and Request a Change, answer the inline agent
-  and take @-mentions. Left, each turning on one of `AgentHarness::Info`'s
-  flags: the Agents panel's sessions and Evidence pages from agy's
-  transcripts (`transcripts`: a second `AgentTranscript::Format`, read from
-  `transcriptRoot`, `brain/<conversationId>/.system_generated/logs/transcript.jsonl`,
-  whose schema is undocumented and must be read from a real session first),
-  and the plan usage (`planUsage`). The waiting dots came second
-  (`hooks`, `AntigravityHooks.{h,cpp}`); what agy's hooks cannot say (a
-  permission prompt, a reply that ends by asking) waits on agy: a
-  permission event, or Stop carrying the reply (until then, the
-  transcript, once its schema is known, could give the reply). A task agy starts
-  stays a "starting" row until the transcripts come. Worth a look then: `agy
+  and take @-mentions. The waiting dots came second (`hooks`,
+  `AntigravityHooks.{h,cpp}`), the Agents panel's sessions and Evidence
+  pages third (`transcripts`, `AntigravitySessions.{h,cpp}` and
+  `AgentTranscript::antigravity()`, read from two real agy 1.1.22
+  sessions). Left: the plan usage (`planUsage`); what agy's hooks cannot
+  say (a permission prompt, a reply that ends by asking) waits on agy: a
+  permission event, or Stop carrying the reply (until then the
+  transcript, now read, could give the reply); and the shapes no recorded
+  session has shown yet (a command that ran, write_to_file, several calls
+  in one step, a subagent), to check against a session that has them.
+  Worth a look: `agy
   acp` (the Agent Client Protocol, in versions after 1.1.22) for the inline
   agent, which might give a read-only run that print mode does not.
 

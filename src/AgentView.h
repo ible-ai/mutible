@@ -66,8 +66,10 @@ std::string detailLine(RowState state, const std::string &age, const std::string
 std::string summaryLine(int waiting, int running, int total);
 
 // What the panel shows when it has no rows.
-//   projectsMissing: the transcripts folder is not there.
-std::string emptyText(bool projectsMissing, bool loaded, const std::string &projectsDir);
+//   projectsMissing: the transcripts folder is not there. `agent` names
+//   whose ("Claude Code", "Antigravity").
+std::string emptyText(bool projectsMissing, bool loaded, const std::string &projectsDir,
+                      const std::string &agent = "Claude Code");
 
 // --------------------------------------------------------- the worktrees
 // A worktree row's badge: "3 ahead · modified", "up to date", "1 ahead",
@@ -130,5 +132,18 @@ std::string clipLine(const std::string &line, size_t max = 400);
 // `home` is shortened to "~".
 std::string notFoundText(const std::string &target, const std::vector<std::string> &tried,
                          const std::string &home);
+
+// ------------------------------------------------- a task's session
+// Does an indexed session stand for a task New Agent Task started (its
+// "starting" row then goes)? Paths already resolved (realpath). When the
+// session works in the task's worktree: its worktree is the task's, or
+// its folder is the task's or inside it (Claude Code's cwd, agy's
+// workspace). Else, for an agent that may name another folder (agy's
+// workspace can be wider than its cwd): its first prompt, as the panel
+// shows it, is the task's, and it began no earlier than a minute before
+// the task.
+bool taskMatches(const std::string &taskPath, const std::string &taskPrompt, double taskStarted,
+                 const std::string &sessionWorktree, const std::string &sessionCwd,
+                 const std::string &sessionPrompt, double sessionStarted);
 
 }  // namespace AgentView

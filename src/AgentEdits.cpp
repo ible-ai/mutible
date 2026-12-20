@@ -2,6 +2,7 @@
 #include "AgentEdits.h"
 #include "Json.h"
 
+#include <initializer_list>
 #include <map>
 
 namespace AgentEdits {
@@ -32,17 +33,47 @@ static bool toolNamed(const std::string &n, Tool *t) {
     return true;
 }
 
+// Antigravity's transcript.jsonl keeps each argument JSON-encoded in a
+// string ("Target":"\"print(\\\"hi\\\")\"", "AllowMultiple":"true"): the
+// value it encodes, or the value itself when it encodes none.
+static Json agyValue(const Json &v) {
+    if (!v.isString()) return v;
+    const std::string &t = v.asString();
+    if (t.empty() || (t[0] != '"' && t[0] != '[' && t[0] != '{' && t != "true" && t != "false"))
+        return v;
+    Json inner;
+    return Json::parse(t, inner) ? inner : v;
+}
+
+// The first of `keys` in `obj`, through agyValue.
+static Json agyField(const Json &obj, std::initializer_list<const char *> keys) {
+    for (const char *k : keys)
+        if (obj.has(k)) return agyValue(obj[k]);
+    return Json();
+}
+
 std::vector<Change> changesFromInput(Tool tool, const std::string &inputJson) {
     std::vector<Change> out;
     Json in;
     if (!Json::parse(inputJson, in) || !in.isObject()) return out;
     auto edit = [&](const Json &e, int part, int parts) {
-        if (!e["old_string"].isString() || !e["new_string"].isString()) return;
         Change c;
         c.tool = tool;
-        c.oldText = e["old_string"].asString();
-        c.newText = e["new_string"].asString();
-        c.replaceAll = e["replace_all"].asBool(false);
+        if (e["old_string"].isString() && e["new_string"].isString()) {
+            c.oldText = e["old_string"].asString();
+            c.newText = e["new_string"].asString();
+            c.replaceAll = e["replace_all"].asBool(false);
+        } else {
+            // agy: edit_file's Target and Replacement (1.1.22's session);
+            // replace_file_content's TargetContent and ReplacementContent
+            // and AllowMultiple are the docs' names, not yet seen.
+            const Json o = agyField(e, {"Target", "TargetContent"});
+            const Json n = agyField(e, {"Replacement", "ReplacementContent"});
+            if (!o.isString() || !n.isString()) return;
+            c.oldText = o.asString();
+            c.newText = n.asString();
+            c.replaceAll = agyField(e, {"AllowMultiple", "ReplaceAll"}).asBool(false);
+        }
         c.part = part;
         c.parts = parts;
         out.push_back(std::move(c));
@@ -52,20 +83,26 @@ std::vector<Change> changesFromInput(Tool tool, const std::string &inputJson) {
         edit(in, 0, 1);
         break;
     case Tool::MultiEdit: {
-        const Json &list = in["edits"];
+        Json list = in["edits"];
+        // agy's multi_replace_file_content: ReplacementChunks (a guess).
+        if (!list.isArray()) list = agyField(in, {"ReplacementChunks", "Chunks"});
         if (!list.isArray()) break;
         const int n = (int)list.size();
         for (int i = 0; i < n; i++) edit(list[i], i, n);
         break;
     }
-    case Tool::Write:
-        if (in["content"].isString()) {
+    case Tool::Write: {
+        // agy's write_to_file: CodeContent, as its docs have it (a guess).
+        const Json content =
+            in["content"].isString() ? in["content"] : agyField(in, {"CodeContent", "Content", "FileContent"});
+        if (content.isString()) {
             Change c;
             c.tool = tool;
-            c.newText = in["content"].asString();
+            c.newText = content.asString();
             out.push_back(std::move(c));
         }
         break;
+    }
     case Tool::NotebookEdit: {
         Change c;
         c.tool = tool;
@@ -164,7 +201,7 @@ FileHistory collect(const Fs &fs, const std::string &transcript, const std::stri
         lastPromptAt = std::string::npos;
     };
     AgentTranscript::ReadStats st;
-    tail.read(fs, AgentTranscript::claudeCode(), onLine, onReset, &st);
+    tail.read(fs, AgentTranscript::formatFor(transcript), onLine, onReset, &st);
     for (const Call &call : calls) {
         if (call.input.empty() || call.input.length > maxInput) {
             h.unreadable++;

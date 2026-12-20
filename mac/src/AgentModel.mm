@@ -4,11 +4,14 @@
 #import "CompareView.h"
 #import "GitPanel.h"
 
+#include "AgentHarness.h"
 #include "AgentIndex.h"
+#include "AntigravitySessions.h"
 #include "AgentView.h"
 
 #include <CoreServices/CoreServices.h>
 #include <memory>
+#include <set>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -56,13 +59,16 @@ static NSString *RealPath(NSString *p) {
 @property(nonatomic, readwrite) NSInteger badLines, filesTouched, bashCommands, depth;
 @property(nonatomic, readwrite, copy) NSArray<MCAgentFileGroup *> *groups;
 @property(nonatomic, readwrite, copy) NSArray<MCAgentWork *> *subagents;
+@property(nonatomic, readwrite, copy) NSString *agent;
 @end
 @implementation MCAgentWork
 - (BOOL)runningAt:(NSDate *)now {
     return !self.finished && self.written > 0 && now.timeIntervalSince1970 - self.written <= 120;
 }
 - (NSString *)whereText {
-    return self.worktreeBranch.length ? self.worktreeBranch : (self.gitBranch ?: @"");
+    NSString *branch = self.worktreeBranch.length ? self.worktreeBranch : (self.gitBranch ?: @"");
+    if (!self.agent.length) return branch;
+    return branch.length ? [NSString stringWithFormat:@"%@ · %@", self.agent, branch] : self.agent;
 }
 @end
 
@@ -101,7 +107,8 @@ struct WorktreeState {
 @property(nonatomic, readwrite, copy) NSArray<NSString *> *scratchpads;
 @property(nonatomic, readwrite, copy) NSArray<MCAgentWorktree *> *worktrees;
 @property(nonatomic, readwrite, copy) NSString *mainBranch;
-@property(nonatomic, readwrite, copy) NSString *projectsDir, *tmpRoot;
+@property(nonatomic, readwrite, copy) NSString *projectsDir, *tmpRoot, *antigravityDir;
+@property(nonatomic, readwrite) BOOL antigravityMissing;
 @property(nonatomic, readwrite, copy) NSArray<MCAgentTask *> *tasks;
 - (void)eventsArrived;
 @end
@@ -118,6 +125,9 @@ static void MCAgentFSCallback(ConstFSEventStreamRef stream, void *info, size_t n
     dispatch_queue_t _queue;      // the index
     dispatch_queue_t _gitQueue;   // git
     std::unique_ptr<AgentIndex::Index> _index;   // only on _queue
+    // Antigravity's sessions (AntigravitySessions.h): its database lists
+    // them, its brain folder holds their transcripts. Only on _queue.
+    std::unique_ptr<AgentIndex::Index> _agyIndex;
     std::vector<AgentIndex::Worktree> _rawWorktrees;   // only on _queue
     std::string _mainRef;                              // only on _queue
     std::map<std::string, WorktreeState> _states;      // by real path, only on _queue
@@ -140,6 +150,12 @@ static void MCAgentFSCallback(ConstFSEventStreamRef stream, void *info, size_t n
     return [NSHomeDirectory() stringByAppendingPathComponent:@".claude/projects"];
 }
 
++ (NSString *)defaultAntigravityDir {
+    NSString *env = MCEnvironment()[@"MUTIBLE_ANTIGRAVITY_DIR"];
+    if (env.length) return env.stringByExpandingTildeInPath;
+    return NS(AntigravitySessions::cliDir(U8(NSHomeDirectory())));
+}
+
 + (NSString *)defaultTmpRoot {
     NSString *env = MCEnvironment()[@"MUTIBLE_CLAUDE_TMP"];
     if (env.length) return env.stringByExpandingTildeInPath;
@@ -160,6 +176,11 @@ static void MCAgentFSCallback(ConstFSEventStreamRef stream, void *info, size_t n
         opt.projectsDir = U8(_projectsDir);
         opt.tmpRoot = U8(_tmpRoot);
         _index.reset(new AgentIndex::Index(AgentTranscript::posixFs(), opt));
+        _antigravityDir = [MCAgentModel defaultAntigravityDir];
+        AgentIndex::Options agy;
+        agy.catalog = AntigravitySessions::catalogReader(U8(_antigravityDir));
+        _agyIndex.reset(new AgentIndex::Index(AgentTranscript::posixFs(), agy,
+                                              AgentTranscript::antigravity()));
         self.folder = folder;
     }
     return self;
@@ -194,6 +215,7 @@ static void MCAgentFSCallback(ConstFSEventStreamRef stream, void *info, size_t n
         self->_queueFolder = folderCopy;
         self->_queueRealFolder = realCopy;
         self->_index->setFolder(index ? real : std::string());
+        self->_agyIndex->setFolder(index ? real : std::string());
         self->_rawWorktrees.clear();
         self->_states.clear();
         self->_mainRef.clear();
@@ -217,6 +239,16 @@ static void MCAgentFSCallback(ConstFSEventStreamRef stream, void *info, size_t n
         NSString *p = want;
         while (p.length > 1 && ![fm fileExistsAtPath:p]) p = p.stringByDeletingLastPathComponent;
         if (p.length > 1 && ![out containsObject:p]) [out addObject:p];
+    }
+    // Antigravity's folder, or the one above it (~/.gemini) while agy has
+    // made none yet; never further up, where a Mac without agy would have
+    // the whole home folder watched.
+    NSString *agy = self.antigravityDir ?: @"";
+    for (NSString *p in @[agy, agy.stringByDeletingLastPathComponent]) {
+        if (p.length > 1 && [fm fileExistsAtPath:p]) {
+            if (![out containsObject:p]) [out addObject:p];
+            break;
+        }
     }
     return out;
 }
@@ -282,14 +314,20 @@ static void MCAgentFSCallback(ConstFSEventStreamRef stream, void *info, size_t n
 - (void)refreshOnQueueForGeneration:(NSUInteger)gen projects:(NSString *)projects force:(BOOL)force {
     struct stat st;
     const BOOL missing = stat(projects.fileSystemRepresentation, &st) != 0;
+    const BOOL agyMissing = stat(self.antigravityDir.fileSystemRepresentation, &st) != 0;
     _index->refresh();
+    _agyIndex->refresh();
     const double now = [NSDate date].timeIntervalSince1970;
 
-    // The rows, nested: each row's subagents follow it at depth + 1.
-    std::vector<AgentIndex::Index::Row> rows = _index->rows();
+    // The rows, nested: each row's subagents follow it at depth + 1;
+    // Claude Code's and Antigravity's together, newest first.
+    std::vector<AgentIndex::Index::Row> agyRows = _agyIndex->rows();
+    std::set<const AgentIndex::Session *> fromAgy;
+    for (const AgentIndex::Index::Row &r : agyRows) fromAgy.insert(r.session);
+    std::vector<AgentIndex::Index::Row> rows = AgentIndex::mergeRows(_index->rows(), agyRows);
     NSMutableArray<MCAgentWork *> *top = [NSMutableArray array];
     NSMutableDictionary<NSString *, MCAgentWork *> *by = [NSMutableDictionary dictionary];
-    std::string sig = missing ? "M" : "P";
+    std::string sig = std::string(missing ? "M" : "P") + (agyMissing ? "m" : "p");
     const std::string real = U8(_queueRealFolder), home = U8(NSHomeDirectory());
     for (const AgentIndex::Index::Row &r : rows) {
         const AgentIndex::Session &x = *r.session;
@@ -318,6 +356,8 @@ static void MCAgentFSCallback(ConstFSEventStreamRef stream, void *info, size_t n
         s.filesTouched = x.filesTouched();
         s.bashCommands = x.bashCommands;
         s.depth = r.depth;
+        s.agent = fromAgy.count(r.session)
+                      ? @(AgentHarness::info(AgentHarness::Kind::Antigravity).name) : nil;
         NSMutableArray<MCAgentFileGroup *> *groups = [NSMutableArray array];
         for (const AgentView::FileGroup &g : AgentView::groupFiles(x.files)) {
             MCAgentFileGroup *fg = [MCAgentFileGroup new];
@@ -386,8 +426,9 @@ static void MCAgentFSCallback(ConstFSEventStreamRef stream, void *info, size_t n
     dispatch_async(dispatch_get_main_queue(), ^{
         MCAgentModel *s = weakSelf;
         if (!s || s->_stopped || gen != s->_folderGeneration) return;
-        const BOOL wasMissing = s.projectsMissing;
+        const BOOL wasMissing = s.projectsMissing, agyWasMissing = s.antigravityMissing;
         s.projectsMissing = missing;
+        s.antigravityMissing = agyMissing;
         s.sessions = published;
         s->_byTranscript = byCopy;
         s.sessionCount = byCopy.count;
@@ -395,7 +436,7 @@ static void MCAgentFSCallback(ConstFSEventStreamRef stream, void *info, size_t n
         s.loaded = YES;
         if (s.worktreesLoaded) s.worktrees = worktrees;
         s.generation++;
-        if (wasMissing != missing) [s startStream];   // it came or went
+        if (wasMissing != missing || agyWasMissing != agyMissing) [s startStream];   // it came or went
         [NSNotificationCenter.defaultCenter postNotificationName:MCAgentModelDidChangeNotification
                                                           object:s];
         if (s.worktreesLoaded)
@@ -533,12 +574,12 @@ static void MCAgentFSCallback(ConstFSEventStreamRef stream, void *info, size_t n
     NSMutableArray<MCAgentTask *> *out = [NSMutableArray array];
     for (MCAgentTask *t in self.tasks) {
         NSString *real = RealPath(t.path);
-        NSString *inside = [real stringByAppendingString:@"/"];
         BOOL found = NO;
         for (MCAgentWork *s in self.sessions) {
-            NSString *wt = s.worktreePath.length ? RealPath(s.worktreePath) : nil;
-            NSString *cwd = s.cwd.length ? RealPath(s.cwd) : nil;
-            if ([wt isEqualToString:real] || [cwd isEqualToString:real] || [cwd hasPrefix:inside]) {
+            NSString *wt = s.worktreePath.length ? RealPath(s.worktreePath) : @"";
+            NSString *cwd = s.cwd.length ? RealPath(s.cwd) : @"";
+            if (AgentView::taskMatches(U8(real), U8(t.prompt), t.started, U8(wt), U8(cwd),
+                                       U8(s.name), s.started)) {
                 found = YES;
                 break;
             }
