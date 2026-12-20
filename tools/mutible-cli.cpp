@@ -28,10 +28,10 @@
 #include "SessionServer.h"
 #include "ShellIntegration.h"
 #include "SessionWeb.h"
-#ifdef __APPLE__
-#include "ProcessTable.h"
 #include "Settings.h"
 #include "WebOpenIn.h"
+#ifdef __APPLE__
+#include "ProcessTable.h"
 #endif
 #include <algorithm>
 #include <cerrno>
