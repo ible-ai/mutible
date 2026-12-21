@@ -135,6 +135,15 @@ static NSMutableSet<MCAcpProcess *> *EndingProcesses(void) {
     return YES;
 }
 
+- (BOOL)answer:(uint64_t)ask option:(const std::string &)optionId reason:(NSString *)reason {
+    if (_closed) return NO;
+    std::vector<std::string> lines;
+    if (!_pane->answer(ask, optionId, reason.UTF8String ?: "", lines)) return NO;
+    [self send:lines];
+    [self changed];
+    return YES;
+}
+
 - (void)cancel {
     if (_closed) return;
     [self send:_pane->cancel()];

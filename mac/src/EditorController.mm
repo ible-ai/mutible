@@ -167,6 +167,7 @@ MC_TAB_PROPERTY(BOOL, diffIsCommit, setDiffIsCommit)
     [self checkExternalChange];
     if (self.gitPanelVisible) [self.gitPanel refresh];
     [_agents windowBecameKey];
+    [self askedFilesMayHaveChanged];
 }
 // Another window or another app (editor.auto-save = focus-change).
 - (void)windowDidResignKey:(NSNotification *)note {
@@ -265,6 +266,8 @@ MC_TAB_PROPERTY(BOOL, diffIsCommit, setDiffIsCommit)
         item.state = [self conversationShown] ? NSControlStateValueOn : NSControlStateValueOff;
         return MCConversationValidateMenuItem(item);
     }
+    if (item.action == @selector(allowAgentRequest:) || item.action == @selector(denyAgentRequest:))
+        return [self validateAskCommand:item];
     if (item.action == @selector(toggleFindMatchCase:)) {
         item.state = _editorFind.matchCase ? NSControlStateValueOn : NSControlStateValueOff;
         return YES;

@@ -29,6 +29,10 @@
 //     PDF) and the page has the keyboard, or the pointer was last there: a
 //     scroll or a click in it, and no key since (PageZoom.h). Its keys are
 //     kept off its menu item as a tree command's are.
+// The keys that answer an agent's permission request (Cmd+Return and
+// Cmd+Delete) are kept off the menus the same way: they run while a request
+// waits and the conversation pane or its comparison has the keyboard, and
+// everywhere else each key is what it was.
 // A plain Control key with a letter or symbol goes to the terminal's grid
 // while it has the keyboard (Ctrl+G for nano), unless its command is Global.
 // A command scoped to one language (Toggle Task's Option+C in Markdown,
@@ -44,6 +48,10 @@ extern NSNotificationName const MCKeymapDidChangeNotification;
 // Commands::languageOfPath), or nil.
 @protocol MCKeymapLanguage
 - (NSString *)keymapLanguage;
+@optional
+// Whether a permission request of the agent waits for the user where the
+// keyboard is (Commands::When::Request).
+- (BOOL)askHasKeyboardAt:(NSResponder *)responder;
 @end
 
 @interface MCKeymap : NSObject

@@ -327,6 +327,10 @@ found through that list.
   The last hunk's choice sends the answer only after `lastChoiceGrace` (3 s;
   `sending`, the bar's Send Now), so a misclick can be pressed again and
   taken back; the bar's own buttons and closing the tab send at once.
+  A change an agent asks permission for (2026-12-21, `askPrompt`,
+  `onAsk`, `ConversationAsk.h`) has the bar with Allow and Deny instead:
+  the whole call, no gutter, any number of presses, and closing the tab
+  decides nothing (`tabClosed` answers only a `decisionPrompt`).
   GTK (2026-11-21): `mutible diff` opens the agents' diff preview tab
   (`Preview::AgentDiff`, kept by `--keep`, a double-click or Keep Open; a
   decision tab never is one), a rejected hunk's right rows keep only a trace

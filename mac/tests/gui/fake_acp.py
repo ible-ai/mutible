@@ -23,6 +23,14 @@ auth_required -32000 under --auth-fails), then for each prompt by its words:
             the message and end_turn;
   "hang":   a chunk "Working on it", then nothing until session/cancel,
             answered stopReason "cancelled";
+  "ask":    the permission requests in <dir>/ask.json, all at once: a list
+            of {"toolCall": {...}, "options": [...]} (agy's Allow and Deny
+            when not given). One allowed is carried out as agy does: its
+            diff is written to the file (the old text replaced where it
+            first is, or the whole new content), then "completed"; one
+            denied is "failed". When all are answered the turn ends, with a
+            chunk "Allowed." only if every one was allowed: agy ends a
+            denied turn with no words. session/cancel ends it "cancelled";
   anything else: a chunk "Done." and end_turn.
 It writes its pid to <dir>/pid, logs what it gets to <dir>/live.jsonl, and
 exits when its stdin closes (or on SIGTERM, as any process does).
@@ -54,6 +62,21 @@ def live(folder, auth_fails):
         update({"sessionUpdate": "agent_message_chunk", "messageId": "step-3",
                 "content": {"type": "text", "text": text}})
 
+    def carry_out(call):
+        for c in call.get("content", []):
+            if c.get("type") != "diff":
+                continue
+            text = c["newText"]
+            if "oldText" in c:
+                with open(c["path"], encoding="utf-8") as f:
+                    text = f.read().replace(c["oldText"], c["newText"], 1)
+            with open(c["path"], "w", encoding="utf-8") as f:
+                f.write(text)
+
+    asked = {}       # request id -> its tool call, waiting for an answer
+    asks = 0
+    asking = None    # the id of the prompt that asked, and whether any was denied
+    denied = False
     hanging = None   # the id of a prompt waiting for session/cancel
     sys.stderr.write("stand-in agent ready\n")
     sys.stderr.flush()
@@ -94,13 +117,44 @@ def live(folder, auth_fails):
                         "status": "completed"})
                 chunk(" from the stand-in.")
                 send({"id": mid, "result": {"stopReason": "end_turn"}})
+            elif text == "ask":
+                with open(os.path.join(folder, "ask.json"), encoding="utf-8") as f:
+                    wanted = json.load(f)
+                asking, denied = mid, False
+                for w in wanted:
+                    asks += 1
+                    call = dict(w["toolCall"], toolCallId="ask_%d" % asks, status="pending")
+                    update(dict(call, sessionUpdate="tool_call"))
+                    asked[str(asks)] = call
+                    send({"id": str(asks), "method": "session/request_permission", "params": {
+                        "sessionId": sid, "toolCall": call, "options": w.get("options", [
+                            {"optionId": "allow", "name": "Allow", "kind": "allow_once"},
+                            {"optionId": "deny", "name": "Deny", "kind": "reject_once"}])}})
             elif "hang" in text:
                 chunk("Working on it")
                 hanging = mid
             else:
                 chunk("Done.")
                 send({"id": mid, "result": {"stopReason": "end_turn"}})
+        elif method is None and mid in asked:
+            call = asked.pop(mid)
+            option = msg.get("result", {}).get("outcome", {}).get("optionId", "")
+            ok = option.startswith("allow")
+            if ok:
+                carry_out(call)
+            denied = denied or not ok
+            update({"sessionUpdate": "tool_call_update", "toolCallId": call["toolCallId"],
+                    "status": "completed" if ok else "failed"})
+            if not asked and asking is not None:
+                if not denied:
+                    chunk("Allowed.")
+                send({"id": asking, "result": {"stopReason": "end_turn"}})
+                asking = None
         elif method == "session/cancel":
+            if asking is not None:
+                send({"id": asking, "result": {"stopReason": "cancelled"}})
+                asking = None
+                asked.clear()
             if hanging is not None:
                 send({"id": hanging, "result": {"stopReason": "cancelled"}})
                 hanging = None

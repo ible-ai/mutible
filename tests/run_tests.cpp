@@ -11956,6 +11956,7 @@ static void testMultiCaretOccurrences() {
 #include "antigravity_review_tests.inc"
 #include "acp_tests.inc"
 #include "acp_pane_tests.inc"
+#include "acp_ask_tests.inc"
 #include "antigravity_sessions_tests.inc"
 #include "antigravity_usage_tests.inc"
 #include "usage_tests.inc"
@@ -12219,6 +12220,7 @@ int main() {
     testAntigravityReview();
     testAcp();
     testAcpPane();
+    testAcpAsk();
     testAntigravitySessions();
     testAntigravityUsage();
     testIdeLink();

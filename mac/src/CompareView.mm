@@ -182,6 +182,26 @@ static CGFloat MCCompareRowHeight() {
     [self prepare];
     return _hunks.size();
 }
+- (void)setAskPrompt:(NSString *)s {
+    if ([s isEqualToString:_askPrompt]) return;
+    _askPrompt = [s copy];
+    [self changed];
+}
+- (void)setAskAllowTitle:(NSString *)s {
+    if ([s isEqualToString:_askAllowTitle]) return;
+    _askAllowTitle = [s copy];
+    [self changed];
+}
+- (void)setAskDenyTitle:(NSString *)s {
+    if ([s isEqualToString:_askDenyTitle]) return;
+    _askDenyTitle = [s copy];
+    [self changed];
+}
+- (void)setAskReady:(BOOL)ready {
+    if (ready == _askReady) return;
+    _askReady = ready;
+    [self changed];
+}
 - (NSInteger)decisionOfHunk:(NSUInteger)hunk {
     [self prepare];
     return hunk < _choices.size() ? _choices[hunk] : 0;
@@ -525,12 +545,20 @@ static const CGFloat kHunkGutterWidth = 46, kHunkButton = 17;
 // choice, the hunks still undecided.
 - (void)acceptChange:(id)sender {
     (void)sender;
+    if (self.comparison.askPrompt.length) {
+        if (self.comparison.onAsk) self.comparison.onAsk(YES);
+        return;
+    }
     if (self.comparison.sending) [self.comparison sendNow];   // Send Now
     else [self.comparison decideRest:YES];
 }
 - (void)rejectChange:(id)sender {
     (void)sender;
     MCComparison *c = self.comparison;
+    if (c.askPrompt.length) {
+        if (c.onAsk) c.onAsk(NO);
+        return;
+    }
     if (c.hunksDecided) [c decideRest:NO];
     else [c decide:NO];
 }
@@ -548,12 +576,23 @@ static const CGFloat kHunkGutterWidth = 46, kHunkButton = 17;
 // The bar's words and buttons for the comparison's decision.
 - (void)showDecision {
     MCComparison *c = self.comparison;
-    const BOOL wanted = c.decisionPrompt.length > 0;
+    const BOOL asks = c.askPrompt.length > 0;
+    const BOOL wanted = asks || c.decisionPrompt.length > 0;
     const BOOL gutter = [self hunkButtonsWanted];
     const BOOL changed = self.decisionBar.hidden == wanted || self.hunkGutter.hidden == gutter;
     self.decisionBar.hidden = !wanted;
     self.hunkGutter.hidden = !gutter;
-    if (wanted) {
+    _acceptButton.enabled = !asks || c.askReady;
+    if (asks) {
+        self.decisionLabel.stringValue = c.askPrompt;
+        self.decisionLabel.toolTip = c.askPrompt;
+        _acceptButton.hidden = c.askAllowTitle.length == 0;
+        _rejectButton.hidden = c.askDenyTitle.length == 0;
+        _acceptButton.title = c.askAllowTitle ?: @"";
+        _rejectButton.title = c.askDenyTitle ?: @"";
+        _acceptButton.toolTip = @"Allow the whole change";
+        _rejectButton.toolTip = @"Deny the whole change";
+    } else if (wanted) {
         NSString *text = c.decisionPrompt;
         const NSUInteger n = c.hunkCount;
         NSUInteger yes = 0, no = 0;

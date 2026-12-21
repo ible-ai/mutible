@@ -46,6 +46,7 @@
 #import "SourceStorage.h"
 #import "AgentNotes.h"
 #import "CompareView.h"
+#import "ConversationAsk.h"
 #import "FileViewers.h"
 #include "TabSessions.h"
 #include "Backups.h"
@@ -1232,7 +1233,7 @@ extern NSUInteger MCDiskFromHostNotices;
 
 // EditorController+Conversation.mm: the Antigravity Conversation pane, in
 // the browser's place (the side slot).
-@interface EditorController (ConversationPrivate)
+@interface EditorController (ConversationPrivate) <MCConversationAskHost>
 - (BOOL)conversationPaneMade;
 // On show in the side slot (wanted, and no browser shown over it).
 - (BOOL)conversationShown;
@@ -1244,6 +1245,13 @@ extern NSUInteger MCDiskFromHostNotices;
 - (void)layoutConversationIn:(NSRect)rect shown:(BOOL)shown;
 - (void)applyConversationColors;
 - (void)closeConversation;
+// A permission request waits and the pane, or the comparison it opened, has
+// the keyboard; a text field other than the reason's never counts.
+- (BOOL)askHasKeyboardAt:(NSResponder *)responder;
+- (BOOL)validateAskCommand:(NSMenuItem *)item;
+// A tab was edited or saved, or the window became key: an edit that waits
+// is placed again if its file changed.
+- (void)askedFilesMayHaveChanged;
 @end
 
 // EditorController+PageSide.mm: Open Preview to the Side for LaTeX and HTML files.

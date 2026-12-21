@@ -1034,6 +1034,7 @@ static const CGFloat kDividerGrabSlop = 5;
     [self reloadTabStrip];   // the dots on the tabs
     [self updateSavedStatus];
     if (self.hintsVisible) [self updateHints];
+    [self askedFilesMayHaveChanged];
     [self scheduleBackups];   // dirty may have changed either way
     [self scheduleAutoSave];
 }
