@@ -598,6 +598,62 @@ under ~/.gemini; fixtures in `tests/fixtures/antigravity/acp` and
 - Trap: a PreToolUse hook's `"allow"` is not an approval; only
   `"auto_approve"` skips agy's own prompt.
 
+## The ACP client (phase 2, option A; PR 1, 2026-12-21)
+
+The owner chose option A: an agent conversation in a pane of mutible's
+own, over the Agent Client Protocol. The plan, its PRs and the UI choices
+waiting for the owner are in `.grades/agy-editor-connection.md`, "Phase 2
+plan (option A)". PR 1 is the client with no UI:
+
+- **Core** `AcpClient.{h,cpp}` and `AcpConversation.{h,cpp}` (`acp:*`, in
+  `tests/acp_tests.inc`), tool-neutral (Claude Code through an adapter
+  and Gemini CLI speak it too). `Acp::LineSplitter` frames stdout (64 MB a
+  line at most, a longer one dropped whole); `Acp::Client` makes the
+  requests (initialize, session/new, load, resume, list, prompt, the
+  session/cancel notification, set_mode, set_model, set_config_option),
+  keeps the table of those awaiting an answer, feeds session/update into
+  each session's `Acp::Conversation`, and holds permission requests until
+  `answerPermission`. It offers no fs and no terminal, and answers
+  fs/*, terminal/* and any other request it lacks with -32601 at once.
+  The conversation joins message and thought chunks by messageId **within
+  a turn** (Trap: agy's ids, "step-3", come again in later turns), contiguous
+  chunks without one, and applies tool-call updates field by field
+  (content replaced whole); an unknown update kind is counted
+  (`ignoredKinds`) and never fatal. `Acp::launchLine(kind, agentCommand)`
+  is `exec <the program agent.command names> <AgentHarness::acpArguments>`:
+  never a program name written in (an employer's build of agy has
+  another name); `acpArguments` is `{"acp"}` for Antigravity and empty
+  for Claude Code. A TODO there names `AgentHarness::programPathOf`, which
+  the change making the harness generic may rename.
+- **Tests** replay every recorded `agy acp` session
+  (`tests/fixtures/antigravity/acp/*`, `hooks/*-acp`): each line the probe
+  sent is made again with the client's own calls and must equal it (agy
+  accepted those), each line agy sent is received, and the conversation
+  is checked against what the run did.
+- **Recorded for this PR** (agy 1.6.1, `agy acp --sandbox --gemini-dir
+  <scratch>`, nothing under ~/.gemini): `acp/cancel-config-list.jsonl`
+  (set_config_option answers the options; set_model answers `{}` and
+  sends config_option_update; a turn cancelled at its permission request,
+  answered "cancelled", fails the call as "user denied permission" and
+  ends `stopReason: "cancelled"`, as does one cancelled mid-answer, its
+  text kept; session/list's shape) and `acp/load-resume.jsonl`
+  (session/load in a new process replays user_message_chunk without ids,
+  the finished tool call and agent_message_chunk, then answers the modes,
+  models and options; no thoughts, no title; session/resume replays
+  nothing and sends the title).
+- **Mac** `AcpProcess.{h,mm}` (`MCAcpProcess`): `/bin/zsh -l -c <line>` in
+  the folder with the inline agent's environment, stdout framed on a
+  queue of its own and delivered a batch at a time on the main thread,
+  writes on a serial queue (F_SETNOSIGPIPE on its stdin), the last 16 KB
+  of stderr, `onExit` after the last line, `closeInput`, `stop` (SIGTERM,
+  then SIGKILL). Not wired to any UI yet.
+- Checked by `make guitest SUITES=acp`: a stand-in agent under another
+  name (`mac/tests/gui/fake_acp.py`, replaying read-edit.jsonl with the
+  client's own ids) started from agent.harness = antigravity and its
+  agent.command, the client driven through both turns and the permission
+  (allowed), a 3 MB line whole, closing stdin ends it, `stop` ends one
+  that ignores it (status 143).
+
 ## The Claude Code IDE link (Mac, agent.ide-link)
 
 Claude Code's `/ide` answered per window, as VS Code's extension does. Off by
@@ -964,6 +1020,7 @@ text is in place in its section.
 - Agent harnesses: Trap: agy refuses a bare argument ("Prompts are read only from -p/--print, -i/--prompt-interactive, or stdin"), so a task's first prompt goes after `-i`, and `-p` takes the prompt as its value; nothing in agy 1.1.22 makes one run read-only.
 - Antigravity's sessions in the Agents panel: Trap: agy's tool arguments in transcript.jsonl are JSON inside JSON strings; read one without the second decode and a path keeps its quotes, and a file never matches.
 - An editor connection for Antigravity: Trap: a PreToolUse hook's `"allow"` is not an approval; only `"auto_approve"` skips agy's own prompt.
+- The ACP client: Trap: agy's messageIds ("step-3") come again in later turns, so join chunks by id only within a turn, or a new answer is appended to an old one.
 - The waiting dots with Antigravity: Trap: agy has no hook event for a permission prompt, and Stop carries no reply, so with agy a session at a permission prompt shows no dot and a turn that ends by asking in prose shows done; say so wherever the dots are offered for it.
 - The plan usage forecast (Mac, A13, 2026-11-18): Trap: the status line runs every few seconds, so `mutible statusline` is handled before the command line's parse and reads no more than the last 512 bytes of its log.
 - The agent workspace (Mac): Trap: two attributed strings with text blocks never compare equal unless they hold the same `NSTextBlock` objects, so compare the data a part was made from, not its text.

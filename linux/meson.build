@@ -115,6 +115,9 @@ core_sources = [
   core_dir / 'ClaudeHooks.cpp',
   core_dir / 'AntigravityHooks.cpp',
   core_dir / 'AntigravityReview.cpp',
+  # The Agent Client Protocol's client (AcpClient.h); no GTK code uses it yet.
+  core_dir / 'AcpConversation.cpp',
+  core_dir / 'AcpClient.cpp',
   core_dir / 'ClaudeUsage.cpp',
   core_dir / 'ClaudeStatusLine.cpp',
   core_dir / 'AttentionBoard.cpp',
@@ -598,7 +601,7 @@ endforeach
 port_tests = executable('mutible-linux-tests',
   sources : ['tests/run_tests.cpp', 'src/ThemeCss.cpp',
              core_dir / 'SyntaxHighlighter.cpp', core_dir / 'Settings.cpp',
-             core_dir / 'AgentHarness.cpp',
+             core_dir / 'AgentHarness.cpp', core_dir / 'Json.cpp',
              core_dir / 'LineComments.cpp', core_dir / 'AutoIndent.cpp',
              'src/PageWords.cpp',
              core_dir / 'LatexDoc.cpp', core_dir / 'SyncTex.cpp',

@@ -23,6 +23,7 @@
 #pragma once
 
 #include <string>
+#include <vector>
 
 namespace AgentHarness {
 
@@ -133,5 +134,12 @@ bool isAgentProgramPath(Kind kind, const std::string &path);
 // The folder its transcripts are under, from the home folder:
 // <home>/.claude/projects, <home>/.gemini/antigravity-cli/brain. Read only.
 std::string transcriptRoot(Kind kind, const std::string &home);
+
+// ---- its Agent Client Protocol server (AcpClient.h)
+// The words after the program that start an ACP server on stdio: {"acp"}
+// for Antigravity (`agy acp`, checked against 1.6.1), none for Claude Code,
+// which has no ACP server of its own. Acp::launchLine puts them after the
+// program agent.command names.
+std::vector<std::string> acpArguments(Kind kind);
 
 }  // namespace AgentHarness
