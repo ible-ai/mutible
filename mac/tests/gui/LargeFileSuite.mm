@@ -62,6 +62,14 @@ void WriteLog(NSString *path, size_t bytes) {
 
 BOOL FullPerf() { return NSProcessInfo.processInfo.environment[@"MC_GUI_FULL_PERF"].length > 0; }
 
+// Whether a text ends with `end`, reading no more than that of it. A
+// -hasSuffix: that is false searches an MCPieceString backwards whole: 300 ms
+// of CPU at 22 MB, on each poll of a wait.
+BOOL EndsWith(NSString *text, NSString *end) {
+    return text.length >= end.length &&
+           [[text substringFromIndex:text.length - end.length] isEqualToString:end];
+}
+
 // The character at the top left of the editor's visible rect.
 NSUInteger TopCharacter(NSTextView *tv) {
     const NSRect v = tv.visibleRect;
@@ -787,7 +795,7 @@ MC_GUI_SUITE(large_file) {
         appendAt = MCGuiNowMs();
     });
     MCGuiWait(@"the appended lines in the tab on show", 10, ^BOOL {
-        return [tv.string hasSuffix:@"APPENDED-3 last\n"];
+        return EndsWith(tv.string, @"APPENDED-3 last\n");
     });
     MCGuiStep(@"put at the end: the caret kept, the view following the end", ^{
         const double cpu = MCGuiThreadCpuMs() - appendCpu;
@@ -815,10 +823,15 @@ MC_GUI_SUITE(large_file) {
         MCGuiNote(@"the last line at y %.0f, the pane %@", NSMinY(r), NSStringFromRect(tv.visibleRect));
         GCHECK(NSIntersectsRect(r, tv.visibleRect));
         GCHECK_EQ_STR(tv.undoManager.undoActionName, @"Reload from Disk");
-        // Reading and diffing the whole 22 MB, as a reload does, costs far
-        // more; an append is a few milliseconds of it, the rest the run
-        // loop's other work after the change (the tree's FSEvents).
-        GCHECK_TIME(cpu, 250, @"three lines appended to a 22 MB log on show");
+        // Measured 2026-12-21: the append and all the run loop does after it
+        // cost 2 to 5 ms (7.8 under `taskpolicy -b`, an efficiency core);
+        // reading the file whole again, reloadCleanTab:, costs 125 ms (615
+        // ms on an efficiency core), and one pass over the text near that.
+        // So 25 ms passes an append on a slow core and fails anything that
+        // reads the whole text. The bound was 250 until then, and every run
+        // where the wait polled before the append landed spent 300 ms
+        // in the poll's -hasSuffix: (EndsWith above), not in the app.
+        GCHECK_TIME(cpu, 25, @"three lines appended to a 22 MB log on show");
     });
     MCGuiStep(@"scrolled away from the end, another line appended", ^{
         tv.selectedRange = NSMakeRange(1000, 0);
@@ -834,7 +847,7 @@ MC_GUI_SUITE(large_file) {
         }
     });
     MCGuiWait(@"the fourth line in the tab", 10, ^BOOL {
-        return [tv.string hasSuffix:@"APPENDED-4 more\n"];
+        return EndsWith(tv.string, @"APPENDED-4 more\n");
     });
     MCGuiStep(@"the view and the caret stay; undo takes the line back", ^{
         MCGuiNote(@"the top %lu then %lu, at y %.0f then %.0f", (unsigned long)keptTop,
