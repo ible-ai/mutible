@@ -8,8 +8,9 @@
 // Two harnesses:
 //
 // - Claude Code (`claude`), what mutible was written for: every feature.
-// - Google's Antigravity CLI (`agy`, written against 1.1.22 and checked
-//   again against 1.6.1's --help, its embedded docs and real runs):
+// - Google's Antigravity CLI (`agy` by default, written against 1.1.22
+//   and checked again against 1.6.1's --help, its embedded docs and real
+//   runs):
 //   tasks, Request a Change, the inline agent, @-mentions, the waiting dots
 //   (its hooks, AntigravityHooks.h), the Agents panel's sessions and
 //   Evidence pages (AntigravitySessions.h), and the plan usage (`agy usage
@@ -20,6 +21,17 @@
 // goes by the program agent.command (develop.command for Request a Change)
 // names, so `agent.command = agy` is enough. With agent.harness set and no
 // command, the command is the harness's own program.
+//
+// The program is never assumed to be called `agy` or `claude`: an
+// Antigravity-compatible tool under another name (a full path, a wrapper
+// with arguments, a build named otherwise) works with `agent.harness =
+// antigravity` and that name in agent.command. Everything that runs the
+// tool runs the configured command line, or programPath() of it for a
+// subcommand; everything that recognises it in a terminal takes the
+// configured program's name as well as the default (startsAgent,
+// isAgentProgramPath, Settings::agentProgramNames). info(kind).program is
+// only the default, used when no command is set. auto recognises only the
+// default names, so another name needs agent.harness.
 #pragma once
 
 #include <string>
@@ -44,7 +56,8 @@ std::string programOf(const std::string &commandLine);
 // The same word as written, its path kept ("/opt/bin/agy", "~/bin/agy").
 std::string programPathOf(const std::string &commandLine);
 
-// The harness a command line starts: Antigravity for `agy`, else Claude
+// The harness a command line starts: Antigravity for `agy` (the default
+// name only: another name is Antigravity's by agent.harness), else Claude
 // Code (the default for anything it does not know, as before).
 Kind kindOfCommand(const std::string &commandLine);
 // The harness in use: the choice, or for auto the command's.
@@ -52,6 +65,24 @@ Kind resolve(Choice choice, const std::string &commandLine);
 // The program run when no command is set: "agy" for Antigravity, else
 // "claude".
 const char *defaultProgram(Choice choice);
+
+// ---- the program: the one source for running and recognising the tool
+// The program a harness runs, from the configured command line (pass
+// Settings::agentCommand(), or developCommand() for Request a Change, with
+// the matching agentKind() or developKind()): the line's program word as
+// written, its path kept and its arguments, variables and wrappers such as
+// env or exec dropped ("/opt/corp/bin/jetski" for "FOO=1
+// /opt/corp/bin/jetski --model x", "~/bin/agy" for "~/bin/agy -c"), or
+// info(kind).program ("agy", "claude") when the line names none. Use it to
+// run one of the tool's own subcommands (`<program> usage --json`,
+// `<program> acp`), which take none of the session's flags; a session
+// itself runs the whole command line (inlineShellLine, withFirstPrompt).
+// Settings::agentProgramPath() is this for agent.command. Not quoted, and a
+// leading ~/ is left for the caller (a shell) to expand.
+std::string programPath(Kind kind, const std::string &commandLine);
+// Its base name ("jetski"): what a process or a typed line is recognised
+// by.
+std::string programName(Kind kind, const std::string &commandLine);
 
 struct Info {
     Kind kind;
@@ -123,17 +154,31 @@ std::string withFirstPrompt(Kind kind, const std::string &command, const std::st
 std::string continueCommand(Kind kind, const std::string &command);
 
 // ---- seeing it in a terminal
+// `names` are the configured programs' base names
+// (Settings::agentProgramNames(kind)), recognised beside info(kind).program.
 // Does a typed command line (633;E's text) start it?
-bool startsAgent(Kind kind, const std::string &commandLine);
-// Is this executable (proc_pidpath of the foreground process) it?
-bool isAgentProgramPath(Kind kind, const std::string &path);
+bool startsAgent(Kind kind, const std::string &commandLine,
+                 const std::vector<std::string> &names = {});
+// Is this executable (proc_pidpath of the foreground process) it? A wrapper
+// script that runs a binary of another name is seen only by its typed line.
+bool isAgentProgramPath(Kind kind, const std::string &path,
+                        const std::vector<std::string> &names = {});
 
 // ---- @-mentions: IdeLink::mentionText(kind, ...), beside Claude Code's.
 
 // ---- where it keeps things (for the changes that read them)
-// The folder its transcripts are under, from the home folder:
-// <home>/.claude/projects, <home>/.gemini/antigravity-cli/brain. Read only.
-std::string transcriptRoot(Kind kind, const std::string &home);
+// Antigravity's data folder (agy's --gemini_dir, ~/.gemini), from the
+// setting agent.antigravity-home as written: "" or "auto" for
+// <home>/.gemini, a leading ~ expanded with `home`, trailing slashes
+// dropped. Its antigravity-cli folder (AntigravitySessions::cliDir) and
+// config/hooks.json (AntigravityHooks::hooksPath) are derived from it.
+// Settings::antigravityHome(home) is this for the setting.
+std::string antigravityHome(const std::string &setting, const std::string &home);
+// The folder its transcripts are under: <home>/.claude/projects, or
+// <antigravity home>/antigravity-cli/brain (`antigravityHome`, "" for
+// <home>/.gemini). Read only.
+std::string transcriptRoot(Kind kind, const std::string &home,
+                           const std::string &antigravityHome = "");
 
 // ---- its Agent Client Protocol server (AcpClient.h)
 // The words after the program that start an ACP server on stdio: {"acp"}

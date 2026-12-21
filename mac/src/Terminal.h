@@ -54,9 +54,10 @@ extern NSNotificationName const MCTerminalDidCloseNotification;
 // it started (an alias). What offers the waiting dots listens
 // (ClaudeHooksOffer.h).
 extern NSNotificationName const MCTerminalClaudeDidStartNotification;
-// The same for Antigravity's `agy` (AgentHarness::startsAgent, or its
-// binary in the foreground): what offers its hooks listens
-// (AntigravityHooksOffer.h).
+// The same for Antigravity (AgentHarness::startsAgent, or its binary in the
+// foreground): `agy`, or the program agent.command or develop.command
+// names while the harness is Antigravity (Settings::agentProgramNames).
+// What offers its hooks listens (AntigravityHooksOffer.h).
 extern NSNotificationName const MCTerminalAntigravityDidStartNotification;
 
 @class MCSessionTermPlace, MCSessionLinkRef;
@@ -119,8 +120,10 @@ extern NSNotificationName const MCTerminalAntigravityDidStartNotification;
 // Claude Code holds the terminal: the command running is `claude`
 // (ClaudeHooks::startsClaude), or the foreground process is its binary.
 @property(nonatomic, readonly) BOOL runsClaudeCode;
-// The same for Antigravity's `agy` (AgentHarness::startsAgent and
-// isAgentProgramPath), for an @-mention typed into its prompt.
+// The same for Antigravity (AgentHarness::startsAgent and
+// isAgentProgramPath: `agy`, or the configured program), for an @-mention
+// typed into its prompt. Both also take the program agent.command names
+// while its harness is theirs.
 @property(nonatomic, readonly) BOOL runsAntigravity;
 // When the user last typed or pasted into it (MCTerminalUserDidType), in
 // NSDate's reference seconds; 0 when never.

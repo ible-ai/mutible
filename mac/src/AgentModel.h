@@ -20,8 +20,9 @@
 // Where Claude Code's files are: $MUTIBLE_CLAUDE_PROJECTS, else
 // ~/.claude/projects; $MUTIBLE_CLAUDE_TMP, else /private/tmp/claude-<uid>
 // (the GUI checks point both at scratch copies of tests/fixtures/claude).
-// Antigravity's (agy's) sessions are listed beside them, from
-// $MUTIBLE_ANTIGRAVITY_DIR, else ~/.gemini/antigravity-cli: its
+// Antigravity's sessions are listed beside them, from
+// $MUTIBLE_ANTIGRAVITY_DIR, else the antigravity-cli folder in
+// agent.antigravity-home (~/.gemini by default; followed when it changes): its
 // conversation_summaries.db, opened read-only, and its brain folder's
 // transcripts (AntigravitySessions.h). Its folder is watched with the others.
 #import <Cocoa/Cocoa.h>
@@ -112,7 +113,7 @@ extern NSNotificationName const MCAgentModelWorktreesDidChangeNotification;   //
 @property(nonatomic, readonly, copy) NSString *projectsDir, *tmpRoot, *antigravityDir;
 @property(nonatomic, readonly) BOOL loaded;            // the first refresh has finished
 @property(nonatomic, readonly) BOOL projectsMissing;   // the transcripts folder is not there
-@property(nonatomic, readonly) BOOL antigravityMissing;   // nor ~/.gemini/antigravity-cli
+@property(nonatomic, readonly) BOOL antigravityMissing;   // nor antigravityDir
 // Top-level sessions newest first, their subagents nested (R2.5, R2.7).
 @property(nonatomic, readonly, copy) NSArray<MCAgentWork *> *sessions;
 @property(nonatomic, readonly) NSUInteger sessionCount;   // with the subagents

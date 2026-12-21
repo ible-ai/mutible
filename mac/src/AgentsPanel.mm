@@ -439,7 +439,7 @@ static NSString *TaskDetailOf(MCAgentTask *t, NSDate *now) {
 // read on each reload (the model's changes and the 30 s timer). It offers
 // the agent's own (agent.harness, AgentHarness.h): Claude Code's settings,
 // or Antigravity's hooks file (AntigravityHooksOffer.h). The plan usage
-// shows for both (UsageView.h: Claude Code's forecast, or agy's figures).
+// shows for both (UsageView.h: Claude Code's forecast, or Antigravity's figures).
 - (void)updateHooksLine {
     const AgentHarness::Kind kind = [AppSettings shared].settings.agentKind();
     const AgentHarness::Info &agent = AgentHarness::info(kind);
@@ -449,9 +449,9 @@ static NSString *TaskDetailOf(MCAgentTask *t, NSDate *now) {
     const BOOL hideUsage = !agent.planUsage;
     _hooks.toolTip = antigravity
         ? @"Adds a hook to Antigravity's hooks file, after showing you what it adds, so a "
-           "terminal's tab gets a green dot when its agy session has finished and an orange one "
-           "while it asks you a question or for more permission. agy has no event for the prompt "
-           "it shows before running a tool, so that wait shows no dot."
+           "terminal's tab gets a green dot when its Antigravity session has finished and an "
+           "orange one while it asks you a question or for more permission. Antigravity has no "
+           "event for the prompt it shows before running a tool, so that wait shows no dot."
         : @"Adds a hook to Claude Code's settings, after showing you what it adds, so "
            "a terminal's tab gets an orange dot while its session waits for you.";
     if (_hooks.hidden == hide && _usage.hidden == hideUsage) return;

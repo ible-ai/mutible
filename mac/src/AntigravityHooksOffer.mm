@@ -15,7 +15,7 @@
 
 NSString *const MCAntigravityHooksOfferKey = @"antigravity-hooks";
 
-// What agy cannot report, said wherever the dots are offered.
+// What Antigravity cannot report, said wherever the dots are offered.
 static NSString *const kNoPermissionEvent =
     @"Antigravity has no hook event for the prompt it shows before running a tool, so a session "
      "waiting there shows no dot, and a turn that ends by asking in its reply shows as finished.";
@@ -27,7 +27,8 @@ static NSString *HNS(const std::string &s) {
 static std::string HU8(NSString *s) { return s.UTF8String ? std::string(s.UTF8String) : ""; }
 
 NSString *MCAntigravityHooksPath(void) {
-    return HNS(AntigravityHooks::hooksPath(HU8(MCEnvironment()[@"HOME"] ?: NSHomeDirectory())));
+    const std::string home = HU8(MCEnvironment()[@"HOME"] ?: NSHomeDirectory());
+    return HNS(AntigravityHooks::hooksPath([AppSettings shared].settings.antigravityHome(home)));
 }
 
 NSString *MCAntigravityHooksCommand(void) {
@@ -128,7 +129,7 @@ void MCInstallAntigravityHooks(NSWindow *window, void (^done)(BOOL installed)) {
     NSAlert *ask = [[NSAlert alloc] init];
     ask.messageText = @"Add mutible's hook to Antigravity's hooks file?";
     ask.informativeText = [NSString stringWithFormat:
-        @"This adds the hook below, \"%s\", to %@: agy's %@ events then run `%@`, which marks the "
+        @"This adds the hook below, \"%s\", to %@: Antigravity's %@ events then run `%@`, which marks the "
          "mutible terminal a session runs in when it has finished its turn or asks you a "
          "question or for more permission. %@ Your own hooks stay as they are, the file is backed up first, and mutible "
          "> Remove Antigravity Hooks… takes it out again.",
@@ -159,7 +160,7 @@ void MCInstallAntigravityHooks(NSWindow *window, void (^done)(BOOL installed)) {
             NSString *backup = r.backup.empty() ? @"It is a new file, so there was nothing to back up."
                 : [NSString stringWithFormat:@"The file as it was is in %@.", Tilde(HNS(r.backup))];
             told = Notice(@"The hook is on",
-                          [NSString stringWithFormat:@"Written to %@. %@ agy sessions started from "
+                          [NSString stringWithFormat:@"Written to %@. %@ Antigravity sessions started from "
                                                       "now on in mutible's terminals mark their "
                                                       "tabs: orange while one asks you a question "
                                                       "or for more permission, green when its "
@@ -199,7 +200,7 @@ void MCRemoveAntigravityHooks(NSWindow *window, void (^done)(BOOL installed)) {
     NSAlert *ask = [[NSAlert alloc] init];
     ask.messageText = @"Remove mutible's hook from Antigravity's hooks file?";
     ask.informativeText = [NSString stringWithFormat:
-        @"This takes \"%s\" out of %@, after a backup; every other hook stays as it is. agy "
+        @"This takes \"%s\" out of %@, after a backup; every other hook stays as it is. Antigravity "
          "sessions then no longer mark mutible's terminals.%@",
         AntigravityHooks::kHookName, Tilde(path),
         plan.empty ? @" Nothing else is in the file, so it is removed." : @""];
@@ -276,11 +277,11 @@ BOOL MCOfferAntigravityHooksForTerminal(TerminalView *terminal) {
     [bar showMessage:@"mutible can show which Antigravity session has finished or asks you something."
                  tip:[NSString stringWithFormat:
                          @"A hook in Antigravity's hooks file then puts a green dot on a "
-                          "terminal's tab when its agy session has finished its turn, and an "
+                          "terminal's tab when its Antigravity session has finished its turn, and an "
                           "orange one while it asks you a question or for more permission. %@ Turn On shows what goes "
-                          "into ~/.gemini/config/hooks.json before anything is written. Not Now "
+                          "into %@ before anything is written. Not Now "
                           "stops this offer; mutible > Install Antigravity Hooks… keeps it.",
-                         kNoPermissionEvent]
+                         kNoPermissionEvent, Tilde(MCAntigravityHooksPath())]
               button:@"Turn On…"
                 mute:@"Not Now"
                close:@"Close (it stays closed until mutible starts again)"];

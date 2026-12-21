@@ -215,11 +215,14 @@ goes here first, with tests; the GUI only displays it.
 - Agent work: `AgentTranscript`, `AgentIndex`, `AgentEvidence`, `AgentView`,
   `AgentTask` (New Agent Task's names, worktree place and command line),
   `AgentHarness` (which agent CLI: Claude Code or Antigravity's `agy`,
-  agent.harness; its lines, inline flags, prompt note and capability flags;
+  agent.harness; the program from the configured command, `programPath`
+  and `programName`, and Antigravity's data folder, `antigravityHome`;
+  its lines, inline flags, prompt note and capability flags;
   the stream parser for each is `InlineAgent::Stream(kind)`),
   `AntigravityHooks` (the waiting dots from agy's hooks: its hook input,
   what each event means, the `mutible-waiting-dots` entry merged into and
-  taken out of ~/.gemini/config/hooks.json; ClaudeHooks' file I/O),
+  taken out of config/hooks.json in agent.antigravity-home, ~/.gemini by
+  default; ClaudeHooks' file I/O),
   `AntigravityReview` (a prototype, not yet used by the app: agy's
   edit_file and write_file calls read from a PreToolUse hook, the file's
   text after them, and the hook's answer once the user decided),

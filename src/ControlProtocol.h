@@ -130,10 +130,12 @@ struct CliCommand {
     // notify --from-hook: the arguments come from stdin and the environment
     // (ClaudeHooks::notifyArgsFromHook), and nothing is ever reported.
     bool fromHook = false;
-    // notify --from-agy-hook: the same for Antigravity's hooks
-    // (AntigravityHooks::notifyArgsFromHook); fromHook is set too, and the
-    // command prints AntigravityHooks::kHookReply whatever happens.
-    bool fromAgyHook = false;
+    // notify --from-antigravity-hook (or --from-agy-hook, its spelling in
+    // hooks mutible 1.6.37 and earlier installed): the same for
+    // Antigravity's hooks (AntigravityHooks::notifyArgsFromHook); fromHook
+    // is set too, and the command prints AntigravityHooks::kHookReply
+    // whatever happens.
+    bool fromAntigravityHook = false;
     // hooks --print or --install: "print" or "install", run by the command
     // line itself (no mutible is asked).
     std::string hooksAction;

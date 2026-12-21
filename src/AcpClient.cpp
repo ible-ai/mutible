@@ -156,13 +156,11 @@ std::string launchLine(AgentHarness::Kind kind, const std::string &agentCommand,
                        const std::vector<std::string> &extra) {
     const std::vector<std::string> words = AgentHarness::acpArguments(kind);
     if (words.empty()) return "";
-    // TODO(harness-generic): the program is the one agent.command names, read
-    // by AgentHarness::programPathOf, the resolution the rest of the harness
-    // uses (Settings::agentCommand() falls back to the harness's own default
-    // program). The change making the harness's program and data folders
-    // generic may rename that function; follow it here. Never a program name
-    // written in: an employer's build of agy runs under another name.
-    const std::string program = AgentHarness::programPathOf(agentCommand);
+    // The program agent.command names, by the harness's one resolution
+    // (AgentHarness::programPath, the harness's default program when the line
+    // names none). Never a program name written in: an employer's build of
+    // agy runs under another name.
+    const std::string program = AgentHarness::programPath(kind, agentCommand);
     if (program.empty()) return "";
     std::string line = "exec ";
     if (program.size() > 2 && program[0] == '~' && program[1] == '/')

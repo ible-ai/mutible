@@ -104,7 +104,10 @@ extern const char *const kHookReply;   // "{}\n"
 
 // ------------------------------------------------------- the configuration
 // The command each hook runs.
-extern const char *const kCommand;   // "mutible notify --from-agy-hook"
+extern const char *const kCommand;   // "mutible notify --from-antigravity-hook"
+// mutible 1.6.37 and earlier installed "mutible notify --from-agy-hook",
+// which the CLI still takes and isOurCommand still counts as ours, so such
+// a hook is installed as it stands and never offered again for its name.
 // The name of mutible's hook in the file: the one key it adds, and the one
 // removeHook() takes away.
 extern const char *const kHookName;   // "mutible-waiting-dots"
@@ -118,10 +121,11 @@ const std::vector<std::string> &events();
 // {"type": "command", "command": <command>, "timeout": 10}.
 Json configuration(const std::string &command);
 // The command to install: kCommand, or the launcher's quoted path then
-// " notify --from-agy-hook" (ClaudeHooks::commandFor's rule).
+// " notify --from-antigravity-hook" (ClaudeHooks::commandFor's rule).
 std::string commandFor(const std::string &launcher);
-// Does this command run `mutible notify --from-agy-hook` (any spelling of
-// the launcher, the name before the rename too)?
+// Does this command run `mutible notify --from-antigravity-hook`, or the
+// older `--from-agy-hook` (any spelling of the launcher, the name before
+// the rename too)?
 bool isOurCommand(const std::string &command);
 
 // The hooks file's text (empty for a file that is not there) with mutible's
@@ -148,8 +152,10 @@ struct RemoveResult {
 RemoveResult removeHook(const std::string &text);
 
 // ------------------------------------------------------- the file
-// agy's hooks file for every workspace: <home>/.gemini/config/hooks.json.
-std::string hooksPath(const std::string &home);
+// agy's hooks file for every workspace: <antigravity home>/config/hooks.json
+// (the home is agent.antigravity-home, ~/.gemini by default:
+// Settings::antigravityHome).
+std::string hooksPath(const std::string &antigravityHome);
 
 // Install: reads `path`, merges (merge), and when that changes it backs the
 // file up first (`<path>.mutible-backup-<stamp>`, ClaudeHooks::backupSettings)

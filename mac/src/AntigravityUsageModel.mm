@@ -31,6 +31,7 @@ static const double kUsageTimeout = 30;
     // Only on the main thread.
     BOOL _busy, _again;
     NSDate *_last;
+    NSString *_lastLine;   // the shell line _last ran: another program is asked at once
     NSMutableArray *_waiting;
 }
 
@@ -53,8 +54,21 @@ static const double kUsageTimeout = 30;
 
 - (void)refresh {
     if (_busy) return;
-    if (_last && -[_last timeIntervalSinceNow] < AntigravityUsage::kMinInterval) return;
+    if (_last && -[_last timeIntervalSinceNow] < AntigravityUsage::kMinInterval &&
+        [_lastLine isEqualToString:[MCAntigravityUsageModel shellLine]])
+        return;
     [self look:nil];
+}
+
+// The line that asks the configured program (agent.command's, `agy` by
+// default), and that program's name for the messages.
++ (NSString *)shellLine {
+    return GNS(AntigravityUsage::shellLine([AppSettings shared].settings.agentCommand()));
+}
+
++ (NSString *)programName {
+    const Settings &s = [AppSettings shared].settings;
+    return GNS(AgentHarness::programName(AgentHarness::Kind::Antigravity, s.agentCommand()));
 }
 
 - (void)refreshThen:(void (^)(void))done {
@@ -75,7 +89,9 @@ static const double kUsageTimeout = 30;
     [_waiting removeAllObjects];
     // What to run and how, read on the main thread (settings and the
     // environment can change).
-    NSString *line = GNS(AntigravityUsage::shellLine([AppSettings shared].settings.agentCommand()));
+    NSString *line = [MCAntigravityUsageModel shellLine];
+    NSString *program = [MCAntigravityUsageModel programName];
+    _lastLine = line;
     NSMutableDictionary *env = [MCEnvironment() mutableCopy];
     NSString *path = env[@"PATH"] ?: @"/usr/bin:/bin:/usr/sbin:/sbin";
     env[@"PATH"] = [[MCSearchDirs() componentsJoinedByString:@":"] stringByAppendingFormat:@":%@", path];
@@ -83,7 +99,7 @@ static const double kUsageTimeout = 30;
     dispatch_async(_queue, ^{
         std::vector<std::string> lines;
         std::string tip;
-        [self runLine:line environment:env lines:lines tip:tip];
+        [self runLine:line program:GU8(program) environment:env lines:lines tip:tip];
         NSMutableArray<NSString *> *shown = [NSMutableArray array];
         for (const std::string &l : lines) [shown addObject:GNS(l)];
         NSString *tipText = GNS(tip);
@@ -101,8 +117,10 @@ static const double kUsageTimeout = 30;
     });
 }
 
-// On _queue: runs agy and reads what it says.
+// On _queue: runs the program and reads what it says; `program` is its
+// name for the messages.
 - (void)runLine:(NSString *)line
+        program:(const std::string &)program
     environment:(NSDictionary *)env
           lines:(std::vector<std::string> &)lines
             tip:(std::string &)tip {
@@ -131,19 +149,20 @@ static const double kUsageTimeout = 30;
         [task terminate];
         dispatch_group_wait(group, DISPATCH_TIME_FOREVER);
         [task waitUntilExit];
-        lines = {"Antigravity's usage could not be read: agy did not answer within 30 seconds."};
+        lines = {"Antigravity's usage could not be read: " + program +
+                 " did not answer within 30 seconds."};
         return;
     }
     [task waitUntilExit];
     const std::string output((const char *)outData.bytes, outData.length);
     const std::string errText((const char *)errData.bytes, errData.length);
     AntigravityUsage::Report report;
-    if (AntigravityUsage::parse(output, report) || task.terminationStatus == 0) {
+    if (AntigravityUsage::parse(output, report, program) || task.terminationStatus == 0) {
         // agy's answer, or what it said was wrong with it.
         lines = AntigravityUsage::describe(report, (double)time(nullptr));
         tip = report.description;
     } else {
-        lines = {AntigravityUsage::failureLine(task.terminationStatus, errText)};
+        lines = {AntigravityUsage::failureLine(task.terminationStatus, errText, program)};
     }
 }
 @end

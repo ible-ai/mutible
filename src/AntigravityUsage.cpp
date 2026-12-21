@@ -46,7 +46,7 @@ std::string quoted(const std::string &s) {
 
 }  // namespace
 
-bool parse(const std::string &output, Report &out) {
+bool parse(const std::string &output, Report &out, const std::string &program) {
     out = Report();
     // The last line that reads as a JSON object.
     Json j;
@@ -61,7 +61,8 @@ bool parse(const std::string &output, Report &out) {
     }
     if (!found && Json::parse(trim(output), j) && j.isObject()) found = true;
     if (!found) {
-        out.error = trim(output).empty() ? "agy printed nothing" : "agy's answer is not JSON";
+        out.error = trim(output).empty() ? program + " printed nothing"
+                                         : program + "'s answer is not JSON";
         return false;
     }
     const std::string status = j["status"].asString();
@@ -69,8 +70,9 @@ bool parse(const std::string &output, Report &out) {
     if ((!status.empty() && status != "SUCCESS") || !data.isObject()) {
         out.error = agyError(j);
         if (out.error.empty())
-            out.error = status.empty() || status == "SUCCESS" ? "agy's answer has no usage in it"
-                                                              : "agy says " + status;
+            out.error = status.empty() || status == "SUCCESS"
+                            ? program + "'s answer has no usage in it"
+                            : program + " says " + status;
         return false;
     }
     out.description = trim(data["description"].asString());
@@ -149,8 +151,8 @@ std::vector<std::string> describe(const Report &r, double now) {
 }
 
 std::string shellLine(const std::string &agentCommand) {
-    std::string program = AgentHarness::programPathOf(agentCommand);
-    if (program.empty()) program = "agy";
+    const std::string program =
+        AgentHarness::programPath(AgentHarness::Kind::Antigravity, agentCommand);
     std::string word;
     if (program.size() > 2 && program[0] == '~' && program[1] == '/')
         word = "~/" + quoted(program.substr(2));
@@ -159,7 +161,7 @@ std::string shellLine(const std::string &agentCommand) {
     return "exec " + word + " usage --json";
 }
 
-std::string failureLine(int status, const std::string &stderrText) {
+std::string failureLine(int status, const std::string &stderrText, const std::string &program) {
     // The first line with something on it.
     std::string first;
     for (size_t start = 0; start <= stderrText.size() && first.empty();) {
@@ -170,8 +172,8 @@ std::string failureLine(int status, const std::string &stderrText) {
     }
     if (first.size() > 200) first = first.substr(0, 200) + "…";
     std::string s = "Antigravity's usage could not be read: ";
-    if (status == 127) s += "agy was not found";
-    else s += "agy exited with status " + std::to_string(status);
+    if (status == 127) s += program + " was not found";
+    else s += program + " exited with status " + std::to_string(status);
     if (!first.empty()) s += " (" + first + ")";
     return s + ".";
 }
