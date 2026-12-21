@@ -227,7 +227,7 @@ static void testAcp() {
         CHECK(launchLine(Kind::Antigravity, "agy", {"--ide-mcp-port", "4711", "it's"}) ==
               "exec agy acp --ide-mcp-port 4711 'it'\\''s'");
         CHECK(launchLine(Kind::ClaudeCode, "claude").empty());   // no ACP server of its own
-        CHECK(launchLine(Kind::Antigravity, "").empty());
+        CHECK(launchLine(Kind::Antigravity, "") == "exec agy acp");   // the default program
         CHECK(AgentHarness::acpArguments(Kind::Antigravity).size() == 1);
         CHECK(AgentHarness::acpArguments(Kind::ClaudeCode).empty());
         // Through the settings, as the app asks: the harness's default program

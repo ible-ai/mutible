@@ -96,7 +96,7 @@ Json resourceLinkBlock(const std::string &path, int firstLine = 0, int lastLine 
 // agent.command names (Settings::agentCommand(), which already falls back
 // to the harness's default program), read by AgentHarness::programPath;
 // the words come from AgentHarness::acpArguments. "" when the harness has
-// no ACP server or the command names no program.
+// no ACP server.
 std::string launchLine(AgentHarness::Kind kind, const std::string &agentCommand,
                        const std::vector<std::string> &extra = {});
 
