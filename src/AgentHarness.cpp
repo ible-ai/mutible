@@ -294,4 +294,9 @@ std::vector<std::string> acpArguments(Kind kind) {
     return {};
 }
 
+std::vector<std::string> acpSandboxArguments(Kind kind) {
+    if (kind == Kind::Antigravity) return {"--sandbox"};
+    return {};
+}
+
 }  // namespace AgentHarness

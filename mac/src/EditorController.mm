@@ -3,6 +3,7 @@
 #import "EditorController+Private.h"
 // Every category's own instance variables, laid out here.
 #import "EditorController+AgentsIvars.h"
+#import "EditorController+ConversationIvars.h"
 #import "EditorController+EditCommandsIvars.h"
 #import "EditorController+EditorViewIvars.h"
 #import "EditorController+EmptyWindowIvars.h"
@@ -24,6 +25,7 @@
 #import "EditorController+TreeFocusIvars.h"
 #import "EditorController+TreeRevealIvars.h"
 #import "EditorController+MultiSelectIvars.h"
+#import "ConversationPane.h"   // MCConversationValidateMenuItem
 #import "IdeLinkServer.h"
 
 // Every window's tabs (Model::Window), one of each per editor window.
@@ -156,6 +158,7 @@ MC_TAB_PROPERTY(BOOL, diffIsCommit, setDiffIsCommit)
     [self.lsp shutdown];   // never leave a server running for a closed window
     [_change stop];        // no build watched for a closed window
     [_agents stop];        // no transcripts watched for a closed window
+    [self closeConversation];   // its agent goes with it
     [self stopLineHistory];   // no git blame or box for a closed window
     [self.gitPanel stop];  // no autofetch for a closed window
     [self stopWatching];   // no file events for a closed window (the stream holds an unretained self)
@@ -257,6 +260,10 @@ MC_TAB_PROPERTY(BOOL, diffIsCommit, setDiffIsCommit)
     if (item.action == @selector(toggleProblems:)) {
         item.state = self.problemsVisible ? NSControlStateValueOn : NSControlStateValueOff;
         return YES;
+    }
+    if (item.action == @selector(toggleConversation:)) {
+        item.state = [self conversationShown] ? NSControlStateValueOn : NSControlStateValueOff;
+        return MCConversationValidateMenuItem(item);
     }
     if (item.action == @selector(toggleFindMatchCase:)) {
         item.state = _editorFind.matchCase ? NSControlStateValueOn : NSControlStateValueOff;

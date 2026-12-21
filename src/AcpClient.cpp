@@ -412,7 +412,8 @@ void Client::answered(const Json &msg, Received &out) {
             dropPermissions(p.sessionId);
             out.events.push_back({Event::Type::TurnEnded, p.sessionId, p.method, "", Json()});
         }
-        out.events.push_back({Event::Type::Failed, p.sessionId, p.method, message, Json()});
+        out.events.push_back({Event::Type::Failed, p.sessionId, p.method, message, Json(),
+                              err["code"].asInt()});
         return;
     }
     if (p.method == "initialize") {

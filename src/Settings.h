@@ -680,6 +680,11 @@ public:
     // (`/ide`: the selection, diagnostics, files opened and diffs offered
     // in the window). Off by default.
     bool ideLink() const { return ideLink_; }
+    // agent.conversation-sandbox: whether the Antigravity conversation pane
+    // runs its agent in the agent's sandbox (`agy acp --sandbox`,
+    // AgentHarness::acpSandboxArguments). Off by default (the owner's
+    // decision, 2026-12-21); read each time the pane starts its agent.
+    bool conversationSandbox() const { return conversationSandbox_; }
     // control.page-any-origin: whether agents may read the text, console
     // and pictures of any page in the browser pane (`mutible page`), not
     // only local ones (off by default; PageCheck.h).
@@ -743,6 +748,7 @@ private:
     bool mermaid_ = true;
     int markdownMaxWidth_ = kDefaultMarkdownMaxWidth;
     bool ideLink_ = false;
+    bool conversationSandbox_ = false;
     bool keepSortedOnSave_ = false;
     bool organizeImportsOnSave_ = false;
     bool enablePreview_ = true;

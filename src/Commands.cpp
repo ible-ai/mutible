@@ -707,6 +707,12 @@ const std::vector<Command>& all() {
          "shift+cmd+t cmd+j ctrl+`", A, "toggleTerminal:", 0, Global, nullptr},
         {"mutible.toggleBrowser", "Toggle Browser", "View", "shift+cmd+b", A, "toggleBrowser:",
          0, 0, nullptr},
+        // VS Code's Open Chat key: a conversation with the agent beside the
+        // editor, in the browser's place (ConversationPane.h); the
+        // harness's name is the product's, and the item says when the
+        // harness has no such server.
+        {"workbench.action.chat.open", "Antigravity Conversation", "View", "ctrl+cmd+i", A,
+         "toggleConversation:", 0, 0, nullptr},
         // Safari's key while the browser's page or its toolbar has the
         // keyboard: a page key, which only the pane answers, so the key goes
         // on to Go to Symbol in Workspace in a PDF too.

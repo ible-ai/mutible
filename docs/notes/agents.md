@@ -729,6 +729,88 @@ plan (option A)". PR 1 is the client with no UI:
   (allowed), a 3 MB line whole, closing stdin ends it, `stop` ends one
   that ignores it (status 143).
 
+## The Antigravity Conversation pane (phase 2, option A; PR 2, 2026-12-21)
+
+The owner's ten decisions for the whole pane are in
+`.grades/agy-editor-connection.md` ("Owner's decisions, in one list", now
+decided). PR 2 is the bare pane:
+
+- **Core** `AcpPane.{h,cpp}` (`acp-pane:*`, `tests/acp_pane_tests.inc`):
+  `Acp::Pane`, what a pane does and shows with no process and no view.
+  `started(PaneAgent)` makes a fresh `Acp::Client` and gives initialize;
+  Initialized sends session/new in the pane's folder; a prompt typed
+  before the session is ready waits (`pending`) and goes on SessionReady;
+  `needsProcess` (a prompt waits, no process) tells the port to start one,
+  `wantsStop` (the session refused) to end it. `rows()` are plain text:
+  the user's prompts, agent messages (thoughts left out until PR 3), one
+  row per tool call with its state ("running", "done", "failed",
+  "waiting for you" while a permission request for it waits), notices
+  ("Stopped." for a turn ended `cancelled`, a prompt's error, the process
+  ending mid-turn) placed among the entries by their index, and earlier
+  processes' rows kept above the new session's. `status()`: Starting,
+  working, the permission it cannot answer yet, Stopped, **not installed**
+  (exit 127 before a session: zsh's "command not found" and "no such
+  file"), **not signed in** (session/new or initialize refused with ACP's
+  auth_required -32000, or a message about signing in, or stderr saying so
+  before the session), a failure with stderr's last line, and
+  Unavailable (the harness has no ACP server). The program's name in
+  every message is the configured one (`PaneAgent::program`). Replayed
+  against read-edit (up to its permission) and cancel-config-list, with
+  the recording's request ids mapped to the pane's and requests the pane
+  does not make (set_config_option, session/list) left out.
+  `Acp::Event::code` now carries the agent's error code.
+- **Mac** `ConversationSession.{h,mm}` (`MCConversationSession`: the
+  window's MCAcpProcess and Acp::Pane; the line from the settings at each
+  start, `Acp::launchLine(agentKind, agentCommand, acpSandboxArguments
+  when agent.conversation-sandbox is on)`, never a program name written
+  in; a process that ended is kept in a set until reaped when its window
+  closed), `ConversationPane.{h,mm}` (`MCConversationPane`: header with
+  the name, the title and Start/Stop for the agent; the status line;
+  the conversation in a read-only NSTextView drawn at most every 80 ms
+  and kept at its end; the composer: Return sends, Shift or Option+Return
+  a line, Esc clears; Send is Stop while a turn runs), and
+  `EditorController+Conversation.mm` with its Ivars header.
+- **Where it goes**: the side slot, the browser's place. Showing the pane
+  sets `browserVisible = NO`; `conversationShown` is "wanted and no
+  browser over it", so a browser shown later takes the slot and the pane
+  comes back when the browser goes. Layout's hooks: `relayoutRightArea`
+  lays it out at `browserRect` (`showSide`), Maximize Pane's
+  `MCPaneBrowser` is the side slot whichever holds it,
+  `paneWithKeyboard`, the divider (`makeSideDivider`, made by whichever
+  comes first; a drag to the right edge hides whichever shows and brings
+  the same one back, `_sideDragHidConversation`), the terminal bar's
+  drag to the top, `collapseRightAreaIfEmpty`, `toggleEditor`'s focus
+  (`sidePaneShown`, `focusSidePane`). Width: the browser's
+  `browserFraction`, shared.
+- **The key** (⌃⌘I, VS Code's Open Chat, id `workbench.action.chat.open`;
+  every menu key was dumped first, and only Show When Created's ⌃⇧⌘I is
+  near, after it in the menus): hidden, it shows the pane with the
+  keyboard in the composer (starting the agent the first time); shown
+  without the keyboard, it gives it; shown with it, it hides.
+  `MCConversationValidateMenuItem` titles the item "Antigravity
+  Conversation", or "(needs agent.harness = antigravity)" and off while
+  the harness has no ACP server.
+- **The setting** `agent.conversation-sandbox` (off by default; the
+  owner's decision 9): `--sandbox` after `acp` (AgentHarness::
+  acpSandboxArguments).
+- **Not yet** (later PRs): Markdown, thoughts, answering permission
+  requests (the status line says the pane cannot yet; Stop ends the
+  turn), Cmd+Period, attachments, modes and models, past sessions, the
+  dots from the client, the idle stop, Cmd+W closing the pane, the
+  pane's own width.
+- Checked by `acp-pane:*` and the `acp` suite (a window of its own: the
+  item and key, the item under Claude Code, the key opening the pane in
+  the browser's place with the composer focused, the stand-in
+  `fake_acp.py --live` started as `corp-agent-live acp`, a reply whose
+  first chunk shows before the stand-in lets the rest go, the tool row,
+  Stop cancelling a turn that waits for session/cancel, the header's
+  Stop and a message starting it again below, the key hiding and showing
+  the pane, the not-installed and not-signed-in lines with `--sandbox`
+  passed, and the window's close ending the agent by its recorded pid).
+- Trap: a refused session makes the port stop the process, so the pane's
+  exit must keep "not signed in" rather than read the stop as the user's
+  (Pane::exited checks the refusal before `stopping`).
+
 ## The Claude Code IDE link (Mac, agent.ide-link)
 
 Claude Code's `/ide` answered per window, as VS Code's extension does. Off by
@@ -1096,6 +1178,7 @@ text is in place in its section.
 - Antigravity's sessions in the Agents panel: Trap: agy's tool arguments in transcript.jsonl are JSON inside JSON strings; read one without the second decode and a path keeps its quotes, and a file never matches.
 - An editor connection for Antigravity: Trap: a PreToolUse hook's `"allow"` is not an approval; only `"auto_approve"` skips agy's own prompt.
 - The ACP client: Trap: agy's messageIds ("step-3") come again in later turns, so join chunks by id only within a turn, or a new answer is appended to an old one.
+- The Antigravity Conversation pane: Trap: a refused session makes the port stop the process, so the pane's exit must keep "not signed in" rather than read the stop as the user's.
 - The waiting dots with Antigravity: Trap: agy has no hook event for a permission prompt, and Stop carries no reply, so with agy a session at a permission prompt shows no dot and a turn that ends by asking in prose shows done; say so wherever the dots are offered for it.
 - The plan usage forecast (Mac, A13, 2026-11-18): Trap: the status line runs every few seconds, so `mutible statusline` is handled before the command line's parse and reads no more than the last 512 bytes of its log.
 - The agent workspace (Mac): Trap: two attributed strings with text blocks never compare equal unless they hold the same `NSTextBlock` objects, so compare the data a part was made from, not its text.

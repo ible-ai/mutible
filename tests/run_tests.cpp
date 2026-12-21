@@ -4132,8 +4132,8 @@ void testSettings() {
     // editor.detect-indentation with editor.tab-size.yaml and
     // editor.insert-spaces.go, and browser.open-in with
     // browser.open-in.drive and browser.open-in.place, and agent.harness,
-    // and agent.antigravity-home.
-    CHECK(std::count(keys.begin(), keys.end(), '\n') == 171);
+    // and agent.antigravity-home, and agent.conversation-sandbox.
+    CHECK(std::count(keys.begin(), keys.end(), '\n') == 172);
     {
         GROUP("settings:key-table");
         // Every key of the table is documented in the default file (a new
@@ -11955,6 +11955,7 @@ static void testMultiCaretOccurrences() {
 #include "antigravity_hooks_tests.inc"
 #include "antigravity_review_tests.inc"
 #include "acp_tests.inc"
+#include "acp_pane_tests.inc"
 #include "antigravity_sessions_tests.inc"
 #include "antigravity_usage_tests.inc"
 #include "usage_tests.inc"
@@ -12217,6 +12218,7 @@ int main() {
     testAntigravityHooks();
     testAntigravityReview();
     testAcp();
+    testAcpPane();
     testAntigravitySessions();
     testAntigravityUsage();
     testIdeLink();

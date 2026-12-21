@@ -229,7 +229,9 @@ goes here first, with tests; the GUI only displays it.
   `AcpClient` and `AcpConversation` (the Agent Client Protocol's client
   side, tool-neutral: line framing, the requests and the agent's, the
   launch line from agent.command's program, and each session's
-  conversation as session/update builds it; no UI uses them yet),
+  conversation as session/update builds it), `AcpPane` (a conversation
+  pane's logic: the handshake, prompts and cancel, its rows as plain
+  text, the status line with not installed and not signed in),
   `AntigravitySessions` (agy's sessions for the Agents panel: its
   conversation_summaries.db read through SqliteRead, a session's
   transcript path, the catalog AgentIndex lists instead of Claude Code's
@@ -358,7 +360,10 @@ goes here first, with tests; the GUI only displays it.
   `AntigravityUsageModel` (agy's figures for that view, `agy usage` run
   at most once a minute),
   `AcpProcess` (an agent's ACP server as a child process: lines in and
-  out off the main thread; no UI yet),
+  out off the main thread), `ConversationSession` (a window's
+  conversation: the process and the core's `Acp::Pane`) and
+  `ConversationPane` (the Antigravity Conversation pane, Ctrl+Cmd+I, in
+  the browser's place),
   `AgentNotes`, `AgentModel`, `EditorLineHistory` (Show Line History),
   `AgentsPanel`, `AgentPages`, `AgentWindow`, `AgentTaskBar` (New Agent
   Task), `WorktreeMaker` (the worktree New Agent Task and Create
@@ -384,7 +389,8 @@ as sessions keep them, made again on restore), TreeFocus (Focus on Folder and Ad
 Settings, Format, EditorView (line numbers, brackets, zoom, comments, tasks,
 editing hooks), Bookmarks (web bookmarks, the browser window), Navigation,
 LanguageServers, Agents (inline agent, Request a
-Change, control channel, agent work), Processes (the Processes panel's
+Change, control channel, agent work), Conversation (the Antigravity
+Conversation pane in the browser's place, the side slot), Processes (the Processes panel's
 hooks, its state in associated objects), SidebarIcons (the sidebar's row of
 panel icons: what each shows, a click's panel; no ivars, the host is the
 `sidebarHost` property), LargeFile (large-file mode, its

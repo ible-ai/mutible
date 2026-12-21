@@ -186,5 +186,10 @@ std::string transcriptRoot(Kind kind, const std::string &home,
 // which has no ACP server of its own. Acp::launchLine puts them after the
 // program agent.command names.
 std::vector<std::string> acpArguments(Kind kind);
+// The words that put that server's sessions in the agent's sandbox, added
+// after acpArguments when agent.conversation-sandbox is on: {"--sandbox"}
+// for Antigravity (agy's terminal restrictions; `agy acp --sandbox`, as the
+// recordings were made), none for Claude Code.
+std::vector<std::string> acpSandboxArguments(Kind kind);
 
 }  // namespace AgentHarness

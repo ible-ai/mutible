@@ -392,6 +392,10 @@ typedef NS_ENUM(NSInteger, MCPane) { MCPaneNone, MCPaneEditor, MCPaneBrowser, MC
 - (BOOL)leaveMaximizedPaneFor:(MCPane)pane;
 - (void)terminalBarDraggedTo:(CGFloat)y;
 - (void)browserBarDraggedTo:(CGFloat)x;
+// The side slot beside the editor shows the browser or the Antigravity
+// Conversation pane; the keyboard to whichever it is.
+- (BOOL)sidePaneShown;
+- (void)focusSidePane;
 - (BOOL)rightAreaCollapsed;
 - (BOOL)splitView:(NSSplitView *)sv shouldAdjustSizeOfSubview:(NSView *)view;
 - (NSRect)splitView:(NSSplitView *)sv effectiveRect:(NSRect)proposed
@@ -501,6 +505,9 @@ typedef NS_ENUM(NSInteger, MCPane) { MCPaneNone, MCPaneEditor, MCPaneBrowser, MC
 - (void)openTerminalLink:(MCTermLink *)link;
 - (void)openTerminalLinkNow:(MCTermLink *)link;
 - (void)makeBrowserWithHome:(NSString *)home;
+// The bar between the editor and the side slot (the browser or the
+// Antigravity Conversation pane), made once, by whichever comes first.
+- (void)makeSideDivider;
 // Rename Terminal… and Move Terminal Left and Right can act.
 - (BOOL)validateTerminalTabCommand:(NSMenuItem *)item;
 - (BOOL)resizeTerminalDockBy:(CGFloat)delta;
@@ -1221,6 +1228,22 @@ extern NSUInteger MCDiskFromHostNotices;
 - (void)latexDidEditSource:(NSString *)newSource;
 - (void)latexShowSource:(NSString *)path line:(NSInteger)line column:(NSInteger)column;
 - (void)setPlainMessage:(NSString *)msg;
+@end
+
+// EditorController+Conversation.mm: the Antigravity Conversation pane, in
+// the browser's place (the side slot).
+@interface EditorController (ConversationPrivate)
+- (BOOL)conversationPaneMade;
+// On show in the side slot (wanted, and no browser shown over it).
+- (BOOL)conversationShown;
+// Wanted or not, with no focus change and no layout; YES hides the browser.
+- (void)setConversationShown:(BOOL)shown;
+- (BOOL)conversationHasKeyboard;
+- (BOOL)viewIsInConversation:(NSView *)v;
+- (void)focusConversation;
+- (void)layoutConversationIn:(NSRect)rect shown:(BOOL)shown;
+- (void)applyConversationColors;
+- (void)closeConversation;
 @end
 
 // EditorController+PageSide.mm: Open Preview to the Side for LaTeX and HTML files.
