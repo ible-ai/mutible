@@ -215,7 +215,8 @@ static BOOL ShowsAntigravity(void) {
     if (agy) {
         MCAntigravityUsageModel *m = [MCAntigravityUsageModel shared];
         NSString *text = m.loaded ? [m.lines componentsJoinedByString:@"\n"]
-                                  : @"Asking agy for the plan's usage…";
+                                  : [NSString stringWithFormat:@"Asking %@ for the plan's usage…",
+                                                               [MCAntigravityUsageModel programName]];
         _text.toolTip = m.tip.length ? m.tip : nil;
         if ([text isEqualToString:_text.stringValue]) return;
         _text.stringValue = text;

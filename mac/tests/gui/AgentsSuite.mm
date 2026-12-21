@@ -7,9 +7,11 @@
 // status line log, then the status line log turned on over an existing
 // status line and undone, in a scratch CLAUDE_CONFIG_DIR, and the
 // `mutible statusline` wrapper itself logging and chaining. Then the same
-// heading with agent.command naming a stand-in agy: agy 1.6.1's `usage
-// --json` shown as what is left of the weekly limit, agy asked no more
-// than once however often the panel reloads, its failure said, and Claude
+// heading with agent.harness = antigravity and agent.command naming a
+// stand-in that is not called agy (`corp-agent`, as a company's own build
+// of Antigravity might be): agy 1.6.1's `usage --json` shown as what is
+// left of the weekly limit, the stand-in asked no more than once however
+// often the panel reloads, its failure said in its own name, and Claude
 // Code's forecast back when the harness is.
 //
 // The world is scratch: a git repository with a worktree where Claude Code
@@ -18,13 +20,15 @@
 // named through MUTIBLE_CLAUDE_PROJECTS and MUTIBLE_CLAUDE_TMP. The real
 // ~/.claude and /private/tmp/claude-<uid> are never read or written.
 //
-// Last, Antigravity's sessions: the scratch HOME gets a
-// ~/.gemini/antigravity-cli built from tests/fixtures/antigravity/cli (two
+// Last, Antigravity's sessions: agent.antigravity-home names a folder in
+// the scratch HOME other than ~/.gemini, which gets an antigravity-cli
+// folder built from tests/fixtures/antigravity/cli (two
 // sessions recorded from agy 1.1.22, a written subagent, another folder's
 // session and a Cmd+I run; the database made from its SQL), and a window
 // on its folder lists them, opens their Evidence and drops a task's
-// "starting" row for the session that stands for it. The tree is removed
-// after; the real ~/.gemini is never read or written.
+// "starting" row for the session that stands for it; the setting put back
+// to ~/.gemini empties the list, and set again fills it. The tree is
+// removed after; the real ~/.gemini is never read or written.
 #import "Harness.h"
 #import "EditorController.h"
 #import "AgentModel.h"
@@ -1329,8 +1333,9 @@ MC_GUI_SUITE(agents) {
                                                  error:nil];
     });
     // ------------------------------------------- Antigravity's plan usage
-    // agent.command names a stand-in agy that prints agy 1.6.1's own
-    // `usage --json` (tests/fixtures/antigravity/usage/weekly.json).
+    // agent.harness = antigravity and agent.command names a stand-in called
+    // corp-agent, by its full path and with arguments, that prints agy
+    // 1.6.1's own `usage --json` (tests/fixtures/antigravity/usage/weekly.json).
     __block NSString *agyUsageDir = nil, *agyUsageSettingsWere = nil;
     __block BOOL agyUsageRead = NO;
     __block NSInteger agyRuns = 0;
@@ -1338,19 +1343,22 @@ MC_GUI_SUITE(agents) {
         return [NSString stringWithContentsOfFile:[agyUsageDir stringByAppendingPathComponent:@"runs.txt"]
                                          encoding:NSUTF8StringEncoding error:nil] ?: @"";
     };
-    MCGuiStep(@"the harness is a stand-in agy that answers `usage --json`", ^{
+    MCGuiStep(@"the harness is a stand-in under another name that answers `usage --json`", ^{
         agyUsageDir = [MCGuiScratch() stringByAppendingPathComponent:@"agents-agy-usage"];
         NSString *fixture = [MCGuiBuildDir().stringByDeletingLastPathComponent
             stringByAppendingPathComponent:@"tests/fixtures/antigravity/usage/weekly.json"];
-        NSString *agy = [agyUsageDir stringByAppendingPathComponent:@"agy"];
+        NSString *agy = [agyUsageDir stringByAppendingPathComponent:@"corp-agent"];
         MCGuiWriteFile(agy, [NSString stringWithFormat:
             @"#!/bin/sh\nprintf '%%s\\n' \"$@\" > '%@/args.txt'\necho run >> '%@/runs.txt'\n"
              "cat '%@'\n", agyUsageDir, agyUsageDir, fixture]);
         chmod(agy.fileSystemRepresentation, 0755);
         agyUsageSettingsWere = [NSString stringWithContentsOfFile:NSProcessInfo.processInfo.environment[@"MUTIBLE_SETTINGS"]
                                                          encoding:NSUTF8StringEncoding error:nil] ?: @"lsp.enabled = false\n";
-        MCGuiSetSettings([agyUsageSettingsWere stringByAppendingFormat:@"\nagent.command = %@\n", agy]);
+        MCGuiSetSettings([agyUsageSettingsWere
+            stringByAppendingFormat:@"\nagent.harness = antigravity\nagent.command = CORP_PROFILE=work %@ "
+                                     "--profile work\n", agy]);
         GCHECK([AppSettings shared].settings.agentKind() == AgentHarness::Kind::Antigravity);
+        GCHECK_EQ_STR([MCAntigravityUsageModel programName], @"corp-agent");
         [Panel(c) reload];
         [[MCAntigravityUsageModel shared] refreshThen:^{ agyUsageRead = YES; }];
     });
@@ -1366,9 +1374,12 @@ MC_GUI_SUITE(agents) {
         GCHECK(![text containsString:@"Burn rate"]);
         GCHECK([u.fitText hasPrefix:@"Within each group, models share a weekly limit."]);
         GCHECK(u.actionButton.hidden);
+        // The configured program was run, with `usage --json` alone (the
+        // session's --profile is not a flag of `usage`).
         NSString *args = [NSString stringWithContentsOfFile:[agyUsageDir stringByAppendingPathComponent:@"args.txt"]
                                                    encoding:NSUTF8StringEncoding error:nil];
         GCHECK_EQ_STR(args, @"usage\n--json\n");
+        GCHECK(![text containsString:@"agy"]);
         MCGuiSnapshot(Panel(c), @"agents-agy-usage");
         agyRuns = [MCAntigravityUsageModel shared].runs;
         // The panel asks on every reload; agy is asked at most once a minute.
@@ -1384,19 +1395,19 @@ MC_GUI_SUITE(agents) {
                   [agyRunsText() stringByReplacingOccurrencesOfString:@"\n" withString:@" "]);
         GCHECK([MCAntigravityUsageModel shared].runs == agyRuns);
         GCHECK((NSInteger)[agyRunsText() componentsSeparatedByString:@"run\n"].count - 1 == agyRuns);
-        // Next, agy fails.
-        NSString *agy = [agyUsageDir stringByAppendingPathComponent:@"agy"];
+        // Next, the program fails.
+        NSString *agy = [agyUsageDir stringByAppendingPathComponent:@"corp-agent"];
         MCGuiWriteFile(agy, @"#!/bin/sh\necho 'Error: authentication required' >&2\nexit 1\n");
         chmod(agy.fileSystemRepresentation, 0755);
         agyUsageRead = NO;
         [[MCAntigravityUsageModel shared] refreshThen:^{ agyUsageRead = YES; }];
     });
     MCGuiWait(@"agy's failure is read", 20, ^BOOL { return agyUsageRead; });
-    MCGuiStep(@"the panel says why agy's usage could not be read", ^{
+    MCGuiStep(@"the panel says why the usage could not be read, naming the configured program", ^{
         [Panel(c) reload];
         NSString *text = Panel(c).usageView.forecastText;
         MCGuiNote(@"agy failure: %@", text);
-        GCHECK_EQ_STR(text, @"Antigravity's usage could not be read: agy exited with status 1 "
+        GCHECK_EQ_STR(text, @"Antigravity's usage could not be read: corp-agent exited with status 1 "
                              "(Error: authentication required).");
         // Back to Claude Code: its forecast and its action again.
         MCGuiSetSettings(agyUsageSettingsWere);
@@ -1424,18 +1435,26 @@ MC_GUI_SUITE(agents) {
     });
 
     // ------------------------------------------------- Antigravity's sessions
-    __block NSString *agyProj = nil, *agyCli = nil;
+    __block NSString *agyProj = nil, *agyCli = nil, *agyHomeSettingsWere = nil, *agyHomeSettings = nil;
     __block EditorController *a = nil;
-    MCGuiStep(@"a scratch HOME's ~/.gemini/antigravity-cli from the fixtures, and a window on its folder", ^{
+    MCGuiStep(@"agent.antigravity-home names another folder; its antigravity-cli from the fixtures, and a window on its folder", ^{
         NSFileManager *fm = NSFileManager.defaultManager;
         agyProj = Real([gBase stringByAppendingPathComponent:@"agy-demo"]);
         [fm createDirectoryAtPath:agyProj withIntermediateDirectories:YES attributes:nil error:nil];
         agyProj = Real(agyProj);
         MCGuiWriteFile([agyProj stringByAppendingPathComponent:@"a.py"], @"print(\"hello\")\n");
         NSString *other = [gBase stringByAppendingPathComponent:@"agy-elsewhere"];
-        agyCli = [NSHomeDirectory() stringByAppendingPathComponent:@".gemini/antigravity-cli"];
         GCHECK([NSHomeDirectory() hasPrefix:MCGuiScratch()] || [NSHomeDirectory() hasPrefix:@"/tmp/mcgui-"] ||
                [NSHomeDirectory() hasPrefix:@"/private/tmp/mcgui-"]);
+        // ~/.gemini by default; the setting moves it (a ~ is the home folder).
+        GCHECK_EQ_STR([MCAgentModel defaultAntigravityDir],
+                      [NSHomeDirectory() stringByAppendingPathComponent:@".gemini/antigravity-cli"]);
+        agyHomeSettingsWere = [NSString stringWithContentsOfFile:NSProcessInfo.processInfo.environment[@"MUTIBLE_SETTINGS"]
+                                                        encoding:NSUTF8StringEncoding error:nil] ?: @"lsp.enabled = false\n";
+        agyHomeSettings = [agyHomeSettingsWere
+            stringByAppendingString:@"\nagent.antigravity-home = ~/Library/Corp Agent # a work build's\n"];
+        MCGuiSetSettings(agyHomeSettings);
+        agyCli = [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Corp Agent/antigravity-cli"];
         GCHECK(![fm fileExistsAtPath:agyCli]);
         GCHECK_EQ_STR([MCAgentModel defaultAntigravityDir], agyCli);
         NSString *fixtures = [MCGuiBuildDir().stringByDeletingLastPathComponent
@@ -1555,10 +1574,32 @@ MC_GUI_SUITE(agents) {
         GCHECK([e.commandsView.string containsString:@"Antigravity"]);
         GCHECK(![e.commandsView.string containsString:@"Claude"]);
     });
-    MCGuiStep(@"its window closes and the scratch tree goes", ^{
+    // The setting changed while the window is open: the model reads the
+    // folder it names from then on.
+    MCGuiStep(@"agent.antigravity-home back to ~/.gemini, where there is nothing", ^{
+        MCGuiSetSettings(agyHomeSettingsWere);
+        GCHECK([Panel(a).model.antigravityDir hasSuffix:@"/.gemini/antigravity-cli"]);
+    });
+    MCGuiWait(@"Antigravity's sessions leave the list", 10, ^BOOL {
+        return RowWith(Panel(a), @"Change a.py to print hello") < 0 &&
+               RowWith(Panel(a), @"Read a.py and say what it prints") < 0;
+    });
+    MCGuiStep(@"and set again", ^{
+        MCGuiNote(@"without them: %@", [Panel(a) rowDescriptions]);
+        MCGuiSetSettings(agyHomeSettings);
+        GCHECK_EQ_STR(Panel(a).model.antigravityDir, agyCli);
+    });
+    MCGuiWait(@"they are listed again", 10, ^BOOL {
+        return RowWith(Panel(a), @"Change a.py to print hello") >= 0 &&
+               RowWith(Panel(a), @"Read a.py and say what it prints") >= 0;
+    });
+    MCGuiStep(@"its window closes, the setting goes back and the scratch tree goes", ^{
         [a.window close];
         a = nil;
         MCGuiSetKeyWindow(nil);
-        GCHECK([NSFileManager.defaultManager removeItemAtPath:agyCli error:nil]);
+        MCGuiSetSettings(agyHomeSettingsWere);
+        GCHECK([NSFileManager.defaultManager
+            removeItemAtPath:[NSHomeDirectory() stringByAppendingPathComponent:@"Library/Corp Agent"]
+                       error:nil]);
     });
 }

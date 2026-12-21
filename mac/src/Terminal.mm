@@ -2054,17 +2054,21 @@ static BOOL MCIsOtherShell(pid_t pid) {
 }
 
 // Claude Code starting here (MCTerminalClaudeDidStartNotification), or
-// Antigravity's agy (MCTerminalAntigravityDidStartNotification): the typed
-// command names it, or, a second later and still running, the foreground
-// process is its binary (an alias such as `c`, or a script).
+// Antigravity (MCTerminalAntigravityDidStartNotification: `agy`, or the
+// program agent.command or develop.command names while the harness is
+// Antigravity): the typed command names it, or, a second later and still
+// running, the foreground process is its binary (an alias such as `c`, or
+// a script).
 - (void)lookForClaude {
     const std::string line = _runningCommand.UTF8String ?: "";
+    const std::vector<std::string> agyNames =
+        [AppSettings shared].settings.agentProgramNames(AgentHarness::Kind::Antigravity);
     if (ClaudeHooks::startsClaude(line)) {
         [[NSNotificationCenter defaultCenter]
             postNotificationName:MCTerminalClaudeDidStartNotification object:self];
         return;
     }
-    if (AgentHarness::startsAgent(AgentHarness::Kind::Antigravity, line)) {
+    if (AgentHarness::startsAgent(AgentHarness::Kind::Antigravity, line, agyNames)) {
         [[NSNotificationCenter defaultCenter]
             postNotificationName:MCTerminalAntigravityDidStartNotification object:self];
         return;
@@ -2082,7 +2086,7 @@ static BOOL MCIsOtherShell(pid_t pid) {
         if (fg <= 0 || fg == s->_shellPid || proc_pidpath(fg, path, sizeof path) <= 0) return;
         NSNotificationName name =
             ClaudeHooks::isClaudeProgramPath(path) ? MCTerminalClaudeDidStartNotification
-            : AgentHarness::isAgentProgramPath(AgentHarness::Kind::Antigravity, path)
+            : AgentHarness::isAgentProgramPath(AgentHarness::Kind::Antigravity, path, agyNames)
                 ? MCTerminalAntigravityDidStartNotification
                 : nil;
         if (!name) return;
@@ -3024,12 +3028,14 @@ static NSString *MCBrowserHelperPath(void) {
 
 - (BOOL)runsAgent:(AgentHarness::Kind)kind {
     if (_closed || ![self foregroundIsOther]) return NO;
-    if (AgentHarness::startsAgent(kind, _runningCommand.UTF8String ?: "")) return YES;
+    // The default program, or the one the settings name for this harness.
+    const std::vector<std::string> names = [AppSettings shared].settings.agentProgramNames(kind);
+    if (AgentHarness::startsAgent(kind, _runningCommand.UTF8String ?: "", names)) return YES;
     if (_remote) return NO;
     const pid_t fg = [self ptyForeground];
     char path[PROC_PIDPATHINFO_MAXSIZE] = {0};
     return fg > 0 && proc_pidpath(fg, path, sizeof path) > 0 &&
-           AgentHarness::isAgentProgramPath(kind, path);
+           AgentHarness::isAgentProgramPath(kind, path, names);
 }
 - (BOOL)runsClaudeCode { return [self runsAgent:AgentHarness::Kind::ClaudeCode]; }
 - (BOOL)runsAntigravity { return [self runsAgent:AgentHarness::Kind::Antigravity]; }

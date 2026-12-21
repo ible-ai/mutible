@@ -139,7 +139,7 @@ std::string programPathOf(const std::string &commandLine) {
 }
 
 Kind kindOfCommand(const std::string &commandLine) {
-    return programOf(commandLine) == "agy" ? Kind::Antigravity : Kind::ClaudeCode;
+    return programOf(commandLine) == kAntigravity.program ? Kind::Antigravity : Kind::ClaudeCode;
 }
 
 Kind resolve(Choice choice, const std::string &commandLine) {
@@ -156,6 +156,15 @@ const char *defaultProgram(Choice choice) {
 }
 
 const Info &info(Kind kind) { return kind == Kind::Antigravity ? kAntigravity : kClaude; }
+
+std::string programPath(Kind kind, const std::string &commandLine) {
+    const std::string path = programPathOf(commandLine);
+    return path.empty() ? std::string(info(kind).program) : path;
+}
+
+std::string programName(Kind kind, const std::string &commandLine) {
+    return baseName(programPath(kind, commandLine));
+}
 
 // ------------------------------------------------------------ the inline agent
 std::string inlineSettings(const std::string &agySettings) {
@@ -232,21 +241,52 @@ std::string continueCommand(Kind, const std::string &command) {
     return trim(command) + " --continue";
 }
 
-bool startsAgent(Kind kind, const std::string &commandLine) {
-    return programOf(commandLine) == info(kind).program;
+namespace {
+
+bool namedBy(Kind kind, const std::string &name, const std::vector<std::string> &names) {
+    if (name.empty()) return false;
+    if (name == info(kind).program) return true;
+    for (const std::string &n : names)
+        if (!n.empty() && name == baseName(n)) return true;
+    return false;
 }
 
-bool isAgentProgramPath(Kind kind, const std::string &path) {
-    if (baseName(path) == info(kind).program) return true;
+}  // namespace
+
+bool startsAgent(Kind kind, const std::string &commandLine, const std::vector<std::string> &names) {
+    return namedBy(kind, programOf(commandLine), names);
+}
+
+bool isAgentProgramPath(Kind kind, const std::string &path, const std::vector<std::string> &names) {
+    if (namedBy(kind, baseName(path), names)) return true;
     // Claude Code's native installer keeps each version under its number,
     // and the process is named for it.
     return kind == Kind::ClaudeCode && path.find("/claude/versions/") != std::string::npos;
 }
 
-std::string transcriptRoot(Kind kind, const std::string &home) {
-    std::string h = home;
-    while (h.size() > 1 && h.back() == '/') h.pop_back();
-    return h + (kind == Kind::Antigravity ? "/.gemini/antigravity-cli/brain" : "/.claude/projects");
+namespace {
+
+std::string withoutTrailingSlash(std::string s) {
+    while (s.size() > 1 && s.back() == '/') s.pop_back();
+    return s;
+}
+
+}  // namespace
+
+std::string antigravityHome(const std::string &setting, const std::string &home) {
+    const std::string v = trim(setting);
+    const std::string h = withoutTrailingSlash(home);
+    if (v.empty() || lower(v) == "auto") return h + "/.gemini";
+    if (v == "~") return h;
+    if (v.size() > 1 && v[0] == '~' && v[1] == '/') return withoutTrailingSlash(h + v.substr(1));
+    return withoutTrailingSlash(v);
+}
+
+std::string transcriptRoot(Kind kind, const std::string &home, const std::string &agyHome) {
+    if (kind == Kind::Antigravity)
+        return (agyHome.empty() ? antigravityHome("", home) : withoutTrailingSlash(agyHome)) +
+               "/antigravity-cli/brain";
+    return withoutTrailingSlash(home) + "/.claude/projects";
 }
 
 }  // namespace AgentHarness

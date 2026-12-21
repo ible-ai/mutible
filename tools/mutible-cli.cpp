@@ -965,7 +965,8 @@ int mutibleCliMain(int argc, char **argv) {
             return kExitOK;
         }
         if (!args.empty() && args[0] == "notify" &&
-            std::find(args.begin(), args.end(), "--from-agy-hook") != args.end()) {
+            (std::find(args.begin(), args.end(), "--from-antigravity-hook") != args.end() ||
+             std::find(args.begin(), args.end(), "--from-agy-hook") != args.end())) {
             readStdin(1 << 20);
             std::fputs(AntigravityHooks::kHookReply, stdout);
             return kExitOK;
@@ -993,7 +994,7 @@ int mutibleCliMain(int argc, char **argv) {
     // none; with --from-hook nothing at all is ever reported (R7.2).
     const bool notify = c.cmd == "notify";
     const bool quiet = c.fromHook;
-    if (notify && c.fromAgyHook) {
+    if (notify && c.fromAntigravityHook) {
         // agy reads a hook's stdout as JSON: {} leaves it to carry on, on
         // every way out from here (stdout is flushed at exit).
         std::fputs(AntigravityHooks::kHookReply, stdout);
@@ -1003,7 +1004,7 @@ int mutibleCliMain(int argc, char **argv) {
         Json hookArgs;
         const std::string hookInput = readStdin(1 << 20);
         const bool send =
-            c.fromAgyHook
+            c.fromAntigravityHook
                 ? AntigravityHooks::notifyArgsFromHook(hookInput, getenv("MUTIBLE_TERMINAL_ID"),
                                                        getenv("MUTIBLE_PID"), hookArgs, pid)
                 : ClaudeHooks::notifyArgsFromHook(hookInput, getenv("MUTIBLE_TERMINAL_ID"),

@@ -492,15 +492,17 @@ const Help kHelp[] = {
      "    window's earlier one.\n"},
     {"notify",
      "mutible notify --from-hook\n"
-     "mutible notify --from-agy-hook\n"
+     "mutible notify --from-antigravity-hook\n"
      "mutible notify --terminal ID --state waiting|done|clear [--message TEXT]\n"
      "    Marks a mutible terminal's tab: an orange dot while it waits for\n"
      "    you (TEXT as its tooltip), a green one when it is done; clear\n"
      "    takes the mark away, as typing in the terminal does. --from-hook\n"
      "    reads a Claude Code hook's JSON on stdin and finds the terminal\n"
      "    from MUTIBLE_TERMINAL_ID and MUTIBLE_PID, which every mutible\n"
-     "    terminal has. --from-agy-hook does the same for an Antigravity\n"
-     "    (agy) hook and prints {}, which leaves agy to carry on as it would.\n"
+     "    terminal has. --from-antigravity-hook (or --from-agy-hook, as\n"
+     "    mutible 1.6.37 and earlier installed it) does the same for an\n"
+     "    Antigravity hook and prints {}, which leaves Antigravity to carry\n"
+     "    on as it would.\n"
      "    With no mutible, or outside one, it does nothing and exits 0, so a\n"
      "    hook never fails because of it.\n"},
     {"host",
@@ -795,9 +797,10 @@ CliCommand parseCommandLine(const std::vector<std::string>& argvIn, const std::s
             c.args.set("since", n);
         } else if (sub == "notify" && w == "--from-hook") {
             c.fromHook = true;
-        } else if (sub == "notify" && w == "--from-agy-hook") {
+        } else if (sub == "notify" &&
+                   (w == "--from-antigravity-hook" || w == "--from-agy-hook")) {
             c.fromHook = true;
-            c.fromAgyHook = true;
+            c.fromAntigravityHook = true;
         } else if (sub == "notify" && takeValue(a, i, "terminal", v, c.error)) {
             int id = 0;
             if (c.error.empty() && (!parsePositiveInt(v, id) || id <= 0))

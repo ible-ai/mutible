@@ -39,10 +39,10 @@ bool truthy(const std::string &v) {
 
 }  // namespace
 
-std::string cliDir(const std::string &home) {
-    std::string h = home;
+std::string cliDir(const std::string &antigravityHome) {
+    std::string h = antigravityHome;
     while (h.size() > 1 && h.back() == '/') h.pop_back();
-    return h + "/.gemini/antigravity-cli";
+    return h + "/antigravity-cli";
 }
 
 std::string databasePath(const std::string &dir) { return join(dir, "conversation_summaries.db"); }

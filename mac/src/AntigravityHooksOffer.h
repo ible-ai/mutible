@@ -1,27 +1,32 @@
 // AntigravityHooksOffer.h — Objective-C++. The waiting dots for
-// Antigravity's CLI (`agy`), offered as Claude Code's are
-// (ClaudeHooksOffer.h): its hooks run `mutible notify --from-agy-hook`
-// (AntigravityHooks.h), which marks the terminal a session runs in.
-//   - a bar over the terminals the first time agy starts in one
+// Antigravity's CLI (`agy`, or the program agent.command names), offered
+// as Claude Code's are (ClaudeHooksOffer.h): its hooks run `mutible notify
+// --from-antigravity-hook` (AntigravityHooks.h; hooks from 1.6.37 and
+// earlier run --from-agy-hook, still taken), which marks the terminal a
+// session runs in.
+//   - a bar over the terminals the first time Antigravity starts in one
 //     (MCTerminalAntigravityDidStartNotification), once per launch, unless
 //     the hook is in already or Not Now was pressed once;
 //   - mutible > Install Antigravity Hooks… and Remove Antigravity Hooks…,
 //     and the Agents panel's header line while agent.harness is Antigravity.
 // Each shows exactly what goes into (or comes out of) agy's hooks file,
-// ~/.gemini/config/hooks.json, and writes only on a second yes, through the
+// config/hooks.json in agent.antigravity-home (~/.gemini/config/hooks.json
+// by default), and writes only on a second yes, through the
 // core (a backup first, every hook of the user's kept), then says where it
 // wrote. The question says what agy cannot report: it has no event while it
 // waits at its own prompt to run a tool, so that wait shows no dot (its
 // ask_permission tool, agy 1.6's way of asking for more, does show one).
-// This is the one place mutible writes under ~/.gemini, and only after
-// those two presses.
+// This is the one place mutible writes under Antigravity's folder
+// (~/.gemini), and only after those two presses.
 #import <Cocoa/Cocoa.h>
 
 @class TerminalView;
 
-// agy's hooks file for every workspace: ~/.gemini/config/hooks.json (HOME's).
+// agy's hooks file for every workspace: config/hooks.json in
+// agent.antigravity-home (Settings::antigravityHome of HOME), so
+// ~/.gemini/config/hooks.json by default.
 NSString *MCAntigravityHooksPath(void);
-// The command the hook runs: `mutible notify --from-agy-hook` when `mutible`
+// The command the hook runs: `mutible notify --from-antigravity-hook` when `mutible`
 // is found (MCFindProgram), else the bundle's launcher by its full path.
 NSString *MCAntigravityHooksCommand(void);
 // mutible's hook is in the file (or the user turned it off there).

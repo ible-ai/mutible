@@ -1,5 +1,6 @@
 // AgentModel.mm — see AgentModel.h.
 #import "AgentModel.h"
+#import "AppSettings.h"
 #import "Environment.h"
 #import "CompareView.h"
 #import "GitPanel.h"
@@ -136,6 +137,8 @@ static void MCAgentFSCallback(ConstFSEventStreamRef stream, void *info, size_t n
     // on the main thread, so a folder change during a refresh never frees
     // a string the queue is reading.
     NSString *_queueFolder, *_queueRealFolder;         // only on _queue
+    NSString *_queueAntigravityDir;                    // only on _queue
+    id _settingsObserver;
     NSString *_realFolder;
     FSEventStreamRef _stream;
     NSArray<NSString *> *_watched;
@@ -153,7 +156,8 @@ static void MCAgentFSCallback(ConstFSEventStreamRef stream, void *info, size_t n
 + (NSString *)defaultAntigravityDir {
     NSString *env = MCEnvironment()[@"MUTIBLE_ANTIGRAVITY_DIR"];
     if (env.length) return env.stringByExpandingTildeInPath;
-    return NS(AntigravitySessions::cliDir(U8(NSHomeDirectory())));
+    return NS(AntigravitySessions::cliDir(
+        [AppSettings shared].settings.antigravityHome(U8(NSHomeDirectory()))));
 }
 
 + (NSString *)defaultTmpRoot {
@@ -177,16 +181,51 @@ static void MCAgentFSCallback(ConstFSEventStreamRef stream, void *info, size_t n
         opt.tmpRoot = U8(_tmpRoot);
         _index.reset(new AgentIndex::Index(AgentTranscript::posixFs(), opt));
         _antigravityDir = [MCAgentModel defaultAntigravityDir];
-        AgentIndex::Options agy;
-        agy.catalog = AntigravitySessions::catalogReader(U8(_antigravityDir));
-        _agyIndex.reset(new AgentIndex::Index(AgentTranscript::posixFs(), agy,
-                                              AgentTranscript::antigravity()));
+        _queueAntigravityDir = [_antigravityDir copy];
+        [self makeAntigravityIndex];
+        // agent.antigravity-home changed: its sessions are read from the new
+        // folder from then on.
+        __weak MCAgentModel *weakSelf = self;
+        _settingsObserver = [NSNotificationCenter.defaultCenter
+            addObserverForName:MCSettingsDidChangeNotification object:nil queue:nil
+                    usingBlock:^(NSNotification *n) {
+                        (void)n;
+                        [weakSelf antigravityDirMayHaveChanged];
+                    }];
         self.folder = folder;
     }
     return self;
 }
 
+// On _queue (or in init): the index of Antigravity's sessions, from
+// _queueAntigravityDir.
+- (void)makeAntigravityIndex {
+    AgentIndex::Options agy;
+    agy.catalog = AntigravitySessions::catalogReader(U8(_queueAntigravityDir));
+    _agyIndex.reset(new AgentIndex::Index(AgentTranscript::posixFs(), agy,
+                                          AgentTranscript::antigravity()));
+}
+
+- (void)antigravityDirMayHaveChanged {
+    if (_stopped) return;
+    NSString *dir = [MCAgentModel defaultAntigravityDir];
+    if ([dir isEqualToString:_antigravityDir]) return;
+    self.antigravityDir = dir;
+    NSString *dirCopy = [dir copy];
+    const bool index = AgentView::indexesFolder(U8(_realFolder), U8(RealPath(NSHomeDirectory())));
+    const std::string real = U8(_realFolder);
+    dispatch_async(_queue, ^{
+        self->_queueAntigravityDir = dirCopy;
+        [self makeAntigravityIndex];
+        self->_agyIndex->setFolder(index ? real : std::string());
+        self->_signature.clear();
+    });
+    [self startStream];
+    [self refreshNow];
+}
+
 - (void)dealloc {
+    if (_settingsObserver) [NSNotificationCenter.defaultCenter removeObserver:_settingsObserver];
     [self stopStream];
 }
 
@@ -240,9 +279,9 @@ static void MCAgentFSCallback(ConstFSEventStreamRef stream, void *info, size_t n
         while (p.length > 1 && ![fm fileExistsAtPath:p]) p = p.stringByDeletingLastPathComponent;
         if (p.length > 1 && ![out containsObject:p]) [out addObject:p];
     }
-    // Antigravity's folder, or the one above it (~/.gemini) while agy has
-    // made none yet; never further up, where a Mac without agy would have
-    // the whole home folder watched.
+    // Antigravity's folder, or the one above it (agent.antigravity-home,
+    // ~/.gemini) while agy has made none yet; never further up, where a Mac
+    // without agy would have the whole home folder watched.
     NSString *agy = self.antigravityDir ?: @"";
     for (NSString *p in @[agy, agy.stringByDeletingLastPathComponent]) {
         if (p.length > 1 && [fm fileExistsAtPath:p]) {
@@ -314,7 +353,7 @@ static void MCAgentFSCallback(ConstFSEventStreamRef stream, void *info, size_t n
 - (void)refreshOnQueueForGeneration:(NSUInteger)gen projects:(NSString *)projects force:(BOOL)force {
     struct stat st;
     const BOOL missing = stat(projects.fileSystemRepresentation, &st) != 0;
-    const BOOL agyMissing = stat(self.antigravityDir.fileSystemRepresentation, &st) != 0;
+    const BOOL agyMissing = stat(_queueAntigravityDir.fileSystemRepresentation, &st) != 0;
     _index->refresh();
     _agyIndex->refresh();
     const double now = [NSDate date].timeIntervalSince1970;

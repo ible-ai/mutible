@@ -16,6 +16,7 @@
 // reply DONE.": edit_file refused by the rule, the answer says so), the
 // others written in their shapes.
 
+#include "AntigravityUsage.h"
 #include "ClaudeHooks.h"
 
 // The line run by /bin/sh with `input` on its stdin, as MCAgentRun runs
@@ -69,6 +70,27 @@ static void testAgentHarness() {
         CHECK(transcriptRoot(Kind::ClaudeCode, "/Users/me/") == "/Users/me/.claude/projects");
         CHECK(transcriptRoot(Kind::Antigravity, "/Users/me") ==
               "/Users/me/.gemini/antigravity-cli/brain");
+        CHECK(transcriptRoot(Kind::Antigravity, "/Users/me", "/Users/me/.corp/") ==
+              "/Users/me/.corp/antigravity-cli/brain");
+        // The data folder (agent.antigravity-home as written).
+        CHECK(antigravityHome("", "/Users/me/") == "/Users/me/.gemini");
+        CHECK(antigravityHome(" Auto ", "/Users/me") == "/Users/me/.gemini");
+        CHECK(antigravityHome("~/.gemini", "/Users/me") == "/Users/me/.gemini");
+        CHECK(antigravityHome("~/Library/Corp Agent/", "/Users/me") == "/Users/me/Library/Corp Agent");
+        CHECK(antigravityHome("/Volumes/w/.corp//", "/Users/me") == "/Volumes/w/.corp");
+        CHECK(antigravityHome("~", "/Users/me") == "/Users/me");
+        // The program: the configured line's, its path kept, its arguments
+        // dropped; the default only when the line names none.
+        CHECK(programPath(Kind::Antigravity, "") == "agy");
+        CHECK(programPath(Kind::Antigravity, "  ") == "agy");
+        CHECK(programPath(Kind::ClaudeCode, "") == "claude");
+        CHECK(programPath(Kind::Antigravity, "FOO=1 /opt/corp/bin/jetski --model x") ==
+              "/opt/corp/bin/jetski");
+        CHECK(programPath(Kind::Antigravity, "exec env -u X ~/bin/jetski -c") == "~/bin/jetski");
+        CHECK(programPath(Kind::Antigravity, "'/opt/My Tools/jetski' --model x") ==
+              "/opt/My Tools/jetski");
+        CHECK(programName(Kind::Antigravity, "'/opt/My Tools/jetski' --model x") == "jetski");
+        CHECK(programName(Kind::Antigravity, "") == "agy");
     }
 
     GROUP("harness:settings");
@@ -90,6 +112,32 @@ static void testAgentHarness() {
         // A wrapper named anything is Antigravity when the setting says so.
         Settings w = parseSettings("agent.harness = antigravity\nagent.command = ~/bin/work-agent\n", &e);
         CHECK(w.agentCommand() == "~/bin/work-agent" && w.agentKind() == Kind::Antigravity);
+        // One source for the program: agent.command's when it is the
+        // harness's, the default otherwise.
+        CHECK(g.agentProgramPath() == "agy" && d.agentProgramPath() == "claude");
+        CHECK(w.agentProgramPath() == "~/bin/work-agent");
+        CHECK(w.agentProgramNames(Kind::Antigravity) ==
+              std::vector<std::string>({"work-agent", "agy"}));   // develop.command is agy
+        CHECK(w.agentProgramNames(Kind::ClaudeCode).empty());
+        Settings both = parseSettings("agent.harness = antigravity\n"
+                                      "agent.command = /opt/corp/bin/jetski --profile x\n"
+                                      "develop.command = /opt/corp/bin/jetski\n", &e);
+        CHECK(e.empty() && both.agentProgramNames(Kind::Antigravity) ==
+                               std::vector<std::string>({"jetski"}));
+        CHECK(both.agentProgramPath() == "/opt/corp/bin/jetski");
+        // auto knows agy by name alone: another name is Claude Code's
+        // (the default) until agent.harness says otherwise.
+        Settings autoCorp = parseSettings("agent.command = jetski\n", &e);
+        CHECK(autoCorp.agentKind() == Kind::ClaudeCode &&
+              autoCorp.agentProgramNames(Kind::Antigravity).empty());
+        // The data folder: ~/.gemini unless agent.antigravity-home says.
+        CHECK(d.antigravityHomeSetting().empty() && d.antigravityHome("/Users/me") == "/Users/me/.gemini");
+        Settings h = parseSettings("agent.antigravity-home = ~/Library/Corp Agent # the work build\n", &e);
+        CHECK(e.empty() && h.antigravityHomeSetting() == "~/Library/Corp Agent");
+        CHECK(h.antigravityHome("/Users/me") == "/Users/me/Library/Corp Agent");
+        CHECK(parseSettings("agent.antigravity-home = auto\n", &e).antigravityHomeSetting().empty());
+        CHECK(std::string(Settings::defaultFileText()).find("\n# agent.antigravity-home = ~/.gemini\n") !=
+              std::string::npos);
         Settings bad = parseSettings("agent.harness = gemini\n", &e);
         CHECK(e.size() == 1 && e[0].message.find("not auto, claude, or antigravity") != std::string::npos);
         CHECK(bad.agentHarness() == Choice::Auto);
@@ -146,6 +194,39 @@ static void testAgentHarness() {
         CHECK(!isAgentProgramPath(Kind::Antigravity, "/Users/me/.local/share/claude/versions/2.1.341"));
         CHECK(ClaudeHooks::isClaudeProgramPath("/Users/me/.local/share/claude/versions/2.1.341"));
         CHECK(!ClaudeHooks::isClaudeProgramPath("/Users/me/.local/bin/agy"));
+        // A tool under another name, as the settings name it
+        // (Settings::agentProgramNames): recognised beside agy, and only
+        // for the harness it was given to.
+        const std::vector<std::string> corp = {"jetski"};
+        CHECK(startsAgent(Kind::Antigravity, "jetski -i 'go'", corp));
+        CHECK(startsAgent(Kind::Antigravity, "CORP=1 /opt/corp/bin/jetski", corp));
+        CHECK(startsAgent(Kind::Antigravity, "agy", corp));
+        CHECK(!startsAgent(Kind::Antigravity, "jetski -i 'go'"));
+        CHECK(!startsAgent(Kind::Antigravity, "jetski-helper", corp));
+        CHECK(!startsAgent(Kind::ClaudeCode, "jetski", {}));
+        CHECK(isAgentProgramPath(Kind::Antigravity, "/opt/corp/bin/jetski", corp));
+        CHECK(isAgentProgramPath(Kind::Antigravity, "/opt/corp/bin/jetski", {"/opt/corp/bin/jetski"}));
+        CHECK(!isAgentProgramPath(Kind::Antigravity, "/opt/corp/bin/jetski"));
+        CHECK(!isAgentProgramPath(Kind::Antigravity, "/opt/corp/bin/other", corp));
+        // End to end through the settings: the harness, the task's line,
+        // the bar's line and the restart all run the configured command.
+        std::vector<SettingsError> se;
+        Settings s = parseSettings("agent.harness = antigravity\n"
+                                   "agent.command = CORP=1 /opt/corp/bin/jetski --profile work\n", &se);
+        CHECK(se.empty() && s.agentKind() == Kind::Antigravity && s.developKind() == Kind::Antigravity);
+        CHECK(AgentTask::startCommand(s.agentCommand(), "/w", "fix it", "/t/p.txt", s.agentKind()) ==
+              "cd /w && CORP=1 /opt/corp/bin/jetski --profile work -i 'fix it'");
+        CHECK(inlineShellLine(s.agentKind(), s.agentCommand()) ==
+              "exec CORP=1 /opt/corp/bin/jetski --profile work " + inlineFlags(Kind::Antigravity));
+        CHECK(continueCommand(s.agentKind(), s.agentCommand()) ==
+              "CORP=1 /opt/corp/bin/jetski --profile work --continue");
+        CHECK(AntigravityUsage::shellLine(s.agentCommand()) ==
+              "exec '/opt/corp/bin/jetski' usage --json");
+        CHECK(startsAgent(Kind::Antigravity, "jetski --continue",
+                          s.agentProgramNames(Kind::Antigravity)));
+        CHECK(isAgentProgramPath(Kind::Antigravity, "/opt/corp/bin/jetski",
+                                 s.agentProgramNames(Kind::Antigravity)));
+        CHECK(!startsAgent(Kind::ClaudeCode, "jetski", s.agentProgramNames(Kind::ClaudeCode)));
     }
 
     GROUP("harness:shell");

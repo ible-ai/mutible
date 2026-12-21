@@ -22,7 +22,12 @@
 //
 // Unlike Claude Code's, this is agy's own figure for the whole account, so
 // there is no forecast: what is left of each limit, and when it resets.
+//
+// The program asked is agent.command's (AgentHarness::programPath), `agy`
+// only by default, and every message names it as configured: `program`
+// below is its base name (AgentHarness::programName), "agy" by default.
 #pragma once
+#include "AgentHarness.h"
 #include <string>
 #include <vector>
 
@@ -49,8 +54,10 @@ struct Report {
 
 // `agy usage --json`'s output (its last line that is a JSON object, so a
 // warning printed before it does not matter). False, with `error`, when it
-// is not agy's answer or agy reports a failure.
-bool parse(const std::string &output, Report &out);
+// is not agy's answer or agy reports a failure; `program` names it there
+// ("jetski printed nothing").
+bool parse(const std::string &output, Report &out,
+           const std::string &program = AgentHarness::info(AgentHarness::Kind::Antigravity).program);
 
 // The report as lines of prose for the panel, at `now` (Unix seconds):
 //   "Gemini Models: 92% of the weekly limit left; it resets in 6 d 18 h."
@@ -63,14 +70,17 @@ std::vector<std::string> describe(const Report &r, double now);
 
 // The shell line that asks agy, for `/bin/zsh -l -c`: "exec <program>
 // usage --json", the program agent.command runs as written
-// (AgentHarness::programPathOf: its options and variables dropped, since
+// (AgentHarness::programPath: its options and variables dropped, since
 // `usage` takes none of them; quoted, a leading ~/ left to the shell), or
 // "agy" when it names none.
 std::string shellLine(const std::string &agentCommand);
 
-// What the panel says when agy could not be run or said nothing it can
-// read: its exit status and the first line of what it printed on stderr.
-std::string failureLine(int status, const std::string &stderrText);
+// What the panel says when the program could not be run or said nothing it
+// can read: its exit status and the first line of what it printed on
+// stderr, the program named as `program` (its base name).
+std::string failureLine(int status, const std::string &stderrText,
+                        const std::string &program =
+                            AgentHarness::info(AgentHarness::Kind::Antigravity).program);
 
 // The least time between two runs of `agy usage` (a process and a network
 // request each): a minute. The Agents panel asks on each reload, and its
