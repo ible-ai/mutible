@@ -223,6 +223,13 @@ goes here first, with tests; the GUI only displays it.
   what each event means, the `mutible-waiting-dots` entry merged into and
   taken out of config/hooks.json in agent.antigravity-home, ~/.gemini by
   default; ClaudeHooks' file I/O),
+  `AntigravityReview` (a prototype, not yet used by the app: agy's
+  edit_file and write_file calls read from a PreToolUse hook, the file's
+  text after them, and the hook's answer once the user decided),
+  `AcpClient` and `AcpConversation` (the Agent Client Protocol's client
+  side, tool-neutral: line framing, the requests and the agent's, the
+  launch line from agent.command's program, and each session's
+  conversation as session/update builds it; no UI uses them yet),
   `AntigravitySessions` (agy's sessions for the Agents panel: its
   conversation_summaries.db read through SqliteRead, a session's
   transcript path, the catalog AgentIndex lists instead of Claude Code's
@@ -350,6 +357,8 @@ goes here first, with tests; the GUI only displays it.
   Agents panel, and its status line log's install and undo),
   `AntigravityUsageModel` (agy's figures for that view, `agy usage` run
   at most once a minute),
+  `AcpProcess` (an agent's ACP server as a child process: lines in and
+  out off the main thread; no UI yet),
   `AgentNotes`, `AgentModel`, `EditorLineHistory` (Show Line History),
   `AgentsPanel`, `AgentPages`, `AgentWindow`, `AgentTaskBar` (New Agent
   Task), `WorktreeMaker` (the worktree New Agent Task and Create

@@ -289,4 +289,9 @@ std::string transcriptRoot(Kind kind, const std::string &home, const std::string
     return withoutTrailingSlash(home) + "/.claude/projects";
 }
 
+std::vector<std::string> acpArguments(Kind kind) {
+    if (kind == Kind::Antigravity) return {"acp"};
+    return {};
+}
+
 }  // namespace AgentHarness

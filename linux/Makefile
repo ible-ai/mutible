@@ -30,7 +30,7 @@ CORE := ../src/SyntaxHighlighter.cpp ../src/MarkdownParser.cpp ../src/MarkdownEm
         ../src/SessionWeb.cpp ../src/SessionWebPage.cpp ../src/SessionWebViewers.cpp ../src/SessionWebTypeset.cpp ../src/SessionWebGit.cpp ../src/SessionWebAccess.cpp ../src/SessionFiles.cpp ../src/SessionSearch.cpp ../src/SessionGit.cpp ../src/SessionLsp.cpp ../src/SessionFormat.cpp ../src/SessionTypeset.cpp ../src/SqliteRead.cpp \
         ../src/HostPty.cpp ../src/HostIntegration.cpp ../src/DiskWatch.cpp ../src/TerminalStream.cpp ../src/TerminalScreen.cpp \
         ../src/LatexDoc.cpp ../src/LatexLog.cpp ../src/LatexScratch.cpp ../src/SyncTex.cpp \
-        ../src/Csv.cpp ../src/JsonOutline.cpp ../src/Notebook.cpp ../src/FileSniff.cpp ../src/RemoteCache.cpp ../src/HtmlPage.cpp ../src/Json.cpp ../src/LspClient.cpp ../src/TermLinks.cpp ../src/ControlProtocol.cpp ../src/IdeLink.cpp ../src/PageCheck.cpp ../src/ClaudeHooks.cpp ../src/AntigravityHooks.cpp ../src/ClaudeUsage.cpp ../src/ClaudeStatusLine.cpp ../src/AttentionBoard.cpp ../src/AgentIndex.cpp ../src/AgentTranscript.cpp ../src/ProcessTable.cpp ../src/RunFile.cpp ../src/Runnables.cpp ../src/ProcFs.cpp ../src/AgentEvidence.cpp ../src/AgentView.cpp ../src/InlineAgent.cpp \
+        ../src/Csv.cpp ../src/JsonOutline.cpp ../src/Notebook.cpp ../src/FileSniff.cpp ../src/RemoteCache.cpp ../src/HtmlPage.cpp ../src/Json.cpp ../src/LspClient.cpp ../src/TermLinks.cpp ../src/ControlProtocol.cpp ../src/IdeLink.cpp ../src/PageCheck.cpp ../src/ClaudeHooks.cpp ../src/AntigravityHooks.cpp ../src/AntigravityReview.cpp ../src/AcpConversation.cpp ../src/AcpClient.cpp ../src/ClaudeUsage.cpp ../src/ClaudeStatusLine.cpp ../src/AttentionBoard.cpp ../src/AgentIndex.cpp ../src/AgentTranscript.cpp ../src/ProcessTable.cpp ../src/RunFile.cpp ../src/Runnables.cpp ../src/ProcFs.cpp ../src/AgentEvidence.cpp ../src/AgentView.cpp ../src/InlineAgent.cpp \
         ../src/LspProtocol.cpp ../src/LspText.cpp ../src/LspServers.cpp \
         ../src/LspDiagnostics.cpp ../src/LspCompletion.cpp ../src/LspSync.cpp \
         ../src/LspFeatures.cpp ../src/LspEdits.cpp ../src/LspSharing.cpp \
@@ -130,7 +130,7 @@ TEST_BIN := $(BUILD)/run_tests
 test:
 	@mkdir -p $(BUILD)
 	$(CXX) $(CXXFLAGS) $(INCLUDES) tests/run_tests.cpp src/ThemeCss.cpp \
-	    ../src/SyntaxHighlighter.cpp ../src/Settings.cpp ../src/AgentHarness.cpp ../src/AutoIndent.cpp ../src/LineComments.cpp \
+	    ../src/SyntaxHighlighter.cpp ../src/Settings.cpp ../src/AgentHarness.cpp ../src/Json.cpp ../src/AutoIndent.cpp ../src/LineComments.cpp \
 	    src/PageWords.cpp ../src/LatexDoc.cpp ../src/SyncTex.cpp \
 	    ../src/TermLinks.cpp src/TermLinkPath.cpp \
 	    ../src/GitStatus.cpp ../src/GitGraph.cpp ../src/GitModel.cpp \

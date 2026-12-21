@@ -180,4 +180,11 @@ std::string antigravityHome(const std::string &setting, const std::string &home)
 std::string transcriptRoot(Kind kind, const std::string &home,
                            const std::string &antigravityHome = "");
 
+// ---- its Agent Client Protocol server (AcpClient.h)
+// The words after the program that start an ACP server on stdio: {"acp"}
+// for Antigravity (`agy acp`, checked against 1.6.1), none for Claude Code,
+// which has no ACP server of its own. Acp::launchLine puts them after the
+// program agent.command names.
+std::vector<std::string> acpArguments(Kind kind);
+
 }  // namespace AgentHarness
