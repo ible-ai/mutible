@@ -1,6 +1,8 @@
 // UsageView.mm — see UsageView.h.
 #import "UsageView.h"
 #import "AgentModel.h"
+#import "AntigravityUsageModel.h"
+#import "AppSettings.h"
 #import "PanelFont.h"
 #import "StatusLineOffer.h"
 
@@ -161,6 +163,12 @@ static CGFloat ActionHeight(void) { return MCPanelHeight(kPanel, 18, 12); }
 
 - (BOOL)isFlipped { return YES; }
 
+// The harness is Antigravity: agy's own figures (AntigravityUsageModel.h),
+// and no status line to log.
+static BOOL ShowsAntigravity(void) {
+    return [AppSettings shared].settings.agentKind() == AgentHarness::Kind::Antigravity;
+}
+
 - (NSButton *)actionButton { return _action; }
 - (NSString *)forecastText { return _text.stringValue ?: @""; }
 - (NSString *)fitText { return _text.toolTip ?: @""; }
@@ -198,6 +206,24 @@ static CGFloat ActionHeight(void) { return MCPanelHeight(kPanel, 18, 12); }
 }
 
 - (void)showLines {
+    const BOOL agy = ShowsAntigravity();
+    if (_action.hidden != agy) {
+        _action.hidden = agy;
+        if (self.onHeightChange) self.onHeightChange();
+        [self layoutContent];
+    }
+    if (agy) {
+        MCAntigravityUsageModel *m = [MCAntigravityUsageModel shared];
+        NSString *text = m.loaded ? [m.lines componentsJoinedByString:@"\n"]
+                                  : @"Asking agy for the plan's usage…";
+        _text.toolTip = m.tip.length ? m.tip : nil;
+        if ([text isEqualToString:_text.stringValue]) return;
+        _text.stringValue = text;
+        _text.textColor = [_color colorWithAlphaComponent:0.8];
+        if (self.onHeightChange) self.onHeightChange();
+        [self layoutContent];
+        return;
+    }
     NSArray<NSString *> *lines = [MCUsageModel shared].lines;
     NSMutableArray<NSString *> *shown = [NSMutableArray array];
     NSString *fit = nil;
@@ -216,11 +242,17 @@ static CGFloat ActionHeight(void) { return MCPanelHeight(kPanel, 18, 12); }
 }
 
 - (void)refresh {
+    if (ShowsAntigravity()) {
+        [self showLines];
+        [[MCAntigravityUsageModel shared] refresh];
+        return;
+    }
     const BOOL installed = MCClaudeStatusLineInstalled();
     if (installed != _installed) {
         _installed = installed;
         [self setActionTitle];
     }
+    [self showLines];   // the harness may have changed since
     [[MCUsageModel shared] refresh];
 }
 
@@ -242,7 +274,7 @@ static CGFloat ActionHeight(void) { return MCPanelHeight(kPanel, 18, 12); }
     const CGFloat w = MAX(40, width);
     _text.preferredMaxLayoutWidth = w;
     const CGFloat textH = ceil([_text.cell cellSizeForBounds:NSMakeRect(0, 0, w, 10000)].height);
-    return HeadingHeight() + 2 + textH + 4 + ActionHeight() + 4;
+    return HeadingHeight() + 2 + textH + 4 + (_action.hidden ? 0 : ActionHeight() + 4);
 }
 
 - (void)resizeSubviewsWithOldSize:(NSSize)old {
@@ -258,8 +290,8 @@ static CGFloat ActionHeight(void) { return MCPanelHeight(kPanel, 18, 12); }
     _scroll.frame = NSMakeRect(-out, 0, b.size.width + out, b.size.height);
     _scroll.hasVerticalScroller = [self heightForWidth:b.size.width] > b.size.height + 0.5;
     const CGFloat W = _scroll.contentSize.width - out, H = [self heightForWidth:W];
-    const CGFloat headH = HeadingHeight(), actionH = ActionHeight();
-    const CGFloat textH = H - (headH + 2 + 4 + actionH + 4);
+    const CGFloat headH = HeadingHeight(), actionH = _action.hidden ? 0 : ActionHeight();
+    const CGFloat textH = H - (headH + 2 + 4 + (_action.hidden ? 0 : actionH + 4));
     _content.frame = NSMakeRect(0, 0, W + out, MAX(H, _scroll.contentSize.height));
     _heading.frame = NSMakeRect(out, 0, W, headH);
     _text.frame = NSMakeRect(out, headH + 2, W, textH);

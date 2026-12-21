@@ -224,6 +224,8 @@ goes here first, with tests; the GUI only displays it.
   conversation_summaries.db read through SqliteRead, a session's
   transcript path, the catalog AgentIndex lists instead of Claude Code's
   projects folder; `AgentTranscript::antigravity()` reads the transcripts),
+  `AntigravityUsage` (agy's plan usage: `agy usage --json` read and put
+  in lines, the shell line that asks it),
   `LineHistory` (blame porcelain, the lines a session's edits wrote, each
   line's answer), `ClaudeUsage` (the plan usage forecast: transcript
   tokens, prices, blocks, burn rate, status line samples, the fit) and
@@ -343,6 +345,8 @@ goes here first, with tests; the GUI only displays it.
   `AntigravityHooksOffer` (the same for agy, with its undo),
   `StatusLineOffer` and `UsageView` (the plan usage forecast in the
   Agents panel, and its status line log's install and undo),
+  `AntigravityUsageModel` (agy's figures for that view, `agy usage` run
+  at most once a minute),
   `AgentNotes`, `AgentModel`, `EditorLineHistory` (Show Line History),
   `AgentsPanel`, `AgentPages`, `AgentWindow`, `AgentTaskBar` (New Agent
   Task), `WorktreeMaker` (the worktree New Agent Task and Create

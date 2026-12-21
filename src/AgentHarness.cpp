@@ -1,6 +1,7 @@
 // AgentHarness.cpp — see AgentHarness.h.
 #include "AgentHarness.h"
 
+#include "Json.h"
 #include <cctype>
 #include <vector>
 
@@ -70,13 +71,27 @@ std::vector<std::string> firstCommandWords(const std::string &line) {
 const Info kClaude = {Kind::ClaudeCode, "Claude Code", "claude", "claude.com/claude-code",
                       /*ideLink*/ true, /*hooks*/ true, /*transcripts*/ true,
                       /*planUsage*/ true, /*inlineReadOnly*/ true};
-// Its hooks drive the waiting dots (AntigravityHooks.h), without the
+// Its hooks drive the waiting dots (AntigravityHooks.h), without its own
 // permission prompt, which agy has no event for; its sessions are listed
 // from its conversation_summaries.db and read from its brain folder
-// (AntigravitySessions.h).
+// (AntigravitySessions.h); its plan usage is `agy usage --json`
+// (AntigravityUsage.h); the bar's run is held to reading by deny rules
+// (inlineSettings).
 const Info kAntigravity = {Kind::Antigravity, "Antigravity", "agy", "antigravity.google",
                            /*ideLink*/ false, /*hooks*/ true, /*transcripts*/ true,
-                           /*planUsage*/ false, /*inlineReadOnly*/ false};
+                           /*planUsage*/ true, /*inlineReadOnly*/ true};
+
+const char *const kDenyRules[] = {"write_file(*)", "command(*)", "mcp(*)"};
+
+// One shell word: in single quotes, each ' as '\''.
+std::string quoted(const std::string &s) {
+    std::string out = "'";
+    for (char c : s) {
+        if (c == '\'') out += "'\\''";
+        else out += c;
+    }
+    return out + "'";
+}
 
 }  // namespace
 
@@ -99,6 +114,10 @@ const char *choiceName(Choice c) {
 }
 
 std::string programOf(const std::string &commandLine) {
+    return baseName(programPathOf(commandLine));
+}
+
+std::string programPathOf(const std::string &commandLine) {
     const std::vector<std::string> words = firstCommandWords(commandLine);
     size_t i = 0;
     while (i < words.size()) {
@@ -114,7 +133,7 @@ std::string programOf(const std::string &commandLine) {
             }
             continue;
         }
-        return baseName(w);
+        return w;
     }
     return "";
 }
@@ -139,19 +158,57 @@ const char *defaultProgram(Choice choice) {
 const Info &info(Kind kind) { return kind == Kind::Antigravity ? kAntigravity : kClaude; }
 
 // ------------------------------------------------------------ the inline agent
-const char *inlineFlags(Kind kind) {
-    if (kind == Kind::Antigravity)
-        // -p takes the prompt as its value; the run's stdin is read into it.
-        return "--output-format stream-json --sandbox -p \"$(cat)\"";
+std::string inlineSettings(const std::string &agySettings) {
+    // agy reads a settings.json saved with a UTF-8 byte order mark.
+    const std::string bom = "\xEF\xBB\xBF";
+    const std::string text =
+        agySettings.compare(0, bom.size(), bom) == 0 ? agySettings.substr(bom.size()) : agySettings;
+    Json user;
+    if (!Json::parse(text, user) || !user.isObject()) user = Json::object();
+    const Json &theirs = user["permissions"];
+    Json deny = Json::array(), ask = Json::array();
+    std::vector<std::string> seen;
+    auto add = [&](Json &list, const std::string &rule) {
+        if (rule.empty()) return;
+        for (const std::string &s : seen)
+            if (s == rule) return;
+        seen.push_back(rule);
+        list.push(Json(rule));
+    };
+    for (const char *rule : kDenyRules) add(deny, rule);
+    for (size_t i = 0; i < theirs["deny"].size(); i++) add(deny, theirs["deny"][i].asString());
+    for (size_t i = 0; i < theirs["ask"].size(); i++) add(ask, theirs["ask"][i].asString());
+    Json permissions = Json::object();
+    permissions.set("deny", deny);
+    if (ask.size()) permissions.set("ask", ask);
+    Json out = Json::object();
+    out.set("permissions", permissions);
+    return out.dump();
+}
+
+namespace {
+
+std::string agyFlags(const std::string &settings) {
+    // -p takes the prompt as its value; the run's stdin is read into it.
+    return "--output-format stream-json --sandbox --settings " + quoted(settings) +
+           " -p \"$(cat)\"";
+}
+
+}  // namespace
+
+std::string inlineFlags(Kind kind) {
+    if (kind == Kind::Antigravity) return agyFlags(inlineSettings(""));
     return kClaudePrintFlags;
 }
 
-std::string inlineShellLine(Kind kind, const std::string &command) {
-    return "exec " + trim(command) + " " + inlineFlags(kind);
+std::string inlineShellLine(Kind kind, const std::string &command, const std::string &agySettings) {
+    const std::string flags =
+        kind == Kind::Antigravity ? agyFlags(inlineSettings(agySettings)) : kClaudePrintFlags;
+    return "exec " + trim(command) + " " + flags;
 }
 
 std::string inlinePrompt(Kind kind, const std::string &prompt) {
-    if (info(kind).inlineReadOnly) return prompt;
+    if (kind == Kind::ClaudeCode) return prompt;
     std::string p = prompt;
     if (!p.empty() && p.back() != '\n') p += "\n";
     return p + "\nNobody can answer a question or approve a step while you work, and mutible "

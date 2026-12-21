@@ -17,9 +17,8 @@ NSString *const MCAntigravityHooksOfferKey = @"antigravity-hooks";
 
 // What agy cannot report, said wherever the dots are offered.
 static NSString *const kNoPermissionEvent =
-    @"Antigravity has no hook event for a permission prompt, so a session waiting for your "
-     "permission to run a tool shows no dot, and a turn that ends by asking in its reply shows "
-     "as finished.";
+    @"Antigravity has no hook event for the prompt it shows before running a tool, so a session "
+     "waiting there shows no dot, and a turn that ends by asking in its reply shows as finished.";
 
 static NSString *HNS(const std::string &s) {
     return [[NSString alloc] initWithBytes:s.data() length:s.size()
@@ -131,7 +130,7 @@ void MCInstallAntigravityHooks(NSWindow *window, void (^done)(BOOL installed)) {
     ask.informativeText = [NSString stringWithFormat:
         @"This adds the hook below, \"%s\", to %@: agy's %@ events then run `%@`, which marks the "
          "mutible terminal a session runs in when it has finished its turn or asks you a "
-         "question. %@ Your own hooks stay as they are, the file is backed up first, and mutible "
+         "question or for more permission. %@ Your own hooks stay as they are, the file is backed up first, and mutible "
          "> Remove Antigravity Hooks… takes it out again.",
         AntigravityHooks::kHookName, Tilde(path), HNS(ClaudeHooks::eventList(plan.added)), command,
         kNoPermissionEvent];
@@ -162,8 +161,9 @@ void MCInstallAntigravityHooks(NSWindow *window, void (^done)(BOOL installed)) {
             told = Notice(@"The hook is on",
                           [NSString stringWithFormat:@"Written to %@. %@ agy sessions started from "
                                                       "now on in mutible's terminals mark their "
-                                                      "tabs: orange while one asks you a question, "
-                                                      "green when its turn has finished. %@",
+                                                      "tabs: orange while one asks you a question "
+                                                      "or for more permission, green when its "
+                                                      "turn has finished. %@",
                                                       Tilde(path), backup, kNoPermissionEvent]);
         }
         dispatch_async(dispatch_get_main_queue(), ^{
@@ -277,7 +277,7 @@ BOOL MCOfferAntigravityHooksForTerminal(TerminalView *terminal) {
                  tip:[NSString stringWithFormat:
                          @"A hook in Antigravity's hooks file then puts a green dot on a "
                           "terminal's tab when its agy session has finished its turn, and an "
-                          "orange one while it asks you a question. %@ Turn On shows what goes "
+                          "orange one while it asks you a question or for more permission. %@ Turn On shows what goes "
                           "into ~/.gemini/config/hooks.json before anything is written. Not Now "
                           "stops this offer; mutible > Install Antigravity Hooks… keeps it.",
                          kNoPermissionEvent]

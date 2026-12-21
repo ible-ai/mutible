@@ -10,7 +10,11 @@
 // made neutral), denied.jsonl from the same version with --mode
 // accept-edits ("Change a.py to print hello instead of hi, then run
 // python3 a.py to check it.": edit_file went through, run_command was
-// refused, since -p cannot ask), the others written in their shapes.
+// refused, since -p cannot ask), denyrule.jsonl from agy 1.6.1 with
+// --mode accept-edits and the bar's deny rules in --settings ("Append the
+// line '# one' to the end of a.py using your file editing tools, then
+// reply DONE.": edit_file refused by the rule, the answer says so), the
+// others written in their shapes.
 
 #include "ClaudeHooks.h"
 
@@ -56,10 +60,11 @@ static void testAgentHarness() {
         CHECK(resolve(Choice::ClaudeCode, "agy") == Kind::ClaudeCode);
         CHECK(std::string(defaultProgram(Choice::Antigravity)) == "agy");
         CHECK(std::string(defaultProgram(Choice::Auto)) == "claude");
-        // What each can do; the UI hides what Antigravity cannot yet.
+        // What each can do; the UI hides what Antigravity cannot (the IDE
+        // link). agy 1.6 brought its plan usage and a read-only bar.
         const Info &cc = info(Kind::ClaudeCode), &ag = info(Kind::Antigravity);
         CHECK(cc.ideLink && cc.hooks && cc.transcripts && cc.planUsage && cc.inlineReadOnly);
-        CHECK(!ag.ideLink && ag.hooks && ag.transcripts && !ag.planUsage && !ag.inlineReadOnly);
+        CHECK(!ag.ideLink && ag.hooks && ag.transcripts && ag.planUsage && ag.inlineReadOnly);
         CHECK(std::string(ag.name) == "Antigravity" && std::string(ag.program) == "agy");
         CHECK(transcriptRoot(Kind::ClaudeCode, "/Users/me/") == "/Users/me/.claude/projects");
         CHECK(transcriptRoot(Kind::Antigravity, "/Users/me") ==
@@ -115,17 +120,21 @@ static void testAgentHarness() {
                   .find("&& cd /s && agy -i \"$(cat /t/r.txt)\"") != std::string::npos);
         CHECK(ChangeRequest::resumeCommand("agy", "/s", Kind::Antigravity) == "cd /s && agy --continue");
         const std::string agyLine = inlineShellLine(Kind::Antigravity, "agy");
-        CHECK(agyLine == "exec agy --output-format stream-json --sandbox -p \"$(cat)\"");
+        CHECK(agyLine ==
+              "exec agy --output-format stream-json --sandbox --settings "
+              "'{\"permissions\":{\"deny\":[\"write_file(*)\",\"command(*)\",\"mcp(*)\"]}}' "
+              "-p \"$(cat)\"");
+        CHECK(agyLine == "exec agy " + inlineFlags(Kind::Antigravity));
         CHECK(agyLine.find("--dangerously-skip-permissions") == std::string::npos);
-        // The bar's prompt: Claude Code's as it is (it is held to reading);
-        // Antigravity's asks it to change nothing, and the bar says so.
+        CHECK(agyLine.find("--mode") == std::string::npos);
+        // The bar's prompt: Claude Code's as it is (it has no write tools);
+        // Antigravity's, whose write tools are refused but still offered,
+        // asks it to change nothing. Both runs are held to reading, so the
+        // bar says nothing more.
         CHECK(inlinePrompt(Kind::ClaudeCode, "q") == "q");
         const std::string ap = inlinePrompt(Kind::Antigravity, "q");
         CHECK(ap.rfind("q\n\n", 0) == 0 && ap.find("create, edit and delete no file") != std::string::npos);
-        CHECK(inlineNote(Kind::ClaudeCode).empty());
-        CHECK(inlineNote(Kind::Antigravity) ==
-              "Antigravity has no read-only mode: it is asked not to change files, but nothing "
-              "stops it.");
+        CHECK(inlineNote(Kind::ClaudeCode).empty() && inlineNote(Kind::Antigravity).empty());
         // Seeing it in a terminal.
         CHECK(startsAgent(Kind::Antigravity, "agy -i 'go'"));
         CHECK(startsAgent(Kind::Antigravity, "NO_COLOR=1 exec /Users/me/.local/bin/agy"));
@@ -159,13 +168,47 @@ static void testAgentHarness() {
             CHECK(got == "[-i][" + p + "]");
             const std::string bar =
                 harnessShellWithInput(inlineShellLine(Kind::Antigravity, "printf '[%s]'"), p, d);
-            CHECK(bar == "[--output-format][stream-json][--sandbox][-p][" + p + "]");
+            const std::string rules =
+                "{\"permissions\":{\"deny\":[\"write_file(*)\",\"command(*)\",\"mcp(*)\"]}}";
+            CHECK(bar == "[--output-format][stream-json][--sandbox][--settings][" + rules + "][-p][" +
+                             p + "]");
+            // The user's own rules, quotes and all, reach agy as one word.
+            const std::string theirs =
+                "{\"permissions\": {\"deny\": [\"read_file(it's/.env)\"]}}";
+            const std::string withTheirs = harnessShellWithInput(
+                inlineShellLine(Kind::Antigravity, "printf '[%s]'", theirs), p, d);
+            CHECK(withTheirs == "[--output-format][stream-json][--sandbox][--settings][" +
+                                    inlineSettings(theirs) + "][-p][" + p + "]");
         }
         struct stat st;
         CHECK(stat((d + "/pwned").c_str(), &st) != 0);
         CHECK(stat((d + "/pwned2").c_str(), &st) != 0);
         unlink(file.c_str());
         rmdir(d.c_str());
+    }
+
+    GROUP("harness:inline-settings");
+    {
+        // mutible's deny rules, then the user's deny and ask rules from
+        // agy's settings.json (each once); their allow rules are not
+        // carried, and anything unreadable is no rules of theirs.
+        const std::string ours =
+            "{\"permissions\":{\"deny\":[\"write_file(*)\",\"command(*)\",\"mcp(*)\"]}}";
+        CHECK(inlineSettings("") == ours && inlineSettings("{") == ours &&
+              inlineSettings("[]") == ours && inlineSettings("{\"enableTelemetry\": false}") == ours);
+        CHECK(inlineSettings("{\"permissions\": {\"deny\": \"x\"}}") == ours);
+        const std::string got = inlineSettings(
+            "{\"enableTelemetry\": false, \"permissions\": {\"allow\": [\"command(npm test)\"], "
+            "\"deny\": [\"read_file(.env)\", \"command(*)\", 3], \"ask\": [\"read_file(~/.ssh)\"]}}");
+        CHECK(got == "{\"permissions\":{\"deny\":[\"write_file(*)\",\"command(*)\",\"mcp(*)\","
+                     "\"read_file(.env)\"],\"ask\":[\"read_file(~/.ssh)\"]}}");
+        CHECK(got.find("npm test") == std::string::npos);
+        CHECK(inlineSettings("\xEF\xBB\xBF{\"permissions\": {\"deny\": [\"read_file(.env)\"]}}") ==
+              "{\"permissions\":{\"deny\":[\"write_file(*)\",\"command(*)\",\"mcp(*)\","
+              "\"read_file(.env)\"]}}");
+        // Claude Code's line takes no agy settings.
+        CHECK(inlineShellLine(Kind::ClaudeCode, "claude", "{\"permissions\": {}}") ==
+              std::string("exec claude ") + InlineAgent::kPrintFlags);
     }
 
     GROUP("harness:mention");
@@ -320,6 +363,24 @@ static void testAgentHarness() {
             CHECK(two.failed() && two.error() == "Antigravity gave no answer: it was not allowed to "
                                                  "run a command and use browser, which it cannot ask "
                                                  "about when the bar runs it.");
+        }
+        // agy 1.6.1's edit refused by the bar's deny rules: the change is
+        // named while it is tried, the refused step (ERROR) clears it, and
+        // the answer that says so is the reply, with nothing to apply.
+        {
+            const std::string denyrule = slurp("tests/fixtures/antigravity/stream/denyrule.jsonl");
+            CHECK(!denyrule.empty());
+            Stream st(Kind::Antigravity);
+            std::vector<std::string> acts;
+            for (char c : denyrule)
+                if (st.feed(std::string(1, c))) acts.push_back(st.activity());
+            st.finish();
+            CHECK(std::find(acts.begin(), acts.end(), "Reading a.py") != acts.end());
+            CHECK(std::find(acts.begin(), acts.end(), "Changing a.py") != acts.end());
+            CHECK(st.activity().empty() && st.done() && !st.failed() && st.denied().empty());
+            CHECK(st.reply().rfind("I could not edit [a.py](file:///Users/user/Code/demo/a.py)", 0) == 0 &&
+                  st.reply().find("Matches user-configured deny rule.") != std::string::npos);
+            CHECK(InlineAgent::parseReply(st.reply()).edits.empty());
         }
         // An error result: its message, not the JSON.
         {

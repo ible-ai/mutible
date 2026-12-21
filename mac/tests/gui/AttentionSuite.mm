@@ -15,7 +15,8 @@
 // Antigravity's agy (AntigravityHooks.h): the bar a stand-in agy brings,
 // its hook merged into the scratch HOME's ~/.gemini/config/hooks.json
 // beside a user's hook, the dots `mutible notify --from-agy-hook` sets
-// (Stop, PreInvocation, ask_question and its answer), and the menu's undo.
+// (Stop, PreInvocation, ask_question and its answer, ask_permission and
+// its answer), and the menu's undo.
 //
 // The world is scratch: its own folder and window, a transcripts folder and
 // temp root named through MUTIBLE_CLAUDE_PROJECTS and MUTIBLE_CLAUDE_TMP,
@@ -186,12 +187,13 @@ NSString *ReadTrimmed(NSString *path) {
 // ---- Antigravity's agy (AntigravityHooks.h)
 NSString *const kAgyConv = @"agy-conv-0001";
 
-// A hook input as agy hands it to its command (camelCase, its docs'
-// fields), with `fields` of the event's own, in a scratch file.
+// A hook input as agy hands it to its command (camelCase, the fields agy
+// 1.6.1 sent, transcriptPath its transcript_full.jsonl), with `fields` of
+// the event's own, in a scratch file.
 NSString *AgyHookFile(NSString *name, NSDictionary *fields) {
     NSMutableDictionary *d = [@{@"conversationId": kAgyConv, @"rootConversationId": kAgyConv,
                                 @"transcriptPath": [MCGuiScratch() stringByAppendingFormat:
-                                    @"/agy-brain/%@/.system_generated/logs/transcript.jsonl", kAgyConv],
+                                    @"/agy-brain/%@/.system_generated/logs/transcript_full.jsonl", kAgyConv],
                                 @"cwd": gReal, @"workspacePaths": @[gReal], @"modelName": @"stand-in",
                                 @"lastUserInput": @"look around"} mutableCopy];
     [d addEntriesFromDictionary:fields];
@@ -866,7 +868,7 @@ MC_GUI_SUITE(attention) {
         GCHECK([bar.installButton.title isEqualToString:@"Turn On…"]);
         // Its tooltip says what agy cannot report.
         NSString *tip = ((NSView *)[bar valueForKey:@"label"]).toolTip;
-        GCHECK([tip containsString:@"no hook event for a permission prompt"]);
+        GCHECK([tip containsString:@"no hook event for the prompt it shows before running a tool"]);
         GCHECK([[NSString stringWithContentsOfFile:agyFile encoding:NSUTF8StringEncoding error:nil]
                    isEqualToString:agyOriginal]);
         alertsBefore = MCGuiAlertsShown().count;
@@ -897,6 +899,10 @@ MC_GUI_SUITE(attention) {
         GCHECK_EQ_STR(ours[@"PreInvocation"][0][@"command"], MCAntigravityHooksCommand());
         GCHECK([ours[@"PreToolUse"][0][@"matcher"] isEqual:@"ask_question"] &&
                [ours[@"PostToolUse"][0][@"matcher"] isEqual:@"ask_question"]);
+        // A group for each tool that waits for the user (agy 1.6).
+        GCHECK([ours[@"PreToolUse"] count] == 3 && [ours[@"PostToolUse"] count] == 3 &&
+               [ours[@"PreToolUse"][1][@"matcher"] isEqual:@"ask_permission"] &&
+               [ours[@"PreToolUse"][2][@"matcher"] isEqual:@"ask_custom_permission"]);
         GCHECK_EQ_STR(ours[@"PreToolUse"][0][@"hooks"][0][@"command"], MCAntigravityHooksCommand());
         NSString *dir = agyFile.stringByDeletingLastPathComponent;
         NSArray *backups = [[NSFileManager.defaultManager contentsOfDirectoryAtPath:dir error:nil]
@@ -928,6 +934,11 @@ MC_GUI_SUITE(attention) {
             GCHECK(status == 0 && [out isEqualToString:@"{}\n"]);
             GCHECK(Item(c, 1).attention == MCTabAttentionDone && [Badge() isEqualToString:@""]);
             GCHECK([[[MCTerminalAttention shared] sessionIdForTerminal:t2] isEqualToString:kAgyConv]);
+            // agy 1.6.1 names transcript_full.jsonl; mutible keeps the
+            // transcript.jsonl it indexes.
+            NSString *transcript = [[MCTerminalAttention shared] transcriptForTerminal:t2];
+            MCGuiNote(@"agy transcript: %@", transcript);
+            GCHECK([transcript hasSuffix:@"/.system_generated/logs/transcript.jsonl"]);
             done();
         });
     });
@@ -969,6 +980,28 @@ MC_GUI_SUITE(attention) {
     MCGuiAsync(@"ask_question's own PostToolUse answers it", 20, ^(MCGuiDone done) {
         RunAgyHook(t2, AgyHookFile(@"answered", @{@"hookEventName": @"PostToolUse",
                                                   @"toolCall": @{@"name": @"ask_question"}}),
+                   ^(int status, NSString *) {
+            GCHECK(status == 0 && Item(c, 1).attention == MCTabAttentionNone &&
+                   [Badge() isEqualToString:@""]);
+            done();
+        });
+    });
+    MCGuiAsync(@"ask_permission (agy 1.6): orange, asking for permission", 20, ^(MCGuiDone done) {
+        RunAgyHook(t2, AgyHookFile(@"perm", @{@"hookEventName": @"PreToolUse", @"stepIdx": @6,
+                                              @"toolCall": @{@"id": @"t10", @"name": @"ask_permission",
+                                                             @"args": @{}}}),
+                   ^(int status, NSString *out) {
+            GCHECK(status == 0 && [out isEqualToString:@"{}\n"]);
+            GCHECK(Item(c, 1).attention == MCTabAttentionWaiting && [Badge() isEqualToString:@"1"]);
+            GCHECK([Item(c, 1).toolTip hasPrefix:@"Antigravity asks for permission\n"]);
+            if (![Item(c, 1).toolTip hasPrefix:@"Antigravity asks for permission\n"])
+                MCGuiNote(@"tooltip: %@", Item(c, 1).toolTip);
+            done();
+        });
+    });
+    MCGuiAsync(@"ask_permission's own PostToolUse answers it", 20, ^(MCGuiDone done) {
+        RunAgyHook(t2, AgyHookFile(@"permitted", @{@"hookEventName": @"PostToolUse",
+                                                   @"toolCall": @{@"id": @"t10", @"name": @"ask_permission"}}),
                    ^(int status, NSString *) {
             GCHECK(status == 0 && Item(c, 1).attention == MCTabAttentionNone &&
                    [Badge() isEqualToString:@""]);
