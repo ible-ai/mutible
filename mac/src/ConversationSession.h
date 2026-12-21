@@ -37,6 +37,10 @@ NS_ASSUME_NONNULL_BEGIN
 // A prompt: sent now, or when the agent it starts (if none runs) is ready.
 // NO when refused (blank, or a turn running).
 - (BOOL)submit:(NSString *)text;
+- (BOOL)submit:(NSString *)text chips:(const std::vector<Acp::Attachment> &)chips;
+// Brings a prompt's chips up to their files' text as it goes, on the main
+// thread (Acp::Pane::setLook).
+@property(nonatomic, copy, nullable) void (^look)(std::vector<Acp::Attachment> &chips);
 // The user's press on an option of the permission request with that number
 // (Acp::Pane::answer). NO, and nothing sent, when it is not the one waiting
 // any more. `reason`, with a denial, is the next prompt.

@@ -5,7 +5,8 @@
 #import "EditorLineHistory.h"   // MCLineHistoryHost, which the LineHistory category adopts
 #import "BrowserOpenIn.h"       // MCWebFrom, for the Bookmarks category's paneAddressesOf:from:
 
-@class BrowserView, MCAgentNotes, MCComparison, MCConversationPane, MCConversationAsk, MCConversationSession,
+@class BrowserView, MCAgentNotes, MCComparison, MCConversationPane, MCConversationAsk,
+    MCConversationContext, MCConversationSession,
     MCPaletteContext, TerminalView;
 
 @interface EditorController : NSObject <NSOutlineViewDataSource,
@@ -219,6 +220,7 @@
 - (MCConversationSession *)conversationSession;
 - (MCConversationPane *)conversationPane;
 - (MCConversationAsk *)conversationAsk;   // the permission request it waits on
+- (MCConversationContext *)conversationContext;   // the next message's chips
 // Cmd+Return and Cmd+Delete while a request waits and the pane or its
 // comparison has the keyboard (Keymap.mm).
 - (void)allowAgentRequest:(id)sender;

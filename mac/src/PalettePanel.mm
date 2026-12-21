@@ -188,6 +188,140 @@ static void PNote(NSString *key, NSString *value, NSUInteger cap) {
     [MCAppDefaults() setObject:a forKey:key];
 }
 
+// ---- Quick Open's list of a folder, for the palette and MCQuickOpenList
+static NSString *PListingKey(NSString *root) {
+    const bool useIgnore = [AppSettings shared].settings.searchUseIgnoreFiles();
+    return [NSString stringWithFormat:@"%d:%@", useIgnore ? 1 : 0, root ?: @""];
+}
+
+// A walk of the folder on a background queue; `done` on the main thread,
+// unless the flag it gives was raised first.
+static std::shared_ptr<std::atomic<bool>> PWalkFolder(NSString *root,
+                                                      void (^done)(NSArray<NSString *> *, BOOL)) {
+    NSString *key = PListingKey(root);
+    auto cancel = std::make_shared<std::atomic<bool>>(false);
+    const std::string rootUtf8 = root.fileSystemRepresentation;
+    const bool useIgnore = [AppSettings shared].settings.searchUseIgnoreFiles();
+    const double delay = MCPaletteListingDelay;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        if (delay > 0) [NSThread sleepForTimeInterval:delay];
+        bool truncated = false;
+        std::vector<std::string> found = CommandPalette::listFiles(
+            rootUtf8, kQuickOpenMaxFiles, cancel.get(), &truncated, useIgnore);
+        if (cancel->load()) return;
+        NSMutableArray<NSString *> *files = [NSMutableArray arrayWithCapacity:found.size()];
+        for (const std::string &rel : found) {
+            NSString *s = [NSString stringWithUTF8String:rel.c_str()];
+            if (s) [files addObject:s];
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            PKeepListedFolder(key, files, truncated);
+            done(files, truncated);
+        });
+    });
+    return cancel;
+}
+
+// Files opened lately in the folder (its tabs, Quick Open's history) that
+// the listing left out because its ignore files ignore them: offered all
+// the same, as VS Code's Quick Open offers its history. Only those still
+// on disk.
+static NSArray<NSString *> *PWithRecentFiles(NSArray<NSString *> *files, NSString *root,
+                                             NSArray<NSString *> *recentFiles) {
+    if (!root.length) return files;
+    NSString *prefix = [root hasSuffix:@"/"] ? root : [root stringByAppendingString:@"/"];
+    NSMutableArray<NSString *> *recent = [NSMutableArray array];
+    [recent addObjectsFromArray:recentFiles ?: @[]];
+    [recent addObjectsFromArray:PStrings(kQuickOpenRecentKey)];
+    NSSet<NSString *> *listed = nil;
+    NSMutableArray<NSString *> *out = nil;
+    for (NSString *abs in recent) {
+        if (![abs hasPrefix:prefix]) continue;
+        NSString *rel = [abs substringFromIndex:prefix.length];
+        if (!listed) listed = [NSSet setWithArray:files];
+        if ([listed containsObject:rel] || [out containsObject:rel]) continue;
+        BOOL dir = NO;
+        if (![[NSFileManager defaultManager] fileExistsAtPath:abs isDirectory:&dir] || dir)
+            continue;
+        if (!out) out = [files mutableCopy];
+        [out addObject:rel];
+    }
+    return out ?: files;
+}
+
+// The folder's files opened lately, from it, most recent first.
+static std::vector<std::u16string> PRecentIn(NSString *root, NSArray<NSString *> *recentFiles) {
+    NSString *prefix = [root hasSuffix:@"/"] ? root : [root stringByAppendingString:@"/"];
+    std::vector<std::u16string> recent;
+    NSMutableArray<NSString *> *recentAbs = [NSMutableArray array];
+    [recentAbs addObjectsFromArray:recentFiles ?: @[]];
+    [recentAbs addObjectsFromArray:PStrings(kQuickOpenRecentKey)];
+    // Compared with symlinks resolved, as /tmp and /private/tmp are one.
+    NSString *resolvedRoot = root.stringByResolvingSymlinksInPath;
+    NSString *resolvedPrefix = [resolvedRoot hasSuffix:@"/"]
+        ? resolvedRoot : [resolvedRoot stringByAppendingString:@"/"];
+    for (NSString *a in recentAbs) {
+        if ([a hasPrefix:prefix]) {
+            recent.push_back(PU16([a substringFromIndex:prefix.length]));
+            continue;
+        }
+        NSString *r = a.stringByResolvingSymlinksInPath;
+        if ([r hasPrefix:resolvedPrefix])
+            recent.push_back(PU16([r substringFromIndex:resolvedPrefix.length]));
+    }
+    return recent;
+}
+
+@implementation MCQuickOpenList {
+    NSString *_root;
+    NSArray<NSString *> *_recentFiles;
+    std::vector<std::u16string> _keys, _recent;
+    std::shared_ptr<std::atomic<bool>> _cancel;
+}
+
+- (instancetype)initWithRoot:(NSString *)root recentFiles:(NSArray<NSString *> *)recentFiles {
+    if ((self = [super init])) {
+        _root = [root copy];
+        _recentFiles = [recentFiles copy];
+    }
+    return self;
+}
+
+- (void)dealloc { [self stop]; }
+
+- (void)take:(NSArray<NSString *> *)files {
+    _files = PWithRecentFiles(files, _root, _recentFiles);
+    _keys.clear();
+    _keys.reserve(_files.count);
+    for (NSString *f in _files) _keys.push_back(PU16(f));
+    _recent = PRecentIn(_root, _recentFiles);
+}
+
+- (void)read {
+    MCListedFolder *known = PListedFolder(PListingKey(_root));
+    if (known) [self take:known.files];
+    [self stop];
+    __weak MCQuickOpenList *weakSelf = self;
+    _cancel = PWalkFolder(_root, ^(NSArray<NSString *> *files, BOOL truncated) {
+        (void)truncated;
+        MCQuickOpenList *me = weakSelf;
+        if (!me) return;
+        [me take:files];
+        me->_current = YES;
+        if (me.onList) me.onList();
+    });
+}
+
+- (void)stop {
+    if (_cancel) _cancel->store(true);
+}
+
+- (std::vector<CommandPalette::Match>)match:(const std::u16string &)query {
+    return CommandPalette::rankFiles(_keys, query, _recent);
+}
+
+@end
+
 // ------------------------------------------------------------------ a row
 // What the list shows: a label (its matched characters marked), the keys
 // at the right, and what Return does.
@@ -520,10 +654,7 @@ static void PNote(NSString *key, NSString *value, NSUInteger cap) {
     [self startFolderEvents];
 }
 
-- (NSString *)listingKey {
-    const bool useIgnore = [AppSettings shared].settings.searchUseIgnoreFiles();
-    return [NSString stringWithFormat:@"%d:%@", useIgnore ? 1 : 0, self.context.root ?: @""];
-}
+- (NSString *)listingKey { return PListingKey(self.context.root); }
 
 - (BOOL)listingPending { return _listingPending; }
 
@@ -538,32 +669,13 @@ static void PNote(NSString *key, NSString *value, NSUInteger cap) {
     _listingPending = YES;
     _listAgain = NO;
     __weak MCPaletteOverlay *weakSelf = self;
-    NSString *key = [self listingKey];
-    auto cancel = std::make_shared<std::atomic<bool>>(false);
-    _cancelListing = cancel;
-    const std::string rootUtf8 = self.context.root.fileSystemRepresentation;
-    const bool useIgnore = [AppSettings shared].settings.searchUseIgnoreFiles();
-    const double delay = MCPaletteListingDelay;
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-        if (delay > 0) [NSThread sleepForTimeInterval:delay];
-        bool truncated = false;
-        std::vector<std::string> found = CommandPalette::listFiles(
-            rootUtf8, kQuickOpenMaxFiles, cancel.get(), &truncated, useIgnore);
-        if (cancel->load()) return;
-        NSMutableArray<NSString *> *files = [NSMutableArray arrayWithCapacity:found.size()];
-        for (const std::string &rel : found) {
-            NSString *s = [NSString stringWithUTF8String:rel.c_str()];
-            if (s) [files addObject:s];
-        }
-        dispatch_async(dispatch_get_main_queue(), ^{
-            PKeepListedFolder(key, files, truncated);
-            MCPaletteOverlay *me = weakSelf;
-            if (!me || me.closing) return;
-            me->_listingPending = NO;
-            me.filesTruncated = truncated;
-            [me setListedFiles:files];
-            if (me->_listAgain) [me readFolderFiles];
-        });
+    _cancelListing = PWalkFolder(self.context.root, ^(NSArray<NSString *> *files, BOOL truncated) {
+        MCPaletteOverlay *me = weakSelf;
+        if (!me || me.closing) return;
+        me->_listingPending = NO;
+        me.filesTruncated = truncated;
+        [me setListedFiles:files];
+        if (me->_listAgain) [me readFolderFiles];
     });
 }
 
@@ -630,35 +742,9 @@ static void PFolderChanged(ConstFSEventStreamRef stream, void *info, size_t n, v
     else _filesStale = YES;
 }
 
-// Files opened lately in the folder (its tabs, Quick Open's history) that
-// the listing left out because its ignore files ignore them: offered all
-// the same, as VS Code's Quick Open offers its history. Only those still
-// on disk.
-- (NSArray<NSString *> *)withRecentFilesLeftOut:(NSArray<NSString *> *)files {
-    NSString *root = self.context.root;
-    if (!root.length || self.context.listFiles) return files;
-    NSString *prefix = [root hasSuffix:@"/"] ? root : [root stringByAppendingString:@"/"];
-    NSMutableArray<NSString *> *recent = [NSMutableArray array];
-    [recent addObjectsFromArray:self.context.recentFiles ?: @[]];
-    [recent addObjectsFromArray:PStrings(kQuickOpenRecentKey)];
-    NSSet<NSString *> *listed = nil;
-    NSMutableArray<NSString *> *out = nil;
-    for (NSString *abs in recent) {
-        if (![abs hasPrefix:prefix]) continue;
-        NSString *rel = [abs substringFromIndex:prefix.length];
-        if (!listed) listed = [NSSet setWithArray:files];
-        if ([listed containsObject:rel] || [out containsObject:rel]) continue;
-        BOOL dir = NO;
-        if (![[NSFileManager defaultManager] fileExistsAtPath:abs isDirectory:&dir] || dir)
-            continue;
-        if (!out) out = [files mutableCopy];
-        [out addObject:rel];
-    }
-    return out ?: files;
-}
-
 - (void)setListedFiles:(NSArray<NSString *> *)files {
-    files = [self withRecentFilesLeftOut:files];
+    if (!self.context.listFiles)
+        files = PWithRecentFiles(files, self.context.root, self.context.recentFiles);
     self.files = files;
     _fileKeys.clear();
     _fileKeys.reserve(files.count);
@@ -809,23 +895,7 @@ static void PFolderChanged(ConstFSEventStreamRef stream, void *info, size_t n, v
     } else {
         NSString *root = self.context.root;
         NSString *prefix = [root hasSuffix:@"/"] ? root : [root stringByAppendingString:@"/"];
-        std::vector<std::u16string> recent;
-        NSMutableArray<NSString *> *recentAbs = [NSMutableArray array];
-        [recentAbs addObjectsFromArray:self.context.recentFiles ?: @[]];
-        [recentAbs addObjectsFromArray:PStrings(kQuickOpenRecentKey)];
-        // Compared with symlinks resolved, as /tmp and /private/tmp are one.
-        NSString *resolvedRoot = root.stringByResolvingSymlinksInPath;
-        NSString *resolvedPrefix = [resolvedRoot hasSuffix:@"/"]
-            ? resolvedRoot : [resolvedRoot stringByAppendingString:@"/"];
-        for (NSString *a in recentAbs) {
-            if ([a hasPrefix:prefix]) {
-                recent.push_back(PU16([a substringFromIndex:prefix.length]));
-                continue;
-            }
-            NSString *r = a.stringByResolvingSymlinksInPath;
-            if ([r hasPrefix:resolvedPrefix])
-                recent.push_back(PU16([r substringFromIndex:resolvedPrefix.length]));
-        }
+        const std::vector<std::u16string> recent = PRecentIn(root, self.context.recentFiles);
         std::set<std::u16string> recentSet(recent.begin(), recent.end());
         for (const Match &m : rankFiles(_fileKeys, p.query, recent)) {
             NSString *rel = self.files[m.index];

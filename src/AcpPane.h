@@ -38,13 +38,20 @@
 // there are and which of them changed (their stamps), without making their
 // text, and `row` makes one. What a row says beyond its text (a tool call's
 // line and detail, a message's Markdown, a thought's line) is AcpRows.h.
+//
+// A prompt carries files, lines and pictures as chips (AcpContext.h). They
+// are looked at (setLook, the port's) and made into its blocks as it is
+// sent, which for a prompt typed while the agent starts is when its session
+// is ready, and the prompt's row shows them.
 #pragma once
 
 #include "AcpAsk.h"
 #include "AcpClient.h"
+#include "AcpContext.h"
 #include "AcpRows.h"
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -68,6 +75,7 @@ struct PaneRow {
     const ToolCall *tool = nullptr;
     bool live = false;         // Thought: still being written
     bool problem = false;      // a failed tool, or a notice that is an error
+    std::vector<Chip> chips;   // User: what went with it, or will
     bool pending = false;      // User: not sent yet
     std::string pendingWhy;    // what it waits for ("waiting for Antigravity to start")
 };
@@ -128,7 +136,14 @@ public:
     // else it waits for the session the next start makes, and
     // needsProcess() says to start one. False while a turn runs or another
     // prompt waits.
-    bool submit(const std::string &text, std::vector<std::string> &send);
+    bool submit(const std::string &text, std::vector<std::string> &send) {
+        return submit(text, {}, send);
+    }
+    bool submit(const std::string &text, const std::vector<Attachment> &chips,
+                std::vector<std::string> &send);
+    // Brings a prompt's chips up to their files' text now (Acp::look),
+    // called as the prompt goes.
+    void setLook(std::function<void(std::vector<Attachment> &)> look) { look_ = std::move(look); }
     // Stops the running turn (session/cancel, and "cancelled" to a waiting
     // permission request); drops a prompt still waiting for the agent.
     std::vector<std::string> cancel();
@@ -149,7 +164,7 @@ public:
     State state() const { return state_; }
     bool processRunning() const { return processRunning_; }
     // A prompt waits and no process runs: start one.
-    bool needsProcess() const { return !processRunning_ && !pending_.empty(); }
+    bool needsProcess() const { return !processRunning_ && !pending_.text.empty(); }
     // The session could not be made (not signed in, refused): end the
     // process; the next prompt starts another.
     bool wantsStop() const {
@@ -158,7 +173,13 @@ public:
     }
     bool turnRunning() const { return state_ == State::Running; }
     // Whether Send (rather than Stop) is what the composer offers.
-    bool canSubmit() const { return !turnRunning() && pending_.empty(); }
+    bool canSubmit() const { return !turnRunning() && pending_.text.empty(); }
+    // What the agent says it takes and offers; null until it has said.
+    const AgentInfo *capabilities() const {
+        return client_->agent().protocolVersion ? &client_->agent() : nullptr;
+    }
+    // Its slash commands, none before it sent them.
+    const std::vector<Command> &commands() const;
     // The line under the pane's header ("" for none), and whether it is a
     // problem (drawn in the error color).
     std::string status() const;
@@ -194,12 +215,18 @@ private:
         PaneRow row;    // `tool` is `call`
         std::shared_ptr<const ToolCall> call;
     };
+    struct Prompt {
+        std::string text;
+        std::vector<Attachment> chips;
+    };
     std::string cwd_, clientVersion_;
+    std::function<void(std::vector<Attachment> &)> look_;
     std::unique_ptr<Client> client_;
     PaneAgent agent_;
     State state_ = State::Idle;
     bool processRunning_ = false, stopping_ = false;
-    std::string sessionId_, pending_, failure_, unavailableHarness_;
+    std::string sessionId_, failure_, unavailableHarness_;
+    Prompt pending_;                 // typed before the session was ready
     std::string denial_;             // "Denied: ...", for when the turn has ended
     uint32_t starts_ = 0;            // processes started: the high half of an Ask's id
     uint64_t noteCount_ = 0;         // notices made, for their keys
@@ -217,7 +244,9 @@ private:
     uint64_t idOf(const Permission &p) const { return ((uint64_t)starts_ << 32) | p.number; }
     void sessionRefused(const std::string &message, int64_t code);
     std::vector<PaneItem> sessionItems() const;
-    PaneRow unsent(const std::string &text, const std::string &why) const;
+    PaneRow promptRow(const Prompt &p) const;
+    // The prompt's line for the session, "" when it cannot go now.
+    std::string sendPrompt(Prompt p);
 };
 
 // Whether an error message or a stderr text speaks of signing in.

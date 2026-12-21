@@ -2,6 +2,7 @@
 #import "ConversationTranscript.h"
 #import "AgentPages.h"   // MCFitMarkdown
 #import "AppSettings.h"
+#import "ConversationChips.h"   // MCConversationChipSymbols
 #import "ConversationSession.h"
 #import "EditorFont.h"
 #import "Lsp.h"          // MCDiagnosticColor
@@ -64,6 +65,13 @@ struct Shown {
 
 }  // namespace
 
+// Text kept on one line, where it fits one (a chip): its icon would stay at
+// a line's end without it. The value tells one from the next.
+static NSAttributedStringKey const kOneLine = @"MCConversationOneLine";
+
+@interface MCConversationTranscript () <NSLayoutManagerDelegate>
+@end
+
 @implementation MCConversationTranscript {
     std::vector<Shown> _rows;
     std::set<uint64_t> _open, _whole;              // rows opened, and shown whole
@@ -91,6 +99,7 @@ struct Shown {
     tc.widthTracksTextView = YES;
     [lm addTextContainer:tc];
     MCConversationTranscript *tv = [[self alloc] initWithFrame:frame textContainer:tc];
+    lm.delegate = tv;
     tv.editable = NO;
     tv.selectable = YES;
     tv.richText = YES;
@@ -115,6 +124,14 @@ struct Shown {
 }
 
 - (BOOL)acceptsFirstMouse:(NSEvent *)e { (void)e; return YES; }
+
+- (BOOL)layoutManager:(NSLayoutManager *)lm shouldBreakLineByWordBeforeCharacterAtIndex:(NSUInteger)at {
+    (void)lm;
+    NSTextStorage *ts = self.textStorage;
+    if (at == 0 || at >= ts.length) return YES;
+    id here = [ts attribute:kOneLine atIndex:at effectiveRange:NULL];
+    return !here || ![here isEqual:[ts attribute:kOneLine atIndex:at - 1 effectiveRange:NULL]];
+}
 
 // --------------------------------------------------------------- the look
 - (NSColor *)muted { return [_text colorWithAlphaComponent:0.62]; }
@@ -241,10 +258,51 @@ static NSMutableParagraphStyle *Para(CGFloat before) {
                 attributes:@{NSFontAttributeName: [self italic:12],
                              NSForegroundColorAttributeName: self.muted,
                              NSParagraphStyleAttributeName: p}]];
+    [self addChips:row.chips to:s style:p];
     [s appendAttributedString:[[NSAttributedString alloc]
         initWithString:@"\n" attributes:@{NSFontAttributeName: MCPanelFont(kPanel, 13),
                                           NSParagraphStyleAttributeName: p}]];
     return s;
+}
+
+// What went with a prompt, on a line of its own under it: each opens its
+// file at its lines.
+- (void)addChips:(const std::vector<Acp::Chip> &)chips to:(NSMutableAttributedString *)s
+           style:(NSParagraphStyle *)box {
+    if (chips.empty()) return;
+    NSMutableParagraphStyle *p = [box mutableCopy];
+    p.paragraphSpacingBefore = 4;
+    p.lineSpacing = 2;
+    const NSUInteger start = s.length ? s.length + 1 : 0;
+    NSFont *font = MCPanelFont(kPanel, 11.5);
+    if (s.length)
+        [s appendAttributedString:[[NSAttributedString alloc] initWithString:@"\n"
+            attributes:@{NSFontAttributeName: MCPanelFont(kPanel, 13), NSParagraphStyleAttributeName: box}]];
+    for (const Acp::Chip &c : chips) {
+        if (s.length > start)
+            [s appendAttributedString:[[NSAttributedString alloc] initWithString:@"   "
+                attributes:@{NSFontAttributeName: font}]];
+        const NSUInteger at = s.length;
+        const BOOL opens = c.target.kind != Acp::LinkTarget::Kind::None;
+        NSColor *color = opens ? self.accent : self.muted;
+        [s appendAttributedString:[self icon:MCConversationChipSymbols(c.kind) width:MCPanelWidth(kPanel, 18)
+                                        size:10.5 color:color]];
+        [s appendAttributedString:[[NSAttributedString alloc] initWithString:TNS(c.label)
+            attributes:@{NSForegroundColorAttributeName: color}]];
+        if (!c.note.empty())
+            [s appendAttributedString:[[NSAttributedString alloc]
+                initWithString:TNS(" (" + c.note + ")")
+                    attributes:@{NSForegroundColorAttributeName: c.problem ? self.waiting : self.muted}]];
+        const NSRange r = NSMakeRange(at, s.length - at);
+        [s addAttributes:@{NSFontAttributeName: font, NSToolTipAttributeName: TNS(c.tip),
+                           kOneLine: @(at - start)} range:r];
+        if (!opens) continue;
+        MCConversationLink *link = [self link:MCRowOpen key:0];
+        link->target = c.target;
+        link.label = TNS(c.spoken());
+        [s addAttribute:NSLinkAttributeName value:link range:r];
+    }
+    [s addAttribute:NSParagraphStyleAttributeName value:p range:NSMakeRange(start, s.length - start)];
 }
 
 - (NSFont *)italic:(CGFloat)size {

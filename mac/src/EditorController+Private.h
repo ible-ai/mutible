@@ -47,6 +47,7 @@
 #import "AgentNotes.h"
 #import "CompareView.h"
 #import "ConversationAsk.h"
+#import "ConversationContext.h"
 #import "ConversationTranscript.h"
 #import "FileViewers.h"
 #include "TabSessions.h"
@@ -1234,7 +1235,12 @@ extern NSUInteger MCDiskFromHostNotices;
 
 // EditorController+Conversation.mm: the Antigravity Conversation pane, in
 // the browser's place (the side slot).
-@interface EditorController (ConversationPrivate) <MCConversationAskHost, MCConversationTranscriptHost>
+// A place in a text as {"line", "column"}, 1-based, as the gutter numbers
+// lines (EditorController+Agents.mm).
+NSDictionary *MCLineColumn(NSString *s, NSUInteger index, MCLineGutter *gutter);
+
+@interface EditorController (ConversationPrivate) <MCConversationAskHost, MCConversationContextHost,
+                                                     MCConversationTranscriptHost>
 - (BOOL)conversationPaneMade;
 // On show in the side slot (wanted, and no browser shown over it).
 - (BOOL)conversationShown;
@@ -1251,8 +1257,14 @@ extern NSUInteger MCDiskFromHostNotices;
 - (BOOL)askHasKeyboardAt:(NSResponder *)responder;
 - (BOOL)validateAskCommand:(NSMenuItem *)item;
 // A tab was edited or saved, or the window became key: an edit that waits
-// is placed again if its file changed.
+// is placed again if its file changed, and the next message's chips follow.
 - (void)askedFilesMayHaveChanged;
+// The active editor's selection moved: its chip follows.
+- (void)conversationSelectionChanged;
+// Option+K while the pane is on show: the file and its selected lines as a
+// chip there, and the keyboard with them. NO when the pane is not where a
+// mention goes.
+- (BOOL)mentionInConversation;
 @end
 
 // EditorController+PageSide.mm: Open Preview to the Side for LaTeX and HTML files.

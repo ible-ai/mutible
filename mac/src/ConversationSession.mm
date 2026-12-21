@@ -125,10 +125,19 @@ static NSMutableSet<MCAcpProcess *> *EndingProcesses(void) {
     [self changed];
 }
 
-- (BOOL)submit:(NSString *)text {
+- (void)setLook:(void (^)(std::vector<Acp::Attachment> &))look {
+    _look = [look copy];
+    void (^kept)(std::vector<Acp::Attachment> &) = _look;
+    if (!kept) _pane->setLook(nullptr);
+    else _pane->setLook([kept](std::vector<Acp::Attachment> &chips) { kept(chips); });
+}
+
+- (BOOL)submit:(NSString *)text { return [self submit:text chips:{}]; }
+
+- (BOOL)submit:(NSString *)text chips:(const std::vector<Acp::Attachment> &)chips {
     if (_closed) return NO;
     std::vector<std::string> lines;
-    if (!_pane->submit(text.UTF8String ?: "", lines)) return NO;
+    if (!_pane->submit(text.UTF8String ?: "", chips, lines)) return NO;
     [self send:lines];
     if (_pane->needsProcess()) [self start];
     [self changed];

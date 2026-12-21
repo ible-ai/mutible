@@ -86,9 +86,10 @@ std::string pathOfUri(const std::string &uri);
 Json textBlock(const std::string &text);
 // A file's text as the editor has it, unsaved changes and all: an embedded
 // resource (needs the agent's promptCapabilities.embeddedContext). agy used
-// such a copy as sent.
+// such a copy as sent. With lines, `text` is those lines alone, and the
+// address names them as a link's does.
 Json resourceBlock(const std::string &path, const std::string &text,
-                   const std::string &mimeType = "");
+                   const std::string &mimeType = "", int firstLine = 0, int lastLine = 0);
 // A reference the agent reads itself. With lines (1-based, inclusive), the
 // uri ends "#L<first>-<last>" and the name says "(lines a-b)": agy read
 // exactly those lines (`read_file` StartLine and EndLine).

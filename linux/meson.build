@@ -122,6 +122,7 @@ core_sources = [
   core_dir / 'EditPlacement.cpp',
   core_dir / 'AcpAsk.cpp',
   core_dir / 'AcpRows.cpp',
+  core_dir / 'AcpContext.cpp',
   core_dir / 'AcpPane.cpp',
   core_dir / 'ClaudeUsage.cpp',
   core_dir / 'ClaudeStatusLine.cpp',

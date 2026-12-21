@@ -765,7 +765,9 @@ decided). PR 2 is the bare pane:
   when agent.conversation-sandbox is on)`, never a program name written
   in; a process that ended is kept in a set until reaped when its window
   closed), `ConversationPane.{h,mm}` (`MCConversationPane`: header with
-  the name, the title and Start/Stop for the agent; the status line;
+  the name, the title, and for the agent Start or, while it runs, a menu
+  with Stop Antigravity (since PR 5: two buttons said "Stop" during a
+  turn, and only the turn's does now); the status line;
   the conversation, below; the composer: Return sends, Shift or Option+Return
   a line, Esc clears; Send is Stop while a turn runs), and
   `EditorController+Conversation.mm` with its Ivars header.
@@ -792,7 +794,7 @@ decided). PR 2 is the bare pane:
 - **The setting** `agent.conversation-sandbox` (off by default; the
   owner's decision 9): `--sandbox` after `acp` (AgentHarness::
   acpSandboxArguments).
-- **Not yet** (later PRs): Cmd+Period, attachments, modes and models, past sessions, the
+- **Not yet** (later PRs): Cmd+Period, modes and models, past sessions, the
   dots from the client, the idle stop, Cmd+W closing the pane, the
   pane's own width.
 - Checked by `acp-pane:*` and the `acp` suite (a window of its own: the
@@ -917,6 +919,64 @@ decided). PR 2 is the bare pane:
 - **Trap**: the last turn's tokens come with the prompt's answer
   (`usage`), not with usage_update, so the tooltip has none until a turn
   has ended.
+
+### What goes with a message (PR 5 of the plan, 2026-12-21)
+
+- **Core** `AcpContext.{h,cpp}` (`acp-context:*`,
+  `tests/acp_context_tests.inc`): `Attachment` (a file, its lines, a
+  folder, a picture), `Draft` (the message being written: the editor's
+  selection and the user's own), `chipOf` (what a chip says, before it is
+  sent and after), `promptBlocks`, `look` and `movedLines`, `typedAt`,
+  `imageType` and `imageRefused`.
+- **Only a chip is sent**, and it says what goes. `submit:` looks at every
+  chip again, shows them, and sends those. Nothing outside the folder is
+  added but by a drop, a paste, Option+K, or the selection's own chip.
+  Without a selection the open file is not attached, and nothing is in a
+  window over SSH (the agent runs on this Mac).
+- **Blocks**: a saved file is a `resource_link`, `#L10-12` for lines
+  (`acp/attach-deny-run.jsonl`: agy read exactly those). Unsaved text is a
+  `resource` with the chip's lines alone and the same `#L` in its uri. With
+  no `embeddedContext`, or over 1 MB, the link goes with the lines as they
+  are in the saved file, and the chip says "saved file". Until the agent
+  has answered initialize it is taken to take both; the chips are said
+  again when it has.
+- **Lines at sending time**: a chip keeps the text its lines are of
+  (`basis`), and `look` carries them over by LineDiff. A prompt typed
+  while the agent starts is looked at when its session is ready
+  (`Pane::setLook`), not when Return was pressed. Lines deleted: the chip
+  says so, nothing goes, and an undo brings them back.
+- **The selection** (`Draft::select`) comes from
+  `conversationSelectionChanged`, called once a run-loop turn by the
+  editor's `textViewDidChangeSelection:` and by `updateTitle`. Removed, it
+  stays off until another selection in that file, or none; another tab and
+  back is not another. Sent, it stays while it is selected.
+- **Mac** `ConversationContext.{h,mm}` (`MCConversationContext`: the draft,
+  drops and pastes, the list), `ConversationChips.{h,mm}`,
+  `ConversationPicker.{h,mm}` (the list's view, never the first
+  responder). `MCConversationContextHost` is the window's part. Quick
+  Open's list is `MCQuickOpenList` (`PalettePanel.h`): the palette's own
+  cache, walk, recent files, and ranking.
+- **The list's keys** come through the box's `doCommandBySelector:`
+  (`takesCommand:`). Return with it open never sends; with nothing to pick
+  it closes it. Esc closes it for that word. It opens by typing, never by
+  moving the caret.
+- **Pictures**: PNG, JPEG, GIF, and WebP go as they are, told by their
+  first bytes; TIFF, HEIC, and BMP are made PNG. 10 MB each, 15 MB a
+  message (they are a third longer in base64). A paste takes text before a
+  picture beside it (a spreadsheet's cells are both); a drop takes the
+  picture.
+- Checked by the `acp` suite's `AcpContextSteps` (`AcpContext.mm`): the
+  prompts the stand-in got, compared whole. `caps.json` and
+  `commands.json` say what it takes and offers. A real drag, a real
+  screenshot, and the look need the owner.
+- **Trap**: a scroll view given a background loses its own layer's border
+  when AppKit next displays it, so the box's border is a view over it
+  (`MCBoxEdge`).
+- **Trap**: TextKit breaks a line between an attachment (a chip's icon)
+  and the word after it; `shouldBreakLineByWordBeforeCharacterAtIndex:`
+  keeps them together, so what is copied holds no joiners.
+- **Trap**: a text view that takes no pictures leaves Edit > Paste off
+  for one, so `validateUserInterfaceItem:` answers for it.
 
 ## The Claude Code IDE link (Mac, agent.ide-link)
 
@@ -1290,6 +1350,9 @@ text is in place in its section.
 - The Antigravity Conversation pane: Trap: `openMarkdownLink:` hands any scheme to NSWorkspace; a link in an agent's text goes through `Acp::readLink` and opens by the pane's host only.
 - The Antigravity Conversation pane: Trap: a text block's margin is drawn in its background color; room about a box is an outer block's padding.
 - The Antigravity Conversation pane: Trap: the first Allow answered can bring the next request up under the same pointer and key; without the wait, a double press allows a request nobody read.
+- The Antigravity Conversation pane: Trap: a scroll view given a background loses its own layer's border when AppKit next displays it, so the box's border is a view over it.
+- The Antigravity Conversation pane: Trap: TextKit breaks a line between an attachment and the word after it; the layout manager's delegate keeps a chip's icon with its name.
+- The Antigravity Conversation pane: Trap: a text view that takes no pictures leaves Edit > Paste off for one, so `validateUserInterfaceItem:` answers for it.
 - The waiting dots with Antigravity: Trap: agy has no hook event for a permission prompt, and Stop carries no reply, so with agy a session at a permission prompt shows no dot and a turn that ends by asking in prose shows done; say so wherever the dots are offered for it.
 - The plan usage forecast (Mac, A13, 2026-11-18): Trap: the status line runs every few seconds, so `mutible statusline` is handled before the command line's parse and reads no more than the last 512 bytes of its log.
 - The agent workspace (Mac): Trap: two attributed strings with text blocks never compare equal unless they hold the same `NSTextBlock` objects, so compare the data a part was made from, not its text.

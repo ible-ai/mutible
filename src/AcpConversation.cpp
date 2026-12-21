@@ -100,6 +100,21 @@ void countLines(Diff &d) {
     }
 }
 
+// A user's block that is not its text; false for any other.
+bool attachedFrom(const Json &block, Attached &a) {
+    const std::string type = block["type"].asString();
+    if (type == "resource") {
+        a.kind = Attached::Kind::Copy;
+        a.uri = block["resource"]["uri"].asString();
+    } else if (type == "resource_link" || type == "image") {
+        a.kind = type == "image" ? Attached::Kind::Image : Attached::Kind::Link;
+        a.uri = block["uri"].asString();
+    } else {
+        return false;
+    }
+    return true;
+}
+
 ToolContent contentFrom(const Json &item) {
     ToolContent c;
     const std::string type = item["type"].asString();
@@ -302,12 +317,9 @@ void Conversation::addChunk(Entry::Type type, const Json &update) {
         into = &entries_.back();
     }
     into->version = version_ + 1;
-    const std::string kindOfBlock = block["type"].asString();
-    if (type == Entry::Type::User &&
-        (kindOfBlock == "resource" || kindOfBlock == "resource_link")) {
-        const std::string uri = kindOfBlock == "resource" ? block["resource"]["uri"].asString()
-                                                          : block["uri"].asString();
-        into->attachments.push_back(uri);
+    Attached attached;
+    if (type == Entry::Type::User && attachedFrom(block, attached)) {
+        into->attachments.push_back(std::move(attached));
     } else {
         into->text += blockText(block);
     }
@@ -385,10 +397,9 @@ void Conversation::addPrompt(const Json &blocks) {
     e.type = Entry::Type::User;
     e.turn = turn_;
     for (const Json &b : blocks.elements()) {
-        const std::string type = b["type"].asString();
-        if (type == "text") e.text += b["text"].asString();
-        else if (type == "resource") e.attachments.push_back(b["resource"]["uri"].asString());
-        else if (type == "resource_link") e.attachments.push_back(b["uri"].asString());
+        Attached attached;
+        if (b["type"].asString() == "text") e.text += b["text"].asString();
+        else if (attachedFrom(b, attached)) e.attachments.push_back(std::move(attached));
     }
     e.version = version_ + 1;
     entries_.push_back(std::move(e));
