@@ -493,6 +493,16 @@ void McpServer::handle(const std::string &text) {
         reply(id, Json::object());
         return;
     }
+    // A method this server has none of is "not found" before initialize
+    // too: agy 1.6.1 opens with MCP's newer `server/discover` and goes on
+    // to initialize after -32601 (tests/fixtures/antigravity/acp).
+    static const char *served[] = {"tools/list", "tools/call", "resources/list", "prompts/list"};
+    bool known = false;
+    for (const char *s : served) known = known || name == s;
+    if (!known) {
+        replyError(id, -32601, "method not found: " + name);
+        return;
+    }
     if (!initialized_) {
         replyError(id, -32002, "initialize first");
         return;

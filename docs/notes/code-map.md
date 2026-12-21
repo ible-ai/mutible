@@ -220,6 +220,9 @@ goes here first, with tests; the GUI only displays it.
   `AntigravityHooks` (the waiting dots from agy's hooks: its hook input,
   what each event means, the `mutible-waiting-dots` entry merged into and
   taken out of ~/.gemini/config/hooks.json; ClaudeHooks' file I/O),
+  `AntigravityReview` (a prototype, not yet used by the app: agy's
+  edit_file and write_file calls read from a PreToolUse hook, the file's
+  text after them, and the hook's answer once the user decided),
   `AntigravitySessions` (agy's sessions for the Agents panel: its
   conversation_summaries.db read through SqliteRead, a session's
   transcript path, the catalog AgentIndex lists instead of Claude Code's

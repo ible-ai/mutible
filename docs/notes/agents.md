@@ -543,6 +543,61 @@ found through that list.
   more; its failure's line; Claude Code's forecast and action back).
   **Only the owner can see** the real panel with a signed-in agy.
 
+## An editor connection for Antigravity (phase 1, 2026-12-20)
+
+The design and its options are in `.grades/agy-editor-connection.md`
+(not in the repo). What agy 1.6.1 offers an editor, **recorded** in a
+scratch folder (`agy acp --sandbox --gemini-dir <scratch>`, so nothing
+under ~/.gemini; fixtures in `tests/fixtures/antigravity/acp` and
+`.../hooks`, read by `agyreview:*`):
+
+- **Interactive agy has no IDE link**: no lock file, no env variable, no
+  `/ide`; `agy --ide-mcp-port` is refused ("flags provided but not
+  defined"); `--settings` refuses `mcpServers` ("unknown setting"). The
+  only ways in from a terminal are a global `~/.gemini/config/mcp_config.json`
+  entry (or a plugin) and hooks.
+- **`agy acp`** (ACP over stdio, newline-delimited JSON-RPC, protocol
+  1): initialize advertises loadSession, image/audio/embeddedContext,
+  session resume/close/load/list/fork, http MCP, three authMethods (the
+  saved Google login works with no `authenticate`). session/new answers
+  `modes` (default, accept-edits, auto, plan), `models` and
+  `configOptions`, then sends available_commands_update and usage_update.
+  A turn streams session_info_update (a title), tool_call and
+  tool_call_update (agy's own tool names in a `name` field: read_file,
+  edit_file, write_file, run_command, `mcp_<server>_<tool>`,
+  call_mcp_tool; `kind` read, edit, execute, other; status in_progress,
+  pending, completed, failed), agent_message_chunk with a `messageId`,
+  agent_thought_chunk and usage_update; the reply is `{stopReason,
+  usage}`. **agy never called fs/read_text_file, fs/write_text_file or
+  terminal/create**, though the client offered them: it reads, writes
+  and runs commands itself. session/request_permission comes for edits,
+  writes, commands and MCP tools, with two options only (`allow`
+  allow_once, `deny` reject_once) and an id that is a string ("1"); its
+  diff is the hunk alone (Target/Replacement, no line numbers), the
+  completed update's diff the whole file. A denied call is `failed` and
+  the turn ends with no reply. Plan mode wrote its plan as a Markdown
+  artifact in the brain folder; no ACP `plan` update came. An embedded
+  `resource` (an unsaved copy) was used as sent; a `resource_link` with
+  `#L10-12` made agy read those lines itself.
+- **`agy acp --ide-mcp-port P`** runs `nc 127.0.0.1 P` and talks MCP
+  (newline-delimited JSON-RPC) as `antigravity-client`: `server/discover`
+  first (-32601 is fine), then initialize at 2025-11-25, tools/list; the
+  tools are loaded up front as `mcp_ide-tools_<name>` (agy called
+  getOpenEditors unasked in plan mode), each call asking permission.
+  Anyone on the machine can connect to that port first; it has no token.
+  An HTTP MCP server in session/new gets its `Authorization` header, but
+  its tools load lazily (agy reads a schema file, then `call_mcp_tool`).
+- **PreToolUse hooks gate edits** (a workspace `.agents/hooks.json` under
+  agy acp): agy waited 35 s for the hook; `{"decision": "deny", "reason"}`
+  refused the call and the model read the reason; `"auto_approve"` ran it
+  with no prompt; **`"allow"` still prompted**; `overwrite` of
+  Replacement changed what was written (the model is told). Core
+  `AntigravityReview` (prototype) builds those answers;
+  `IdeLink::McpServer` now answers a method it lacks with -32601 before
+  initialize too, so agy's `server/discover` gets "not found".
+- Trap: a PreToolUse hook's `"allow"` is not an approval; only
+  `"auto_approve"` skips agy's own prompt.
+
 ## The Claude Code IDE link (Mac, agent.ide-link)
 
 Claude Code's `/ide` answered per window, as VS Code's extension does. Off by
@@ -908,6 +963,7 @@ text is in place in its section.
 - The agent workspace (Mac): Trap: once a Control+Command key reaches the main menu, AppKit redraws its own Emoji & Symbols and Start Dictation items in their Globe-key form beside hidden twins with the same key; a menu key clash check must skip them (ControlSuite does).
 - Agent harnesses: Trap: agy refuses a bare argument ("Prompts are read only from -p/--print, -i/--prompt-interactive, or stdin"), so a task's first prompt goes after `-i`, and `-p` takes the prompt as its value; nothing in agy 1.1.22 makes one run read-only.
 - Antigravity's sessions in the Agents panel: Trap: agy's tool arguments in transcript.jsonl are JSON inside JSON strings; read one without the second decode and a path keeps its quotes, and a file never matches.
+- An editor connection for Antigravity: Trap: a PreToolUse hook's `"allow"` is not an approval; only `"auto_approve"` skips agy's own prompt.
 - The waiting dots with Antigravity: Trap: agy has no hook event for a permission prompt, and Stop carries no reply, so with agy a session at a permission prompt shows no dot and a turn that ends by asking in prose shows done; say so wherever the dots are offered for it.
 - The plan usage forecast (Mac, A13, 2026-11-18): Trap: the status line runs every few seconds, so `mutible statusline` is handled before the command line's parse and reads no more than the last 512 bytes of its log.
 - The agent workspace (Mac): Trap: two attributed strings with text blocks never compare equal unless they hold the same `NSTextBlock` objects, so compare the data a part was made from, not its text.
