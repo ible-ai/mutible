@@ -1423,6 +1423,8 @@ const std::vector<Settings::KeyRule>& Settings::keyTable() {
                return true;),
         MC_KEY("control.page-input", Word, false, return boolValue(v, s.pageInput_, e);),
         MC_KEY("agent.ide-link", Word, false, return boolValue(v, s.ideLink_, e);),
+        MC_KEY("agent.conversation-sandbox", Word, false,
+               return boolValue(v, s.conversationSandbox_, e);),
     };
     return table;
 }
@@ -2539,6 +2541,13 @@ const char* Settings::defaultFileText() {
 # --gemini_dir): mutible reads its sessions and settings.json from the
 # antigravity-cli folder in it, and offers its hook in config/hooks.json.
 # agent.antigravity-home = ~/.gemini
+#
+# View > Antigravity Conversation (Ctrl+Cmd+I, macOS only for now) talks
+# to Antigravity in a pane beside the editor, over the Agent Client
+# Protocol (the program agent.command names, run as `<program> acp`).
+# Set agent.conversation-sandbox to on to run it in Antigravity's sandbox
+# (agy's --sandbox, which restricts what its commands may do).
+# agent.conversation-sandbox = off
 
 # The Claude Code IDE link: Claude Code's /ide command, which VS Code and
 # JetBrains answer, answered by each mutible window (macOS only for now).

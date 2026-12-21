@@ -115,9 +115,11 @@ core_sources = [
   core_dir / 'ClaudeHooks.cpp',
   core_dir / 'AntigravityHooks.cpp',
   core_dir / 'AntigravityReview.cpp',
-  # The Agent Client Protocol's client (AcpClient.h); no GTK code uses it yet.
+  # The Agent Client Protocol's client (AcpClient.h) and the conversation
+  # pane's logic (AcpPane.h); no GTK code uses them yet.
   core_dir / 'AcpConversation.cpp',
   core_dir / 'AcpClient.cpp',
+  core_dir / 'AcpPane.cpp',
   core_dir / 'ClaudeUsage.cpp',
   core_dir / 'ClaudeStatusLine.cpp',
   core_dir / 'AttentionBoard.cpp',

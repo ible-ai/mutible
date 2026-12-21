@@ -1,0 +1,54 @@
+// ConversationSession.h — Objective-C++. A window's agent conversation over
+// the Agent Client Protocol (the Antigravity Conversation pane,
+// ConversationPane.h): the agent's process (MCAcpProcess) and the core's
+// Acp::Pane, which decides everything else (AcpPane.h). One per window, made
+// when the pane is first opened; the process starts then, and again with
+// the next prompt after it ended or was stopped, and is stopped when the
+// window closes.
+//
+// The line comes from the settings at each start, never from a name written
+// here: Acp::launchLine(agent.harness's kind, agent.command), so an
+// employer's build of agy under another name is what runs, as `<program>
+// acp`, with `--sandbox` (AgentHarness::acpSandboxArguments) while
+// agent.conversation-sandbox is on. A harness with no ACP server (Claude
+// Code) leaves the pane saying it needs agent.harness = antigravity.
+#import <Foundation/Foundation.h>
+
+#include "AcpPane.h"
+
+NS_ASSUME_NONNULL_BEGIN
+
+@interface MCConversationSession : NSObject
+
+// `folder`: the conversation's working folder (the window's).
+- (instancetype)initWithFolder:(NSString *)folder;
+- (instancetype)init NS_UNAVAILABLE;
+
+// The model the pane draws. Valid while the session lives.
+- (const Acp::Pane &)model;
+// After every change to it, on the main thread (as often as lines come:
+// the pane coalesces its drawing).
+@property(nonatomic, copy, nullable) void (^onChange)(void);
+
+// Starts the agent unless one runs (the settings read now).
+- (void)start;
+// Stops it (closing its input, then SIGTERM, then SIGKILL): the user's Stop.
+- (void)stop;
+// A prompt: sent now, or when the agent it starts (if none runs) is ready.
+// NO when refused (blank, or a turn running).
+- (BOOL)submit:(NSString *)text;
+// Stops the running turn (session/cancel), or takes back a waiting prompt.
+- (void)cancel;
+// The window is closing: the agent is stopped and nothing more is said.
+- (void)close;
+
+// For the GUI checks: the process's id (0 when none has started) and
+// whether it runs.
+@property(nonatomic, readonly) pid_t pid;
+@property(nonatomic, readonly) BOOL processRunning;
+// The shell line the last start ran, "" before any.
+@property(nonatomic, readonly, copy) NSString *launchLine;
+
+@end
+
+NS_ASSUME_NONNULL_END

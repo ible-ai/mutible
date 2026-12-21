@@ -322,6 +322,14 @@
     self.browser.onTitlesChanged = ^{ [weakSelf windowTitlePaneChanged]; };
     self.browser.folderForAddresses = ^NSString *{ return weakSelf.rootPath; };
     [self.rightArea addSubview:self.browser];
+    [self makeSideDivider];
+}
+
+// The bar between the editor and the side slot, which the browser and the
+// Antigravity Conversation pane share (EditorController+Conversation.mm).
+- (void)makeSideDivider {
+    if (self.browserDivider) return;
+    __weak EditorController *weakSelf = self;
     self.browserDivider = [[DragBar alloc] initWithFrame:NSZeroRect];
     self.browserDivider.vertical = YES;
     self.browserDivider.onDrag = ^(CGFloat x) {

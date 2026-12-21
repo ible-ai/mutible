@@ -9,5 +9,6 @@
     MCSourceStorage *_sourceStorage;       // the editor's text storage (the view does not own it)
     CGFloat _sidebarShownWidth;            // the sidebar's width when Cmd+B last hid it
     MCPane _maximizedPane;                 // Maximize Pane's, or MCPaneNone
+    BOOL _sideDragHidConversation;         // the side bar's drag hid the conversation, not the browser
 }
 @end

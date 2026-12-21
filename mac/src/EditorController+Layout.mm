@@ -453,6 +453,7 @@
     [self applyInstallBarColors];
     [self applyChangeBarColors];
     [self applyAgentTaskBarColors];
+    [self applyConversationColors];
     [_agent applyColors];
     [self showSettingsErrors];
 
@@ -534,25 +535,31 @@ static const CGFloat kSideSnapDistance = 16;   // bar this close to a side hides
     CGFloat W = b.size.width, H = b.size.height;
     BOOL showTerm = self.terminalVisible && self.terminalPanel != nil;
     BOOL showBrowser = self.browserVisible && self.browser != nil;
+    // The side slot holds the browser or, in its place, the Antigravity
+    // Conversation pane (EditorController+Conversation.mm), never both.
+    BOOL showConversation = [self conversationShown];
     BOOL showEditor = !self.editorHidden;
     BOOL showProblems = self.problemsVisible && self.problemsPanel != nil;
-    // Maximize Pane: that pane alone, while it is open at all.
+    // Maximize Pane: that pane alone, while it is open at all (MCPaneBrowser
+    // is the side slot, whichever holds it).
     if (_maximizedPane != MCPaneNone) {
         const BOOL open = _maximizedPane == MCPaneEditor    ? showEditor
-                        : _maximizedPane == MCPaneBrowser   ? showBrowser
+                        : _maximizedPane == MCPaneBrowser   ? showBrowser || showConversation
                         : _maximizedPane == MCPaneTerminal  ? showTerm
                                                             : NO;
         if (!open) {
             _maximizedPane = MCPaneNone;
         } else {
             showEditor = _maximizedPane == MCPaneEditor;
-            showBrowser = _maximizedPane == MCPaneBrowser;
+            showBrowser = showBrowser && _maximizedPane == MCPaneBrowser;
+            showConversation = showConversation && _maximizedPane == MCPaneBrowser;
             showTerm = _maximizedPane == MCPaneTerminal;
             showProblems = NO;
         }
     }
     [self applyWordWrap];
-    BOOL topShown = showBrowser || showEditor;
+    const BOOL showSide = showBrowser || showConversation;
+    BOOL topShown = showSide || showEditor;
 
     // The Problems list sits between the top and the terminal, at a fixed
     // share of the height; alone at the bottom it takes it all.
@@ -576,7 +583,7 @@ static const CGFloat kSideSnapDistance = 16;   // bar this close to a side hides
     // Side by side, the browser gets its remembered share of the width, but
     // neither pane goes below kMinSideWidth while there is room for both.
     NSRect editorRect = topRect, browserRect = topRect;
-    BOOL sideBySide = showEditor && showBrowser;
+    BOOL sideBySide = showEditor && showSide;
     if (sideBySide) {
         CGFloat bw = round(W * self.browserFraction);
         if (W >= 2 * kMinSideWidth)
@@ -666,6 +673,7 @@ static const CGFloat kSideSnapDistance = 16;   // bar this close to a side hides
         self.browser.frame = browserRect;
         self.browser.hidden = !showBrowser;
     }
+    [self layoutConversationIn:browserRect shown:showConversation];
     if (self.terminalPanel) {
         self.terminalPanel.frame = NSMakeRect(0, 0, W, termH);
         self.terminalPanel.hidden = !showTerm;
@@ -711,16 +719,30 @@ static const CGFloat kSideSnapDistance = 16;   // bar this close to a side hides
             [self.rightArea addSubview:bar positioned:NSWindowAbove relativeTo:nil];
 }
 
+// The side slot beside the editor shows something: the browser, or the
+// Antigravity Conversation pane in its place.
+- (BOOL)sidePaneShown {
+    return (self.browserVisible && self.browser) || [self conversationShown];
+}
+
+// The keyboard to what the side slot shows: the browser's address bar, or
+// the conversation's composer.
+- (void)focusSidePane {
+    if ([self conversationShown]) [self focusConversation];
+    else if (self.browser) [self.browser focusURLBar];
+}
+
 // Dragging the terminal bar. Near the top it hides whatever is above the
 // terminal (editor, and the browser if open); dragging down again brings the
 // editor back.
 - (void)terminalBarDraggedTo:(CGFloat)y {
     CGFloat H = self.rightArea.bounds.size.height;
-    BOOL topShown = (self.browserVisible && self.browser) || !self.editorHidden;
+    BOOL topShown = [self sidePaneShown] || !self.editorHidden;
     if (y >= H - kTopSnapDistance) {
         if (topShown) {
             self.editorHidden = YES;
             self.browserVisible = NO;
+            [self setConversationShown:NO];
             [self.window makeFirstResponder:self.terminal];
             [self.terminal focusInput];
         }
@@ -737,20 +759,27 @@ static const CGFloat kSideSnapDistance = 16;   // bar this close to a side hides
 // the same drag brings it back, as the terminal bar does.
 - (void)browserBarDraggedTo:(CGFloat)x {
     CGFloat W = self.rightArea.bounds.size.width;
-    if (W <= 0 || !self.browser) return;
+    if (W <= 0 || !(self.browser || [self conversationPaneMade])) return;
+    const BOOL sideShown = [self sidePaneShown];
     if (x <= kSideSnapDistance) {
-        if (!self.editorHidden && self.browserVisible) {
+        if (!self.editorHidden && sideShown) {
             self.editorHidden = YES;
-            [self.browser focusURLBar];
+            [self focusSidePane];
         }
     } else if (x >= W - kSideSnapDistance) {
-        if (self.browserVisible && !self.editorHidden) {
-            self.browserVisible = NO;
+        if (sideShown && !self.editorHidden) {
+            // Which one this drag hid, to bring back if it comes out again.
+            _sideDragHidConversation = [self conversationShown];
+            if (_sideDragHidConversation) [self setConversationShown:NO];
+            else self.browserVisible = NO;
             [self.window makeFirstResponder:self.textView];
         }
     } else {
-        if (self.editorHidden && self.browserVisible) self.editorHidden = NO;
-        if (!self.browserVisible && !self.editorHidden) self.browserVisible = YES;
+        if (self.editorHidden && sideShown) self.editorHidden = NO;
+        if (!sideShown && !self.editorHidden) {
+            if (_sideDragHidConversation) [self setConversationShown:YES];
+            else self.browserVisible = YES;
+        }
         CGFloat bw = MIN(MAX(W - x, kMinSideWidth), MAX(kMinSideWidth, W - kMinSideWidth));
         self.browserFraction = bw / W;
     }
@@ -805,7 +834,7 @@ static const CGFloat kDividerGrabSlop = 5;
     self.editorHidden = YES;
     [self relayoutRightArea];
     if (self.terminalVisible && self.terminal) [self.terminal focusInput];
-    else if (self.browserVisible && self.browser) [self.browser focusURLBar];
+    else if ([self sidePaneShown]) [self focusSidePane];
     else [self.window makeFirstResponder:self.outline];
     [self collapseRightAreaIfEmpty];
     if (self.hintsVisible) [self updateHints];
@@ -823,6 +852,7 @@ static const CGFloat kDividerGrabSlop = 5;
         fr = (NSView *)[(NSTextView *)fr delegate];
     NSView *v = [fr isKindOfClass:NSView.class] ? (NSView *)fr : nil;
     if (v && self.browser && [v isDescendantOf:self.browser]) return MCPaneBrowser;
+    if ([self viewIsInConversation:v]) return MCPaneBrowser;   // the side slot
     if (v && self.terminalPanel && [v isDescendantOf:self.terminalPanel]) return MCPaneTerminal;
     return MCPaneNone;
 }
@@ -837,7 +867,7 @@ static const CGFloat kDividerGrabSlop = 5;
         // editor if it shows, else whichever pane does.
         if (pane == MCPaneNone)
             pane = !self.editorHidden ? MCPaneEditor
-                 : self.browserVisible && self.browser ? MCPaneBrowser
+                 : [self sidePaneShown] ? MCPaneBrowser
                  : self.terminalVisible && self.terminalPanel ? MCPaneTerminal
                                                               : MCPaneNone;
         if (pane == MCPaneNone) {
@@ -884,7 +914,7 @@ static const CGFloat kDividerGrabSlop = 5;
 - (void)collapseRightAreaIfEmpty {
     BOOL empty = self.editorHidden && !(self.terminalVisible && self.terminal) &&
                  !(self.problemsVisible && self.problemsPanel) &&
-                 !(self.browserVisible && self.browser);
+                 ![self sidePaneShown];
     if (!empty || self.rightAreaCollapsed) return;
     NSView *sidebar = self.splitView.subviews.firstObject;
     self.sidebarWidthBeforeCollapse = sidebar.frame.size.width;

@@ -2,6 +2,7 @@
 #import "EditorController+Private.h"
 #import "EditorFont.h"
 #import "PalettePanel.h"
+#include "AgentHarness.h"
 #include "PageMeasure.h"
 #include "HintsSearch.h"
 
@@ -890,6 +891,12 @@ static std::vector<HintsSearch::Field> MCHintsFields(const MCHintEntry &e) {
                        label:@"Zoom the page or a PDF"
                         key2:[self hk:@"mutible.page.actualSize"] label2:@"Actual size" state:nil];
     }
+    // The Antigravity Conversation pane, in the browser's place, while the
+    // harness has an ACP server (EditorController+Conversation.mm).
+    if (!AgentHarness::acpArguments([AppSettings shared].settings.agentKind()).empty())
+        [self appendHintsRow:s key:[self hk:@"workbench.action.chat.open"]
+                       label:@"Antigravity conversation" key2:nil label2:nil
+                       state:openOr([self conversationShown])];
     [self appendHintsRow:s key:[self hk:@"mutible.toggleMaximizedPane"] label:@"Maximize pane"
                     key2:nil label2:nil
                    state:self.maximizedPane != MCPaneNone ? @"maximized" : nil];

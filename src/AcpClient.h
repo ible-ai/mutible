@@ -145,6 +145,9 @@ struct Event {
     std::string method;        // the request answered (Failed, Answered, SessionReady)
     std::string message;       // Failed: the agent's error message; TurnEnded: the stop reason
     Json requestId;            // PermissionAsked
+    // Failed: the agent's error code (ACP's -32000 is "authentication
+    // required"); 0 for a failure of the client's own making.
+    int64_t code = 0;
 };
 
 struct Received {

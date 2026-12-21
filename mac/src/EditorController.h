@@ -5,7 +5,8 @@
 #import "EditorLineHistory.h"   // MCLineHistoryHost, which the LineHistory category adopts
 #import "BrowserOpenIn.h"       // MCWebFrom, for the Bookmarks category's paneAddressesOf:from:
 
-@class BrowserView, MCAgentNotes, MCComparison, MCPaletteContext, TerminalView;
+@class BrowserView, MCAgentNotes, MCComparison, MCConversationPane, MCConversationSession,
+    MCPaletteContext, TerminalView;
 
 @interface EditorController : NSObject <NSOutlineViewDataSource,
                                         NSOutlineViewDelegate,
@@ -211,6 +212,15 @@
 @end
 
 // EditorController+Groups.mm: two editor groups side by side
+// EditorController+Conversation.mm: the Antigravity Conversation pane
+// (ConversationPane.h), beside the editor in the browser's place.
+@interface EditorController (Conversation)
+- (void)toggleConversation:(id)sender;   // Ctrl+Cmd+I, View > Antigravity Conversation
+// For the GUI checks: nil until the pane is first opened.
+- (MCConversationSession *)conversationSession;
+- (MCConversationPane *)conversationPane;
+@end
+
 @interface EditorController (Groups)
 - (void)splitEditor:(id)sender;              // Cmd+\ in the editor: the tab in a group beside
 - (void)focusFirstEditorGroup:(id)sender;    // Cmd+1 the left group (or the one editor)

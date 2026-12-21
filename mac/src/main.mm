@@ -15,6 +15,7 @@
 #import "TreeDetails.h"
 #import "FileTree.h"   // gShowHidden, for Show Hidden Files' checkmark
 #import "ChangePanel.h"
+#import "ConversationPane.h"   // MCConversationValidateMenuItem
 #import "PalettePanel.h"
 #import "ThemePickerPanel.h"
 #import "BackupStore.h"
@@ -985,6 +986,8 @@ static BOOL MCWindowTabAction(SEL a) {
     // LaTeX, HTML): the item never does nothing.
     if (item.action == @selector(toggleSidePreview:))
         return [self keyWindowIsEditor] && [self current].canToggleSidePreview;
+    if (item.action == @selector(toggleConversation:))
+        return MCConversationValidateMenuItem(item) && [self currentForPane] != nil;
     if (MCEditorOnlyAction(item.action)) return [self keyWindowIsEditor];
     if (item.action == @selector(toggleTreeColumn:)) {
         item.state = MCTreeColumnShown((MCTreeColumns)item.tag) ? NSControlStateValueOn
@@ -1068,6 +1071,7 @@ static BOOL MCWindowTabAction(SEL a) {
     else [c toggleBrowser:sender];
 }
 - (void)openBrowserTab:(id)sender  { [[self currentForPane] openBrowserTab:sender]; }
+- (void)toggleConversation:(id)sender { [[self currentForPane] toggleConversation:sender]; }
 - (void)toggleSidebarVisibility:(id)sender   { [[self currentForPane] toggleSidebarVisibility:sender]; }
 - (void)toggleSourceControl:(id)sender { [[self currentForPane] toggleSourceControl:sender]; }
 - (void)gitReviewChanges:(id)sender { [[self current] gitReviewChanges:sender]; }
@@ -1835,6 +1839,16 @@ static void BuildMenu(void) {
     browser.keyEquivalentModifierMask =
         NSEventModifierFlagCommand | NSEventModifierFlagShift;
     [viewMenu addItem:browser];
+    // Control+Command+I, VS Code's Open Chat: a conversation with the agent
+    // in the browser's place (ConversationPane.h). Its title says when the
+    // harness has no such server (MCConversationValidateMenuItem).
+    NSMenuItem *conversation =
+        [[NSMenuItem alloc] initWithTitle:@"Antigravity Conversation"
+                                   action:@selector(toggleConversation:)
+                            keyEquivalent:@"i"];
+    conversation.keyEquivalentModifierMask =
+        NSEventModifierFlagCommand | NSEventModifierFlagControl;
+    [viewMenu addItem:conversation];
     // Shift+Cmd+M as in VS Code: every problem the language servers report,
     // above the terminal.
     NSMenuItem *problems =
