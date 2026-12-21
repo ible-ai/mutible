@@ -79,6 +79,10 @@ static std::vector<std::string> MCTreeFocusList(NSArray<NSString *> *folders) {
 
 - (void)saveSession {
     if (![self sessionsEnabled] || !_root.path || self.hasNoFolder) return;
+    if (_sessionSavesHeld) {   // a window opening is still reading what is stored
+        _sessionSaveWaiting = YES;
+        return;
+    }
     // The file on show, or with a diff on show the file shown last.
     // An agent's preview tab is left out, so it is never the one on show.
     MCTab *shown = _activeTab.currentPath && !_activeTab.agentPreview ? _activeTab : nil;
@@ -157,6 +161,17 @@ static std::vector<std::string> MCTreeFocusList(NSArray<NSString *> *folders) {
                                  afterDelay:3.0];
 }
 
+// Held while a new window puts its folder's session back (showWindow): the
+// parts come back one after another, and the first file shown saves, which
+// would write the session without the parts still to come (the browser was
+// lost that way, beside any file). One save at the end, if one was asked for.
+- (void)holdSessionSaves:(BOOL)hold {
+    _sessionSavesHeld = hold;
+    if (hold || !_sessionSaveWaiting) return;
+    _sessionSaveWaiting = NO;
+    [self saveSession];
+}
+
 // The browser panel's part of the session: its page (BrowserView
 // savedState), whether it showed, and its share of the width. nil with no
 // browser, or one that never loaded a page.
@@ -191,8 +206,7 @@ static std::vector<std::string> MCTreeFocusList(NSArray<NSString *> *folders) {
 }
 
 // The conversation pane's record: the window's own for a window brought
-// back, else the folder's. Read before restoreSession, whose first tab
-// shown writes the folder's session again.
+// back, else the folder's.
 - (void)recallConversationFromSession {
     if (![self sessionsEnabled]) return;
     TabSessions::Window w;

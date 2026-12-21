@@ -16,7 +16,11 @@ found through that list.
   `active`; the tab on show again as the old single-page `url`/`state`, which
   `restoreState:` still takes; visibility; fraction), restored in
   `restoreBrowserFromSession` for a new window, never on Open Folder, with
-  only the tab on show loading; `applicationWillTerminate` saves every
+  only the tab on show loading (read after the files, so showWindow holds
+  the session's saves until it has: `holdSessionSaves:`, 2026-12-21;
+  before, the first file shown wrote the session without the pane, which
+  then never came back beside a file; docs/notes/sessions.md); a second
+  window on the folder takes it too, as it takes the files; `applicationWillTerminate` saves every
   window's session. Cookies persist in the default data store.
 - **Browser tabs** (2026-11-08, round 7 O4, `BrowserTabs.{h,cpp}`,
   `browsertabs:*`, `make guitest SUITES=browser_tabs`): an `MCTabStrip` above

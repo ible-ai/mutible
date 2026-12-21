@@ -14,6 +14,13 @@
 // launches it, and finds every one of those back: the unsaved tab and the
 // untitled one still unsaved with their text, the pages made again from git.
 //
+// Its last steps close a folder's window and open the folder again in the
+// same run, then bring it back from its record as a launch would: the
+// browser pane (its pages, the one on show, shown or hidden, its share)
+// comes back beside the files, with the split groups, a page to the side
+// and the tree's focus. Until 2026-12-21 the first file shown wrote the
+// folder's session before the browser's part was read, so it never did.
+//
 // The suite's own process is a third mutible on the same sessions.json,
 // with windows of its own, and it writes them down as every mutible does
 // (three seconds after a tab or window changes). Until 2026-11-17 each
@@ -29,10 +36,17 @@
 #import "SessionStore.h"
 #import "GitPanel.h"
 #import "ChangeReviewPage.h"
+#import "Browser.h"
+#import "ControlServer.h"
 
 // AppDelegate's (main.mm): what a launch naming nothing opens.
 @interface NSObject (WindowRestoreLaunch)
 - (EditorController *)openWindowForLaunchIn:(NSString *)cwd;
+- (EditorController *)openWindowAtPath:(NSString *)path restoring:(NSString *)record;
+@end
+@interface EditorController (WindowRestoreSuite)
+- (TabSessions::Window)windowRecordNow;   // +Persistence's
+- (void)groupBarDraggedTo:(CGFloat)x;     // +Groups', the bar's drag
 @end
 
 namespace {
@@ -116,6 +130,60 @@ NSString *LongText() {
     // Short lines, so the split editor's narrower pane wraps none of them.
     for (int i = 0; i < 400; i++) [s appendFormat:@"line %d\n", i];
     return s;
+}
+
+// The folder whose window is closed and opened again in this run.
+NSString *Again(NSString *name) {
+    NSString *dir = [MCGuiScratch() stringByAppendingPathComponent:@"again"];
+    return name ? [dir stringByAppendingPathComponent:name] : dir;
+}
+EditorController *OpenAgain() {
+    EditorController *c = [(id<MCControlAppHost>)NSApp.delegate controlOpenWindowAtPath:Again(nil)];
+    MCGuiSetKeyWindow(c.window);
+    return c;
+}
+NSString *Address(NSString *name) { return [NSURL fileURLWithPath:Again(name)].absoluteString; }
+// The browser pane as the user sees it: its pages' names, the one on show
+// in brackets, whether the pane shows and its share of the width.
+NSString *PaneOf(EditorController *c) {
+    if (!c.browser) return @"no browser";
+    NSMutableArray *names = [NSMutableArray array];
+    [c.browser.tabAddresses enumerateObjectsUsingBlock:^(NSString *a, NSUInteger i, BOOL *) {
+        [names addObject:[NSString stringWithFormat:i == (NSUInteger)c.browser.selectedTab ? @"[%@]" : @"%@",
+                                                    a.lastPathComponent]];
+    }];
+    return [NSString stringWithFormat:@"%@ %@ %.2f", [names componentsJoinedByString:@" "],
+                                      c.browserVisible ? @"shown" : @"hidden", c.browserFraction];
+}
+// The same of the folder's stored session.
+NSString *StoredPane(EditorController *c) {
+    NSDictionary *b = [c storedSession][@"browser"];
+    if (!b) return @"no browser";
+    NSMutableArray *names = [NSMutableArray array];
+    [(NSArray *)b[@"page"][@"tabs"] enumerateObjectsUsingBlock:^(NSDictionary *t, NSUInteger i, BOOL *) {
+        [names addObject:[NSString stringWithFormat:i == [b[@"page"][@"active"] unsignedIntegerValue]
+                                                        ? @"[%@]" : @"%@", [t[@"url"] lastPathComponent]]];
+    }];
+    return [NSString stringWithFormat:@"%@ %@ %.2f", [names componentsJoinedByString:@" "],
+                                      [b[@"visible"] boolValue] ? @"shown" : @"hidden",
+                                      [b[@"fraction"] doubleValue]];
+}
+// The editor's groups, the focused one's name with a star, each with its
+// tabs, the one on show in brackets, and the left one's share.
+NSString *GroupsOf(EditorController *c) {
+    NSDictionary *s = [c editorGroupsSessionState];
+    if (!s) return @"one group";
+    NSMutableArray *out = [NSMutableArray array];
+    for (int k = 0; k < 2; k++) {
+        NSMutableArray *names = [NSMutableArray array];
+        for (NSString *f in s[@"groups"][(NSUInteger)k])
+            [names addObject:[NSString stringWithFormat:[f isEqualToString:s[@"active"][(NSUInteger)k]]
+                                                            ? @"[%@]" : @"%@", f.lastPathComponent]];
+        [out addObject:[NSString stringWithFormat:@"%@%@", [s[@"focused"] intValue] == k ? @"*" : @"",
+                                                  [names componentsJoinedByString:@" "]]];
+    }
+    return [NSString stringWithFormat:@"%@ %.2f", [out componentsJoinedByString:@" | "],
+                                      [s[@"fraction"] doubleValue]];
 }
 
 // Where the window goes: inside the first screen's visible frame (the one
@@ -290,6 +358,98 @@ MC_GUI_SUITE(window_restore) {
         [inFolder.window close];
         [cold.window close];
         cold = inFolder = nil;
+        GCHECK(MCGuiControllers().count == before);
+    });
+
+    // A folder's window closed and the folder opened again while mutible
+    // goes on running: no window record then, the folder's session alone.
+    // Its first tab shown writes that session again, and until 2026-12-21
+    // that was before the browser's part had been read, so the pane never
+    // came back beside a file.
+    __block EditorController *w = nil;
+    NSString *const pane = @"a.html [b.html] c.html shown 0.40";
+    NSString *const hidden = @"a.html [b.html] c.html hidden 0.40";
+    NSString *const groups = @"one.txt [two.md] | *[three.txt] 0.35";
+    MCGuiStep(@"a folder with a file open and the browser beside it", ^{
+        for (NSString *n in @[@"a", @"b", @"c"])
+            MCGuiWriteFile(Again([n stringByAppendingString:@".html"]),
+                           [NSString stringWithFormat:@"<title>%@</title><p>%@", n.uppercaseString, n]);
+        MCGuiWriteFile(Again(@"one.txt"), @"one\n");
+        MCGuiWriteFile(Again(@"two.md"), @"# Two\n\nSome text.\n");
+        MCGuiWriteFile(Again(@"three.txt"), @"three\n");
+        MCGuiWriteFile(Again(@"src/x.c"), @"int x;\n");
+        w = OpenAgain();
+        GCHECK([w showFile:Again(@"one.txt")]);
+        [w makeBrowserWithHome:@""];
+        [w.browser openAddresses:@[Address(@"a.html"), Address(@"b.html"), Address(@"c.html")]];
+        [w.browser selectTab:1];
+        w.browserVisible = YES;
+        w.browserFraction = 0.4;
+        [w showRightArea];
+        [w relayoutRightArea];
+        GCHECK_EQ_STR(PaneOf(w), pane);
+    });
+    MCGuiWait(@"its page loads", 20, ^BOOL { return [w.browser.tabPageTitles[1] isEqualToString:@"B"]; });
+    MCGuiStep(@"closed, and the folder opened again: the file and the browser are back", ^{
+        [w.window close];
+        w = OpenAgain();
+        GCHECK_EQ_STR(w.currentPath.lastPathComponent, @"one.txt");
+        GCHECK_EQ_STR(PaneOf(w), pane);
+        // Written again whole, WebKit's record of the page on show with it.
+        GCHECK_EQ_STR(StoredPane(w), pane);
+        NSArray *tabs = [w storedSession][@"browser"][@"page"][@"tabs"];
+        if (@available(macOS 12.0, *)) GCHECK(tabs.count == 3 && [tabs[1][@"state"] length] > 0);
+    });
+    MCGuiWait(@"its page loads again", 20, ^BOOL {
+        return [w.browser webViewOfTab:1].URL != nil && ![w.browser webViewOfTab:1].isLoading;
+    });
+    MCGuiStep(@"two groups, a page beside its source, the tree on a folder, the browser hidden", ^{
+        GCHECK([w showFile:Again(@"two.md")]);
+        GCHECK([w showFile:Again(@"three.txt")]);
+        [w moveEditorToNextGroup:nil];
+        [w focusFirstEditorGroup:nil];
+        GCHECK([w showFile:Again(@"two.md")]);
+        if ([[w valueForKey:@"previewMode"] boolValue]) [w togglePreview:nil];
+        [w toggleSidePreview:nil];
+        [w focusSecondEditorGroup:nil];
+        GCHECK([w setTreeFocusFolders:@[@"src"]]);
+        [w toggleBrowser:nil];
+        const NSRect slot = [[w valueForKey:@"groupSlot"] rectValue];
+        [w groupBarDraggedTo:NSMinX(slot) + 0.35 * NSWidth(slot)];
+        GCHECK_EQ_STR(GroupsOf(w), groups);
+        GCHECK_EQ_STR(PaneOf(w), hidden);
+    });
+    void (^allBack)(void) = ^{
+        GCHECK_EQ_STR(GroupsOf(w), groups);
+        GCHECK_EQ_STR(PaneOf(w), hidden);
+        GCHECK_EQ_STR(StoredPane(w), hidden);
+        GCHECK(FileTab(w, @"two.md").sidePreview && !FileTab(w, @"one.txt").sidePreview);
+        GCHECK(w.treeFocusFolders.count == 1);
+        GCHECK_EQ_STR(w.treeFocusFolders.firstObject.lastPathComponent, @"src");
+    };
+    MCGuiStep(@"closed and opened again: all of it is back", ^{
+        [w.window close];
+        w = OpenAgain();
+        allBack();
+    });
+    MCGuiStep(@"and as the next launch brings the window back, from its own record", ^{
+        NSString *record = @(TabSessions::encodeWindows({[w windowRecordNow]}).c_str());
+        MCGuiSetKeyWindow(nil);
+        [w.window close];
+        w = [(id)NSApp.delegate openWindowAtPath:Again(nil) restoring:record];
+        MCGuiSetKeyWindow(w.window);
+        allBack();
+    });
+    MCGuiStep(@"its pages closed, no browser comes back", ^{
+        while (w.browser.tabCount > 1) [w.browser closeTab:0];
+        [w.browser closeTab:0];
+        [w.window close];
+        w = OpenAgain();
+        GCHECK_EQ_STR(PaneOf(w), @"no browser");
+        GCHECK_EQ_STR(GroupsOf(w), groups);
+        MCGuiSetKeyWindow(nil);
+        [w.window close];
+        w = nil;
         GCHECK(MCGuiControllers().count == before);
     });
 }
