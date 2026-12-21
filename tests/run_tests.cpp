@@ -4131,8 +4131,9 @@ void testSettings() {
     // lsp.share-servers, and editor.tab-size, editor.insert-spaces and
     // editor.detect-indentation with editor.tab-size.yaml and
     // editor.insert-spaces.go, and browser.open-in with
-    // browser.open-in.drive and browser.open-in.place, and agent.harness.
-    CHECK(std::count(keys.begin(), keys.end(), '\n') == 170);
+    // browser.open-in.drive and browser.open-in.place, and agent.harness,
+    // and agent.antigravity-home.
+    CHECK(std::count(keys.begin(), keys.end(), '\n') == 171);
     {
         GROUP("settings:key-table");
         // Every key of the table is documented in the default file (a new

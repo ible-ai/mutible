@@ -16,6 +16,7 @@
 #include "AutoIndent.h"          // Preference
 #include "SyntaxHighlighter.h"   // TokenStyle
 #include "WrapIndent.h"
+#include <algorithm>
 #include <cstdint>
 #include <map>
 #include <optional>
@@ -647,6 +648,34 @@ public:
     AgentHarness::Kind developKind() const {
         return AgentHarness::resolve(agentHarness_, developCommand());
     }
+    // The program agent.command runs (AgentHarness::programPath for
+    // agentKind()): a full path or ~/ as written, without its arguments;
+    // the harness's default program when unset. What runs the tool's own
+    // subcommands (agy's `usage --json`) takes it from here.
+    std::string agentProgramPath() const {
+        return AgentHarness::programPath(agentKind(), agentCommand());
+    }
+    // The configured programs' base names a terminal is seen to run `kind`
+    // by, beside its default name (AgentHarness::startsAgent): agent.command's
+    // when agentKind() is kind, develop.command's when developKind() is.
+    std::vector<std::string> agentProgramNames(AgentHarness::Kind kind) const {
+        std::vector<std::string> out;
+        auto add = [&](const std::string &n) {
+            if (!n.empty() && std::find(out.begin(), out.end(), n) == out.end()) out.push_back(n);
+        };
+        if (agentKind() == kind) add(AgentHarness::programName(kind, agentCommand()));
+        if (developKind() == kind) add(AgentHarness::programName(kind, developCommand()));
+        return out;
+    }
+    // agent.antigravity-home: the folder Antigravity keeps its data in
+    // (agy's --gemini_dir), as written ("" when unset or auto, which is
+    // ~/.gemini). antigravityHome(home) resolves it (a leading ~ is `home`);
+    // its antigravity-cli folder (sessions, settings.json) and
+    // config/hooks.json are derived from that.
+    const std::string& antigravityHomeSetting() const { return antigravityHome_; }
+    std::string antigravityHome(const std::string& home) const {
+        return AgentHarness::antigravityHome(antigravityHome_, home);
+    }
     // agent.ide-link: whether each window offers Claude Code the IDE link
     // (`/ide`: the selection, diagnostics, files opened and diffs offered
     // in the window). Off by default.
@@ -783,6 +812,7 @@ private:
     std::string developSource_;
     std::string agentCommand_;
     AgentHarness::Choice agentHarness_ = AgentHarness::Choice::Auto;
+    std::string antigravityHome_;
     bool pageAnyOrigin_ = false;
     std::string browserBookmarks_;
     std::string browserOpenIn_;

@@ -200,11 +200,26 @@ static void testAntigravityHooks() {
               j[kHookName]["PreInvocation"][0]["command"].asString() == kCommand);
         const std::string path = commandFor("/Applications/My Apps/Mutible.app/Contents/Resources/mutible");
         CHECK(path == "'/Applications/My Apps/Mutible.app/Contents/Resources/mutible' notify "
-                      "--from-agy-hook");
-        CHECK(commandFor("") == kCommand && commandFor("/opt/mutible") == "/opt/mutible notify --from-agy-hook");
+                      "--from-antigravity-hook");
+        CHECK(std::string(kCommand) == "mutible notify --from-antigravity-hook");
+        CHECK(commandFor("") == kCommand &&
+              commandFor("/opt/mutible") == "/opt/mutible notify --from-antigravity-hook");
         CHECK(isOurCommand(path) && isOurCommand(kCommand) && !isOurCommand("mutible notify --from-hook") &&
               !isOurCommand("./scripts/lint.sh"));
         CHECK(installed(merge("", path).text));
+        // The flag as mutible 1.6.37 and earlier installed it is still ours:
+        // a complete hook of that spelling is installed as it is, and is not
+        // rewritten (no reinstall for the rename alone).
+        CHECK(isOurCommand("mutible notify --from-agy-hook") &&
+              isOurCommand("'/Applications/Mutible.app/Contents/Resources/mutible' notify --from-agy-hook"));
+        {
+            std::string old = ControlChannel::prettyJson(configuration("mutible notify --from-agy-hook"));
+            CHECK(installed(old));
+            ClaudeHooks::MergeResult kept = merge(old, kCommand);
+            CHECK(kept.ok && !kept.changed && kept.text.empty());
+            RemoveResult gone = removeHook(old);
+            CHECK(gone.ok && gone.changed && gone.empty);
+        }
         // mutible 1.6.36's hook (ask_question's group alone, under the
         // launcher's path) is brought up to date in its place: the tool
         // events gain the permission tools' groups.
@@ -270,8 +285,10 @@ static void testAntigravityHooks() {
         };
         // The global file under a scratch home: its folders made 0700.
         const std::string home = (dir / "home").string();
-        const std::string file = hooksPath(home + "/");
+        const std::string file = hooksPath(AgentHarness::antigravityHome("", home + "/") + "/");
         CHECK(file == home + "/.gemini/config/hooks.json");
+        // Another tool's data folder (agent.antigravity-home): config/ in it.
+        CHECK(hooksPath("/Users/u/.corp-agent/") == "/Users/u/.corp-agent/config/hooks.json");
         ClaudeHooks::InstallResult r = install(file, kCommand, 1763200000);
         CHECK(r.ok && r.changed && r.backup.empty() && r.added.size() == 4 && installed(read(file)));
         struct stat st;
@@ -345,10 +362,15 @@ static void testAntigravityHooks() {
             return ControlChannel::parseCommandLine(a, "/w", "/Users/me",
                                                     [](const std::string &) { return false; });
         };
-        ControlChannel::CliCommand c = parse({"notify", "--from-agy-hook"});
-        CHECK(c.error.empty() && c.cmd == "notify" && c.fromHook && c.fromAgyHook);
-        CHECK(!parse({"notify", "--from-hook"}).fromAgyHook);
+        ControlChannel::CliCommand c = parse({"notify", "--from-antigravity-hook"});
+        CHECK(c.error.empty() && c.cmd == "notify" && c.fromHook && c.fromAntigravityHook);
+        // The old spelling, in hooks mutible 1.6.37 and earlier installed.
+        ControlChannel::CliCommand o = parse({"notify", "--from-agy-hook"});
+        CHECK(o.error.empty() && o.cmd == "notify" && o.fromHook && o.fromAntigravityHook);
+        CHECK(!parse({"notify", "--from-hook"}).fromAntigravityHook);
         CHECK(!parse({"notify", "--from-agy-hook", "--terminal", "3"}).error.empty());
+        CHECK(!parse({"notify", "--from-antigravity-hook", "--terminal", "3"}).error.empty());
+        CHECK(ControlChannel::usageText("notify").find("--from-antigravity-hook") != std::string::npos);
         CHECK(ControlChannel::usageText("notify").find("--from-agy-hook") != std::string::npos);
     }
 }

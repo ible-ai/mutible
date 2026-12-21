@@ -125,6 +125,23 @@ static void testAntigravityUsage() {
               "Antigravity's usage could not be read: agy exited with status 1 (Error: authentication "
               "required).");
         CHECK(failureLine(2, "") == "Antigravity's usage could not be read: agy exited with status 2.");
+        // A tool under another name (agent.harness = antigravity): it is
+        // the one asked, and every message names it.
+        const std::string corp = "CORP_ENV=1 /opt/corp/bin/jetski --profile work";
+        CHECK(shellLine(corp) == "exec '/opt/corp/bin/jetski' usage --json");
+        const std::string name = AgentHarness::programName(AgentHarness::Kind::Antigravity, corp);
+        CHECK(name == "jetski");
+        CHECK(failureLine(127, "", name) == "Antigravity's usage could not be read: jetski was not found.");
+        CHECK(failureLine(3, "", name) ==
+              "Antigravity's usage could not be read: jetski exited with status 3.");
+        Report jr;
+        CHECK(!parse("", jr, name) && jr.error == "jetski printed nothing");
+        CHECK(!parse("nope", jr, name) && jr.error == "jetski's answer is not JSON");
+        CHECK(!parse("{\"status\":\"CANCELED\"}", jr, name) && jr.error == "jetski says CANCELED");
+        CHECK(!parse("{\"status\":\"SUCCESS\"}", jr, name) &&
+              jr.error == "jetski's answer has no usage in it");
+        CHECK(describe(jr, 0).size() == 1 &&
+              describe(jr, 0)[0].find("agy") == std::string::npos);
         CHECK(kMinInterval >= 60);
     }
 }

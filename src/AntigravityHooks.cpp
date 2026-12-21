@@ -32,7 +32,7 @@ std::string mutibleTranscript(const std::string &path) {
 }
 
 const char *const kHookReply = "{}\n";
-const char *const kCommand = "mutible notify --from-agy-hook";
+const char *const kCommand = "mutible notify --from-antigravity-hook";
 const char *const kHookName = "mutible-waiting-dots";
 
 bool parseHookInput(const std::string &text, HookInput &out) {
@@ -219,13 +219,13 @@ std::string commandFor(const std::string &launcher) {
     std::string c = ClaudeHooks::commandFor(launcher);
     const std::string claudeTail = " notify --from-hook";
     if (c.size() >= claudeTail.size()) c.erase(c.size() - claudeTail.size());
-    return c + " notify --from-agy-hook";
+    return c + " notify --from-antigravity-hook";
 }
 
 bool isOurCommand(const std::string &c) {
     for (const char *name : {"mutible", Rename::kOldName})
-        if (c.find(name) != std::string::npos && c.find(" notify --from-agy-hook") != std::string::npos)
-            return true;
+        for (const char *flag : {" notify --from-antigravity-hook", " notify --from-agy-hook"})
+            if (c.find(name) != std::string::npos && c.find(flag) != std::string::npos) return true;
     return false;
 }
 
@@ -275,10 +275,10 @@ RemoveResult removeHook(const std::string &text) {
 }
 
 // ------------------------------------------------------- the file
-std::string hooksPath(const std::string &home) {
-    std::string h = home;
+std::string hooksPath(const std::string &antigravityHome) {
+    std::string h = antigravityHome;
     while (h.size() > 1 && h.back() == '/') h.pop_back();
-    return h + "/.gemini/config/hooks.json";
+    return h + "/config/hooks.json";
 }
 
 namespace {

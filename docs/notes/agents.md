@@ -293,6 +293,80 @@ found through that list.
   stand-in agy's prompt, then the clipboard). Those GUI steps were compiled
   in this change, not run.
 
+## Antigravity under another name (Mac, 2026-12-21)
+
+- **Why**: the owner's employer uses an internal build of Antigravity's CLI
+  under another program name, which behaves as agy does and may keep its
+  data outside ~/.gemini. Nothing may assume the program is `agy`.
+- **One source for the program**: `AgentHarness::programPath(kind,
+  commandLine)` (the configured line's program word as written, path kept,
+  arguments, variables and env/exec wrappers dropped; `info(kind).program`
+  only when the line names none) and `programName` (its base name). For
+  agent.command: `Settings::agentProgramPath()`. A session runs the whole
+  command line (tasks, Request a Change, Cmd+I, `--continue`); a subcommand
+  of the tool runs programPath (`AntigravityUsage::shellLine`: `<program>
+  usage --json`; the ACP client's `<program> acp` should too). Recognising
+  it in a terminal: `startsAgent(kind, line, names)` and
+  `isAgentProgramPath(kind, path, names)` take
+  `Settings::agentProgramNames(kind)` (agent.command's and develop.command's
+  program names when their kind is `kind`) beside the default name;
+  `TerminalView runsAgent:` (so runsAntigravity, runsClaudeCode) and
+  `lookForClaude` (the hooks offer) pass them. `auto` still knows
+  Antigravity only by the name `agy` (`kindOfCommand`): another name needs
+  `agent.harness = antigravity`, which REFERENCE.md and the default
+  settings file say.
+- **Messages name the configured program**: `AntigravityUsage::parse` and
+  `failureLine` take the program's name ("corp-agent exited with status
+  1"), as do the usage model's time-out line and the panel's "Asking
+  corp-agent for the plan's usage…" (`MCAntigravityUsageModel
+  programName`). Other text says "Antigravity" (the hooks question, the
+  bar's tooltip, the Agents panel's hooks line). The usage model asks again
+  at once when the configured line changes, not after its minute.
+- **The data folder**: `agent.antigravity-home` (a Path key: spaces kept,
+  `auto` or unset is ~/.gemini, a leading ~ the home folder;
+  `AgentHarness::antigravityHome(setting, home)`,
+  `Settings::antigravityHome(home)`). `AntigravitySessions::cliDir` and
+  `AntigravityHooks::hooksPath` now take that folder (`<it>/antigravity-cli`,
+  `<it>/config/hooks.json`); `transcriptRoot` takes it as a third argument.
+  `MCAgentModel defaultAntigravityDir` ($MUTIBLE_ANTIGRAVITY_DIR still
+  first, for the checks) follows it, and a model re-points its index and
+  its FSEvents watch when the setting changes; the inline agent reads
+  settings.json from there, and `MCAntigravityHooksPath` writes there.
+- **agy's own folders vary independently** (`strings` on agy 1.6.1, not
+  run): it has `--gemini_dir`, `--app_data_dir` and `--cli_dir_name`
+  flags, a GEMINI_HOME and a JETSKI_APP_DATA_DIR variable, and resolves a
+  GeminiDir, an AppDataDir and a ConfigDir separately ("failed to resolve
+  GeminiDir", "failed to resolve ConfigDir", "CLI app data directory:
+  %s"). mutible derives both of its folders from one setting, as asked; a
+  build whose cli folder is not named antigravity-cli under its home (a
+  different `--cli_dir_name`) would need a second setting for that folder.
+- **The hook's flag**: `mutible notify --from-antigravity-hook` is what
+  Install Antigravity Hooks… writes since 1.6.38; `--from-agy-hook`, in
+  hooks 1.6.37 and earlier wrote, is still parsed (`CliCommand::
+  fromAntigravityHook` for both) and `isOurCommand` counts it, so such a
+  hook is installed as it stands and is never offered again or rewritten
+  for the rename alone (the hook's behaviour did not change).
+- **Linux**: InlineAgentBar still picks the kind by `kindOfCommand` (no
+  agent.harness there), so another name is Claude Code there.
+- Checked by `harness:choice` (programPath, programName, antigravityHome,
+  transcriptRoot's third argument), `harness:settings` (agentProgramPath,
+  agentProgramNames, auto not knowing another name, the setting parsed
+  and expanded), `harness:lines` (a renamed program end to end: the task's
+  line, the bar's line, `--continue`, usage, startsAgent and
+  isAgentProgramPath with the configured names), `agyusage:command` (the
+  messages in the program's name), `agyhooks:*` (the new flag, the old one
+  parsed and its hook counted as installed and not rewritten, hooksPath in
+  another folder), `agysessions:*` (cliDir), `settings:default-file`
+  (171 keys); the `agents` suite (a stand-in `corp-agent` by full path
+  with arguments and `agent.harness = antigravity` driving the usage line
+  and its failure line; the sessions read from `agent.antigravity-home =
+  ~/Library/Corp Agent`, then leaving the list when the setting goes back
+  to ~/.gemini and returning when set again) and the `attention` suite (a
+  stand-in `corp-agent` brings the hooks bar, whose tooltip names
+  ~/corp-data/config/hooks.json; the hook written there; the terminal
+  `runsAntigravity`; the dots through `--from-antigravity-hook` and the old
+  flag; a hook of the old spelling counted as installed).
+
 ## The waiting dots with Antigravity (Mac, 2026-12-20)
 
 - **What agy's hooks are** (antigravity.google/docs/hooks, its "Antigravity
@@ -332,13 +406,14 @@ found through that list.
   a symlinked one so the dotfiles file stays). `AttentionBoard::apply`:
   PreInvocation does not clear a mark a question set (a subagent's or a
   parallel model call), only that tool's PostToolUse or typing does.
-- **CLI**: `mutible notify --from-agy-hook` (`CliCommand::fromAgyHook`,
-  `fromHook` set too) prints `{}` on every way out, so agy never logs a
+- **CLI**: `mutible notify --from-antigravity-hook` (and the old
+  `--from-agy-hook`, "Antigravity under another name" above;
+  `CliCommand::fromAntigravityHook`, `fromHook` set too) prints `{}` on every way out, so agy never logs a
   hook that printed no JSON; outside mutible it does nothing else.
 - **Mac** `AntigravityHooksOffer.{h,mm}`: the terminal posts
   `MCTerminalAntigravityDidStartNotification` from `lookForClaude` (the
-  typed line's program is agy, or a second later the foreground binary
-  is), and a bar offers Turn On… once per launch (muted for good by Not
+  typed line's program is agy or the configured program, or a second later
+  the foreground binary is), and a bar offers Turn On… once per launch (muted for good by Not
   Now, `MCInstallBarMuted("antigravity-hooks")`), whatever agent.harness
   says, since agy runs in the terminal. mutible > Install Antigravity
   Hooks… and Remove Antigravity Hooks… (`mutible.installAntigravityHooks`,

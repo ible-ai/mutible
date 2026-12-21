@@ -85,7 +85,9 @@ static void testAntigravitySessions() {
         CHECK(workspacePaths("[{\"uri\":\"file:///o\"}]") == std::vector<std::string>{"/o"});
         CHECK(transcriptPath("/h/brain", "abc") == "/h/brain/abc/.system_generated/logs/transcript.jsonl");
         CHECK(transcriptPath("/h/brain", "../x").empty() && transcriptPath("/h/brain", "..").empty());
-        CHECK(cliDir("/Users/u/") == "/Users/u/.gemini/antigravity-cli");
+        CHECK(cliDir(AgentHarness::antigravityHome("", "/Users/u/")) ==
+              "/Users/u/.gemini/antigravity-cli");
+        CHECK(cliDir("/Volumes/w/corp-agent/") == "/Volumes/w/corp-agent/antigravity-cli");
         Summary s;
         s.status = "CASCADE_RUN_STATUS_IDLE";
         CHECK(finished(s));

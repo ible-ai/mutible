@@ -1,10 +1,10 @@
 // AntigravitySessions.h — C++17 and the system libsqlite3 (through
 // SqliteRead.h). Which Antigravity (`agy`) conversations worked in a
 // folder, for the Agents panel: agy lists every conversation in
-// `<home>/.gemini/antigravity-cli/conversation_summaries.db`, and each
-// one's steps are in `<home>/.gemini/antigravity-cli/brain/<id>/
+// `~/.gemini/antigravity-cli/conversation_summaries.db`, and each
+// one's steps are in `~/.gemini/antigravity-cli/brain/<id>/
 // .system_generated/logs/transcript.jsonl` (AgentTranscript::antigravity()
-// reads those).
+// reads those); ~/.gemini is agent.antigravity-home's default.
 //
 // The database is agy's own, open while agy runs: it is read through
 // SqliteRead::Database, which opens it read-only (mode=ro, query_only, an
@@ -47,8 +47,10 @@ struct Summary {
     bool notFullyIdle = false;
 };
 
-// <home>/.gemini/antigravity-cli, and the database and brain folder in it.
-std::string cliDir(const std::string &home);
+// <antigravity home>/antigravity-cli (the home is agent.antigravity-home,
+// ~/.gemini by default: Settings::antigravityHome), and the database and
+// brain folder in it.
+std::string cliDir(const std::string &antigravityHome);
 std::string databasePath(const std::string &cliDir);
 std::string brainDir(const std::string &cliDir);
 // A conversation's transcript: <brain>/<id>/.system_generated/logs/transcript.jsonl.

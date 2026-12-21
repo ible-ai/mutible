@@ -1383,6 +1383,9 @@ const std::vector<Settings::KeyRule>& Settings::keyTable() {
                    return false;
                }
                return true;),
+        MC_KEY("agent.antigravity-home", Path, false,
+               s.antigravityHome_ = lower(v) == "auto" ? "" : v;
+               return true;),
         MC_KEY("git.autofetch", Word, false, return boolValue(v, s.gitAutoFetch_, e);),
         MC_KEY("git.autofetch-period", Word, false,
                long seconds;
@@ -2521,14 +2524,21 @@ const char* Settings::defaultFileText() {
 # agent.command = claude
 #
 # agent.harness says which agent those commands are: claude for Claude Code,
-# antigravity for Google's Antigravity CLI (agy), or auto to go by the
-# program agent.command and develop.command name. With antigravity and no
-# command set, both run agy. Antigravity starts tasks, Request a Change and
-# the inline agent, and takes @-mentions; it has no read-only mode, so the
-# inline agent only asks it not to change files, and the IDE link, the
-# waiting dots, the Agents panel's sessions and the plan usage are Claude
-# Code's alone for now.
+# antigravity for Google's Antigravity CLI, or auto to go by the program
+# agent.command and develop.command name (agy is Antigravity, anything else
+# Claude Code). With antigravity and no command set, both run agy. A tool
+# that works as Antigravity's CLI under another name or path is Antigravity
+# when this says so: name it in agent.command, and mutible runs it and
+# looks for it in terminals by that name. Antigravity starts tasks, Request
+# a Change and the inline agent (held to reading), takes @-mentions, and
+# has the waiting dots, the Agents panel's sessions and the plan usage; the
+# IDE link is Claude Code's alone.
 # agent.harness = auto
+#
+# agent.antigravity-home is the folder Antigravity keeps its data in (agy's
+# --gemini_dir): mutible reads its sessions and settings.json from the
+# antigravity-cli folder in it, and offers its hook in config/hooks.json.
+# agent.antigravity-home = ~/.gemini
 
 # The Claude Code IDE link: Claude Code's /ide command, which VS Code and
 # JetBrains answer, answered by each mutible window (macOS only for now).
