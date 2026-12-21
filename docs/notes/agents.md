@@ -748,7 +748,7 @@ decided). PR 2 is the bare pane:
   ("Stopped." for a turn ended `cancelled`, a prompt's error, the process
   ending mid-turn) placed among the entries by their index, and earlier
   processes' rows kept above the new session's. `status()`: Starting,
-  working, the permission it cannot answer yet, Stopped, **not installed**
+  working, waiting for the user's answer, Stopped, **not installed**
   (exit 127 before a session: zsh's "command not found" and "no such
   file"), **not signed in** (session/new or initialize refused with ACP's
   auth_required -32000, or a message about signing in, or stderr saying so
@@ -793,9 +793,7 @@ decided). PR 2 is the bare pane:
 - **The setting** `agent.conversation-sandbox` (off by default; the
   owner's decision 9): `--sandbox` after `acp` (AgentHarness::
   acpSandboxArguments).
-- **Not yet** (later PRs): Markdown, thoughts, answering permission
-  requests (the status line says the pane cannot yet; Stop ends the
-  turn), Cmd+Period, attachments, modes and models, past sessions, the
+- **Not yet** (later PRs): Markdown, thoughts, Cmd+Period, attachments, modes and models, past sessions, the
   dots from the client, the idle stop, Cmd+W closing the pane, the
   pane's own width.
 - Checked by `acp-pane:*` and the `acp` suite (a window of its own: the
@@ -810,6 +808,68 @@ decided). PR 2 is the bare pane:
 - Trap: a refused session makes the port stop the process, so the pane's
   exit must keep "not signed in" rather than read the stop as the user's
   (Pane::exited checks the refusal before `stopping`).
+
+### Its permission requests (PR 4 of the plan, made before PR 3; 2026-12-21)
+
+- **Core** `AcpAsk.{h,cpp}` (`acp-ask:*`, `tests/acp_ask_tests.inc`):
+  `makeAsk` reads a request (an edit's diffs, a command and its folder,
+  an MCP tool's server, name and arguments, else its title and
+  arguments), `placeEdit` puts an edit in the file as it is now, and
+  `askText` is every word and button of the bar. agy's MCP calls come in
+  two shapes (`mcp_<server>_<tool>`, and `call_mcp_tool` with
+  ServerName, ToolName and Arguments). Nothing is cut, control and
+  bidirectional characters are written out (`plainlyShown`), and
+  arguments that are `true` (AllowMultiple) are listed. Titles: Allow and
+  Deny for a lone allow_once and reject_once (the only two with keys, so
+  no key gives more than once), the agent's words for the rest; the
+  answer is always the agent's optionId.
+- **Placing** is `EditPlacement::replace` (tool-neutral,
+  `AntigravityReview::apply` uses it): the old text exactly once, or the
+  hunk is shown alone with the reason, also with AllowMultiple, `Append`,
+  several files, a file that is not text, or one over 16 MB.
+- **Which one waits** (`Acp::Pane::ask`, `askId`, `asksWaiting`,
+  `answer`): the first; `answer` takes its number and does nothing for
+  any other. The number is the process's count and the client's own
+  (`Permission::number`). The client also answers "cancelled" to a
+  request that crossed session/cancel, replaces one sent again under the
+  same id, and drops one the agent takes back (`$/cancel_request`, from
+  the schema, not seen from agy).
+- **A denial's reason** waits in the pane (a row "sent when this turn
+  ends") and is the next prompt, "Denied: <reason>", on the turn's end;
+  a turn stopped or an agent gone leaves it shown with "Not sent.".
+- **Mac** `ConversationAsk.{h,mm}` (`MCConversationAsk`: reads the file
+  off the main thread, the comparison, what a press does; its host is
+  `EditorController+Conversation`), `ConversationAskBar.{h,mm}` (the bar,
+  in the composer's place through the pane's `asking`; the draft stays),
+  and `MCComparison`'s ask mode (`docs/notes/viewers.md`).
+- **What keeps a press honest**: Allow and Deny are off for 0.4 s after a
+  request appears or what it shows changes (`settleTime`), so a press for
+  the one before cannot land on it; a held key and a double click's
+  second click answer nothing; Allow places the edit again and, when the
+  file is not what was shown, shows it as it is now and answers nothing;
+  unsaved changes in any window are saved first (`saveTab:`), and a save
+  that fails allows nothing.
+- **Keys**: `mutible.conversation.allow` and `.deny`, `When::Request`
+  (`docs/notes/settings-and-keys.md`). Command+Delete in the reason with
+  text in it is the field's; Command+Return there does not allow (a note
+  says why), since many boxes take it as "send", and Return denies with
+  the reason.
+- **Keyboard**: the bar takes it over from the composer it covers and
+  gives it back; from anywhere else it stays. When a comparison that had
+  it closes, it goes to the pane, so a second Command+Return does not
+  add a line to the file shown next. `userIsInDocument` leaves the pane
+  out, so an edit asked for while you type in the pane shows its
+  comparison at once, and one asked for while you type in the editor
+  opens it in a tab beside yours.
+- Checked by the `acp` suite's `AcpPermissionSteps`, the stand-in asking
+  what `ask.json` says and carrying out what is allowed. The look needs
+  the owner's eyes, and so do the real keys.
+- **Trap**: agy numbers its permission requests from "1" again in each
+  process, so a press must be matched by the pane's own number, never by
+  the request's id.
+- **Trap**: the first Allow answered can bring the next request up under
+  the same pointer and key; without the wait, a double press allows a
+  request nobody read.
 
 ## The Claude Code IDE link (Mac, agent.ide-link)
 
@@ -1179,6 +1239,8 @@ text is in place in its section.
 - An editor connection for Antigravity: Trap: a PreToolUse hook's `"allow"` is not an approval; only `"auto_approve"` skips agy's own prompt.
 - The ACP client: Trap: agy's messageIds ("step-3") come again in later turns, so join chunks by id only within a turn, or a new answer is appended to an old one.
 - The Antigravity Conversation pane: Trap: a refused session makes the port stop the process, so the pane's exit must keep "not signed in" rather than read the stop as the user's.
+- The Antigravity Conversation pane: Trap: agy numbers its permission requests from "1" again in each process, so a press must be matched by the pane's own number, never by the request's id.
+- The Antigravity Conversation pane: Trap: the first Allow answered can bring the next request up under the same pointer and key; without the wait, a double press allows a request nobody read.
 - The waiting dots with Antigravity: Trap: agy has no hook event for a permission prompt, and Stop carries no reply, so with agy a session at a permission prompt shows no dot and a turn that ends by asking in prose shows done; say so wherever the dots are offered for it.
 - The plan usage forecast (Mac, A13, 2026-11-18): Trap: the status line runs every few seconds, so `mutible statusline` is handled before the command line's parse and reads no more than the last 512 bytes of its log.
 - The agent workspace (Mac): Trap: two attributed strings with text blocks never compare equal unless they hold the same `NSTextBlock` objects, so compare the data a part was made from, not its text.

@@ -119,6 +119,8 @@ core_sources = [
   # pane's logic (AcpPane.h); no GTK code uses them yet.
   core_dir / 'AcpConversation.cpp',
   core_dir / 'AcpClient.cpp',
+  core_dir / 'EditPlacement.cpp',
+  core_dir / 'AcpAsk.cpp',
   core_dir / 'AcpPane.cpp',
   core_dir / 'ClaudeUsage.cpp',
   core_dir / 'ClaudeStatusLine.cpp',

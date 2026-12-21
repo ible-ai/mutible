@@ -28,6 +28,7 @@
 // true"), the ReplacementChunks form, and an overwritten Target. Those are
 // read as written below and refused when unsure.
 #pragma once
+#include "EditPlacement.h"
 #include "Json.h"
 #include <string>
 
@@ -53,13 +54,9 @@ ProposedEdit fromToolCall(const std::string &name, const Json &args);
 // A PreToolUse hook's stdin. None for another event or tool, or bad JSON.
 ProposedEdit parseHookInput(const std::string &text);
 
-struct Applied {
-    bool ok = false;
-    std::string after;      // the whole file once the edit is made
-    std::string error;      // why it would fail (agy would fail too)
-    // Replace with one occurrence: the replaced bytes of `before`.
-    size_t start = 0, end = 0;
-};
+// `after`, or why it would fail (agy would fail too); start and end are the
+// replaced bytes of `before` for a Replace with one occurrence.
+using Applied = EditPlacement::Placed;
 // What the file would hold after the edit, given what it holds now
 // (`exists` false for a file that is not there yet).
 Applied apply(const ProposedEdit &edit, const std::string &before, bool exists);

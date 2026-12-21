@@ -86,6 +86,16 @@ static void testCommandKeys() {
     CHECK(overlaps(nt, When::Any) && overlaps(nt, When::NotPage) && overlaps(nt, npt));
     CHECK(appliesIn(nt, When::Editor) && appliesIn(nt, When::Terminal) && appliesIn(nt, When::Any));
     CHECK(appliesIn(nt, When::Page) && !appliesIn(nt, When::Tree));
+    // The conversation pane while a permission request waits.
+    const When rq = When::Request;
+    CHECK(!overlaps(rq, When::Editor) && !overlaps(rq, When::Terminal) && !overlaps(rq, When::Tree) &&
+          !overlaps(rq, When::Page));
+    CHECK(overlaps(rq, When::Any) && overlaps(rq, When::NotPage) && overlaps(npt, rq) &&
+          overlaps(nt, rq));
+    for (When w : {When::Any, When::Editor, When::Terminal, When::Tree, When::Page})
+        CHECK(!appliesIn(rq, w));
+    CHECK(appliesIn(rq, rq) && appliesIn(When::Any, rq) && appliesIn(npt, rq) &&
+          appliesIn(When::NotPage, rq) && appliesIn(nt, rq) && !appliesIn(When::Editor, rq));
 }
 
 static void testCommandTable() {
@@ -201,6 +211,16 @@ static void testCommandTable() {
     CHECK(d.commandFor(K("f2"), When::Tree) == find("renameFile"));
     CHECK(d.commandFor(K("f2"), When::Editor) == find("editor.action.rename"));
     CHECK(d.commandFor(K("cmd+backspace"), When::Tree) == find("moveFileToTrash"));
+    // A permission request's keys answer only while one waits and the pane
+    // or its comparison has the keyboard; everywhere else each is what it was.
+    CHECK(d.commandFor(K("cmd+enter"), When::Request) == find("mutible.conversation.allow"));
+    CHECK(d.commandFor(K("cmd+backspace"), When::Request) == find("mutible.conversation.deny"));
+    CHECK(d.commandFor(K("cmd+enter"), When::Editor) == find("editor.action.insertLineAfter"));
+    for (When w : {When::Any, When::Terminal, When::Tree, When::Page})
+        CHECK(d.commandFor(K("cmd+enter"), w) == nullptr);
+    CHECK(d.commandFor(K("cmd+backspace"), When::Any) == nullptr);
+    CHECK(d.commandFor(K("shift+cmd+p"), When::Request) == find("workbench.action.showCommands"));
+    CHECK(d.commandFor(K("cmd+="), When::Request) == find("editor.action.fontZoomIn"));
     CHECK(d.commandFor(K("cmd+backspace"), When::Editor) == find("deleteAllLeft"));
     CHECK(d.commandFor(K("cmd+backspace"), When::Terminal) ==
           find("mutible.terminal.deleteToLineStart"));

@@ -19,6 +19,7 @@ const char* whenName(When w) {
         case When::NotPage: return "anywhere but a web page or a PDF";
         case When::NotPageOrTerminal: return "anywhere but a web page, a PDF, or the terminal";
         case When::NotTree: return "anywhere but the file tree";
+        case When::Request: return "the conversation pane while a request waits";
         case When::Any: break;
     }
     return "anywhere";
@@ -29,18 +30,20 @@ namespace {
 // what has the keyboard when it is none of them (the source control panel,
 // a viewer, a dialog's field).
 unsigned placesOf(When w) {
-    enum : unsigned { kOther = 1, kEditor = 2, kTerminal = 4, kTree = 8, kPage = 16 };
+    enum : unsigned { kOther = 1, kEditor = 2, kTerminal = 4, kTree = 8, kPage = 16,
+                    kRequest = 32 };
     switch (w) {
         case When::Editor: return kEditor;
         case When::Terminal: return kTerminal;
         case When::Tree: return kTree;
         case When::Page: return kPage;
-        case When::NotPage: return kOther | kEditor | kTerminal | kTree;
-        case When::NotPageOrTerminal: return kOther | kEditor | kTree;
-        case When::NotTree: return kOther | kEditor | kTerminal | kPage;
+        case When::NotPage: return kOther | kEditor | kTerminal | kTree | kRequest;
+        case When::NotPageOrTerminal: return kOther | kEditor | kTree | kRequest;
+        case When::NotTree: return kOther | kEditor | kTerminal | kPage | kRequest;
+        case When::Request: return kRequest;
         case When::Any: break;
     }
-    return kOther | kEditor | kTerminal | kTree | kPage;
+    return kOther | kEditor | kTerminal | kTree | kPage | kRequest;
 }
 
 // How many places a When stands for: 1 for a named one.
@@ -303,7 +306,7 @@ enum { kColumnSize = 1, kColumnSaved = 2, kColumnCreated = 4 };
 
 const When A = When::Any, E = When::Editor, T = When::Terminal, R = When::Tree,
            P = When::Page, NP = When::NotPage, NPT = When::NotPageOrTerminal,
-           NT = When::NotTree;
+           NT = When::NotTree, RQ = When::Request;
 
 const std::vector<Command>& all() {
     static const std::vector<Command> table = {
@@ -713,6 +716,13 @@ const std::vector<Command>& all() {
         // harness has no such server.
         {"workbench.action.chat.open", "Antigravity Conversation", "View", "ctrl+cmd+i", A,
          "toggleConversation:", 0, 0, nullptr},
+        // The buttons of a permission request in that pane, or in the
+        // comparison it opened (ConversationAsk.h). Off every menu item: a
+        // menu key would act from the editor, where both keys edit.
+        {"mutible.conversation.allow", "Allow the Agent's Request", "View", "cmd+enter", RQ,
+         "allowAgentRequest:", 0, 0, "the conversation pane's Allow button"},
+        {"mutible.conversation.deny", "Deny the Agent's Request", "View", "cmd+backspace", RQ,
+         "denyAgentRequest:", 0, 0, "the conversation pane's Deny button"},
         // Safari's key while the browser's page or its toolbar has the
         // keyboard: a page key, which only the pane answers, so the key goes
         // on to Go to Symbol in Workspace in a PDF too.

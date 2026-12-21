@@ -582,7 +582,7 @@ static NSUInteger MCLineStart(NSString *text, int line) {
     if (_change.bar) [elsewhere addObject:_change.bar];
     for (NSView *other in elsewhere)
         if ([v isDescendantOf:other]) return NO;
-    return YES;
+    return ![self viewIsInConversation:v];
 }
 
 // A new agent tab, an agent preview tab when `preview` is set (the

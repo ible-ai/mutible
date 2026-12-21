@@ -25,27 +25,6 @@ const Json &arg(const Json &args, const char *key) {
     return null;
 }
 
-size_t count(const std::string &text, const std::string &needle) {
-    if (needle.empty()) return 0;
-    size_t n = 0;
-    for (size_t at = text.find(needle); at != std::string::npos;
-         at = text.find(needle, at + needle.size()))
-        n++;
-    return n;
-}
-
-std::string replaceAll(const std::string &text, const std::string &from, const std::string &to) {
-    std::string out;
-    size_t pos = 0;
-    for (size_t at = text.find(from); at != std::string::npos; at = text.find(from, pos)) {
-        out.append(text, pos, at - pos);
-        out += to;
-        pos = at + from.size();
-    }
-    out.append(text, pos, std::string::npos);
-    return out;
-}
-
 bool startsWith(const std::string &s, const std::string &p) {
     return s.size() >= p.size() && s.compare(0, p.size(), p) == 0;
 }
@@ -115,32 +94,12 @@ Applied apply(const ProposedEdit &edit, const std::string &before, bool exists) 
         a.start = edit.append && exists ? before.size() : 0;
         a.end = edit.append && exists ? before.size() : before.size();
         return a;
-    case ProposedEdit::Replace: {
+    case ProposedEdit::Replace:
         if (!exists) {
             a.error = "the file does not exist";
             return a;
         }
-        const size_t n = count(before, edit.target);
-        if (n == 0) {
-            a.error = "the target is not in the file";
-            return a;
-        }
-        if (n > 1 && !edit.allowMultiple) {
-            a.error = "the target appears " + std::to_string(n) + " times in the file";
-            return a;
-        }
-        a.ok = true;
-        if (n == 1) {
-            a.start = before.find(edit.target);
-            a.end = a.start + edit.target.size();
-            a.after = before.substr(0, a.start) + edit.replacement + before.substr(a.end);
-        } else {
-            a.after = replaceAll(before, edit.target, edit.replacement);
-            a.start = 0;
-            a.end = before.size();
-        }
-        return a;
-    }
+        return EditPlacement::replace(before, edit.target, edit.replacement, edit.allowMultiple);
     }
     return a;
 }

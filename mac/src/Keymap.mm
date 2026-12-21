@@ -160,16 +160,24 @@ Commands::When WhereIs(NSResponder *fr) {
             return Commands::When::Terminal;
         if (outline && [v isKindOfClass:outline]) return Commands::When::Tree;
     }
+    // The conversation pane or its comparison, while a request waits there.
+    if ([fr isKindOfClass:[NSView class]]) {
+        id d = ((NSView *)fr).window.delegate;
+        if ([d respondsToSelector:@selector(askHasKeyboardAt:)] &&
+            [(id<MCKeymapLanguage>)d askHasKeyboardAt:fr])
+            return Commands::When::Request;
+    }
     // A web page in the browser pane (or its toolbar), or a PDF.
     if (MCPageViewForResponder(fr)) return Commands::When::Page;
     return Commands::When::Any;
 }
 
 // Keys that run only where they apply, from the key monitor, and never sit
-// on a menu item (which would run them from every pane): the file tree's
-// and a page's.
+// on a menu item (which would run them from every pane): the file tree's,
+// a page's, and a permission request's.
 bool KeysOffMenu(const Commands::Command *c) {
-    return c && (c->when == Commands::When::Tree || c->when == Commands::When::Page);
+    return c && (c->when == Commands::When::Tree || c->when == Commands::When::Page ||
+                 c->when == Commands::When::Request);
 }
 
 // The language of the file the editor shows, for commands scoped to one

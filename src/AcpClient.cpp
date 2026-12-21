@@ -2,10 +2,22 @@
 #include "AcpClient.h"
 
 #include <cctype>
+#include <cstddef>
 
 namespace Acp {
 
 namespace {
+
+// JSON-RPC's extension error for a request taken back ($/cancel_request).
+constexpr int kRequestCancelled = -32800;
+
+// The answer to a permission request whose turn was cancelled.
+std::string cancelledAnswer(const Json &requestId) {
+    return frame(Json::object(
+        {{"jsonrpc", "2.0"},
+         {"id", requestId},
+         {"result", Json::object({{"outcome", Json::object({{"outcome", "cancelled"}})}})}}));
+}
 
 // A word the shell reads back as `s`: bare when it holds only characters
 // no shell treats specially, else in single quotes.
@@ -275,6 +287,7 @@ std::string Client::prompt(const std::string &sessionId, const Json &blocks) {
     if (it == sessions_.end() || it->second->running() || !blocks.isArray() || !blocks.size())
         return "";
     it->second->addPrompt(blocks);
+    cancelling_.erase(sessionId);
     Pending p;
     p.sessionId = sessionId;
     return request("session/prompt", Json::object({{"sessionId", sessionId}, {"prompt", blocks}}),
@@ -288,16 +301,13 @@ std::vector<std::string> Client::cancel(const std::string &sessionId) {
     lines.push_back(frame(Json::object({{"jsonrpc", "2.0"},
                                         {"method", "session/cancel"},
                                         {"params", Json::object({{"sessionId", sessionId}})}})));
+    cancelling_.insert(sessionId);
     for (auto it = permissions_.begin(); it != permissions_.end();) {
         if (it->sessionId != sessionId) {
             ++it;
             continue;
         }
-        lines.push_back(frame(Json::object(
-            {{"jsonrpc", "2.0"},
-             {"id", it->requestId},
-             {"result",
-              Json::object({{"outcome", Json::object({{"outcome", "cancelled"}})}})}})));
+        lines.push_back(cancelledAnswer(it->requestId));
         it = permissions_.erase(it);
     }
     return lines;
@@ -331,19 +341,28 @@ std::string Client::setConfigOption(const std::string &sessionId, const std::str
 }
 
 std::string Client::answerPermission(const Json &requestId, const std::string &optionId) {
-    for (auto it = permissions_.begin(); it != permissions_.end(); ++it) {
-        if (it->requestId != requestId) continue;
-        bool known = false;
-        for (const Choice &o : it->options) known = known || o.id == optionId;
-        if (!known) return "";
-        permissions_.erase(it);
-        return frame(Json::object(
-            {{"jsonrpc", "2.0"},
-             {"id", requestId},
-             {"result", Json::object({{"outcome", Json::object({{"outcome", "selected"},
-                                                               {"optionId", optionId}})}})}}));
-    }
+    for (size_t i = 0; i < permissions_.size(); ++i)
+        if (permissions_[i].requestId == requestId) return answerAt(i, optionId);
     return "";
+}
+
+std::string Client::answerPermission(uint64_t number, const std::string &optionId) {
+    for (size_t i = 0; i < permissions_.size(); ++i)
+        if (permissions_[i].number == number) return answerAt(i, optionId);
+    return "";
+}
+
+std::string Client::answerAt(size_t index, const std::string &optionId) {
+    bool known = false;
+    for (const Choice &o : permissions_[index].options) known = known || o.id == optionId;
+    if (!known) return "";
+    const Json requestId = permissions_[index].requestId;
+    permissions_.erase(permissions_.begin() + (std::ptrdiff_t)index);
+    return frame(Json::object(
+        {{"jsonrpc", "2.0"},
+         {"id", requestId},
+         {"result", Json::object({{"outcome", Json::object({{"outcome", "selected"},
+                                                           {"optionId", optionId}})}})}}));
 }
 
 void Client::dropPermissions(const std::string &sessionId) {
@@ -377,6 +396,23 @@ Received Client::receive(const std::string &line) {
                 out.events.push_back({Event::Type::Updated, sid, "", "", Json()});
             else
                 out.ignored = true;
+        } else if (method == "$/cancel_request") {
+            // The agent takes back a request of its own.
+            const Json &id = msg["params"]["requestId"];
+            out.ignored = true;
+            for (auto it = permissions_.begin(); it != permissions_.end(); ++it) {
+                if (id.isNull() || it->requestId != id) continue;
+                const std::string sid = it->sessionId;
+                permissions_.erase(it);
+                out.send.push_back(frame(Json::object(
+                    {{"jsonrpc", "2.0"},
+                     {"id", id},
+                     {"error", Json::object({{"code", kRequestCancelled},
+                                             {"message", "Request cancelled"}})}})));
+                out.events.push_back({Event::Type::Updated, sid, "", "", Json()});
+                out.ignored = false;
+                break;
+            }
         } else {
             // A notification mutible does not know (an extension's "_x/y"):
             // nothing is owed.
@@ -410,6 +446,7 @@ void Client::answered(const Json &msg, Received &out) {
             auto s = sessions_.find(p.sessionId);
             if (s != sessions_.end()) s->second->endTurn("", Json(), message);
             dropPermissions(p.sessionId);
+            cancelling_.erase(p.sessionId);
             out.events.push_back({Event::Type::TurnEnded, p.sessionId, p.method, "", Json()});
         }
         out.events.push_back({Event::Type::Failed, p.sessionId, p.method, message, Json(),
@@ -479,6 +516,7 @@ void Client::answered(const Json &msg, Received &out) {
         const std::string stop = result["stopReason"].asString();
         if (s != sessions_.end()) s->second->endTurn(stop, result["usage"]);
         dropPermissions(p.sessionId);
+        cancelling_.erase(p.sessionId);
         out.events.push_back({Event::Type::TurnEnded, p.sessionId, p.method, stop, Json()});
     } else {
         auto s = sessions_.find(p.sessionId);
@@ -515,7 +553,16 @@ void Client::agentRequest(const Json &msg, Received &out) {
             if (!o["optionId"].asString().empty())
                 p.options.push_back(
                     {o["optionId"].asString(), o["name"].asString(), o["kind"].asString()});
+        if (!p.options.empty() && cancelling_.count(p.sessionId)) {
+            // It crossed our session/cancel: cancelled, as those waiting were.
+            out.send.push_back(cancelledAnswer(id));
+            return;
+        }
         if (!p.options.empty()) {
+            // Another under an id still waiting replaces it.
+            for (auto it = permissions_.begin(); it != permissions_.end();)
+                it = it->requestId == id ? permissions_.erase(it) : it + 1;
+            p.number = nextPermission_++;
             permissions_.push_back(p);
             out.events.push_back({Event::Type::PermissionAsked, p.sessionId, method, "", id});
             return;
@@ -546,6 +593,7 @@ std::vector<Event> Client::agentExited(const std::string &why) {
                               Json()});
     pending_.clear();
     permissions_.clear();
+    cancelling_.clear();
     initialized_ = false;
     return events;
 }

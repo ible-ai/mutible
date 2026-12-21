@@ -254,6 +254,12 @@ found through that list.
   panes, plain text views that would beep at it). A `Tree` command's keys are never put on
   its menu item, since a menu key acts from every pane (Cmd+Delete once
   trashed the tree's selection from the editor); no view hard-codes them.
+  A `Request` command (2026-12-21: Cmd+Return and Cmd+Delete, which allow
+  and deny an agent's permission request) is kept off the menus the same
+  way, and has no item at all: `WhereIs` asks the window's delegate
+  (`askHasKeyboardAt:`, MCKeymapLanguage) whether a request waits and the
+  conversation pane or its comparison has the keyboard, and never says so
+  for a text field but the reason's.
   The grid's prompt line edits (Cmd+Left/Right/Delete, Option+Left/Right) and
   the tree's Space and Esc (Quick Look) are `Fixed` rows: typing keys, or
   keys the view sends on to the shell. A plain Control key goes to the terminal grid while it has the keyboard

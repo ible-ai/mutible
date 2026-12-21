@@ -1,6 +1,7 @@
 // ConversationPane.mm — see ConversationPane.h.
 #import "ConversationPane.h"
 #import "AppSettings.h"
+#import "ConversationAskBar.h"
 #import "ConversationSession.h"
 #import "PanelFont.h"
 
@@ -157,6 +158,31 @@ static NSScrollView *MakeScroll(NSView *doc) {
 - (NSTextField *)statusLabel { return _status; }
 - (NSTextField *)titleLabel { return _title; }
 
+- (void)setAskBar:(MCConversationAskBar *)bar {
+    [_askBar removeFromSuperview];
+    _askBar = bar;
+    if (!bar) return;
+    bar.hidden = !_asking;
+    [self addSubview:bar];
+    __weak MCConversationPane *weakSelf = self;
+    bar.onResize = ^{ weakSelf.needsLayout = YES; };
+    [bar setBackground:_background text:_text field:_field];
+}
+
+- (void)setAsking:(BOOL)asking {
+    if (_asking == asking) return;
+    _asking = asking;
+    // Asked before the views are hidden: hiding one takes the keyboard off it.
+    NSResponder *fr = self.window.firstResponder;
+    NSView *from = asking ? (NSView *)_box : (NSView *)_askBar;
+    const BOOL moves = [fr isKindOfClass:NSView.class] && [(NSView *)fr isDescendantOf:from];
+    _askBar.hidden = !asking;
+    _box.hidden = asking;
+    _send.hidden = asking;
+    self.needsLayout = YES;
+    if (moves) [self focusComposer];
+}
+
 // The Agents panel's font size (agents.font-size), for the pane's text.
 - (NSFont *)font:(CGFloat)design weight:(NSFontWeight)w {
     return MCPanelFont(FontElement::Agents, design, w);
@@ -192,6 +218,7 @@ static NSScrollView *MakeScroll(NSView *doc) {
     _composer.typingAttributes = @{NSFontAttributeName: _composer.font,
                                    NSForegroundColorAttributeName: text};
     _transcript.insertionPointColor = text;
+    [_askBar setBackground:background text:text field:field];
     _drawnOnce = NO;   // the conversation's colors too
     [self redraw];
 }
@@ -220,7 +247,6 @@ static NSScrollView *MakeScroll(NSView *doc) {
     NSFont *label = [self font:11 weight:NSFontWeightSemibold];
     NSFont *small = [self font:12 weight:NSFontWeightRegular];
     NSFont *italic = [[NSFontManager sharedFontManager] convertFont:small toHaveTrait:NSItalicFontMask];
-    const std::string name = m.agent().name.empty() ? "the agent" : m.agent().name;
     auto para = ^NSMutableParagraphStyle *(CGFloat before) {
         NSMutableParagraphStyle *p = [NSMutableParagraphStyle new];
         p.paragraphSpacingBefore = before;
@@ -244,7 +270,7 @@ static NSScrollView *MakeScroll(NSView *doc) {
                                   NSForegroundColorAttributeName: row.pending ? muted : text,
                                   NSParagraphStyleAttributeName: para(0)});
             if (row.pending)
-                add([NSString stringWithFormat:@"  (waiting for %@ to start)", CPNS(name)],
+                add([NSString stringWithFormat:@"  (%@)", CPNS(row.pendingWhy)],
                     @{NSFontAttributeName: italic, NSForegroundColorAttributeName: muted});
             break;
         }
@@ -330,8 +356,17 @@ static NSScrollView *MakeScroll(NSView *doc) {
     return h + 2 * inset.height;
 }
 
+// The conversation stays at its end when the place it has gets smaller (a
+// request's bar, a longer draft), if it was there.
 - (void)layout {
     [super layout];
+    NSClipView *clip = _scroll.contentView;
+    const BOOL atEnd = NSMaxY(clip.bounds) >= NSHeight(_transcript.frame) - 8;
+    [self placeViews];
+    if (atEnd) [_transcript scrollRangeToVisible:NSMakeRange(_transcript.string.length, 0)];
+}
+
+- (void)placeViews {
     const NSRect b = self.bounds;
     const CGFloat W = NSWidth(b), H = NSHeight(b);
     // Header: the name, the title, the agent's own Start or Stop.
@@ -354,7 +389,16 @@ static NSScrollView *MakeScroll(NSView *doc) {
         _status.frame = NSMakeRect(10, y + 6, sw, sh);
         y += sh + 10;
     }
-    // The composer at the foot.
+    // The composer at the foot, or the request's bar in its place.
+    if (_asking) {
+        const CGFloat barW = MAX(40, W - 20);
+        const CGFloat barH = [_askBar heightForWidth:barW most:MAX(MIN(H - y - 14, 220), (H - y) * 0.6)];
+        const CGFloat barY = MAX(y + 4, H - 10 - barH);
+        _askBar.frame = NSMakeRect(10, barY, barW, barH);
+        _composerLine.frame = NSMakeRect(0, barY - 10, W, 1);
+        _scroll.frame = NSMakeRect(0, y, W, MAX(0, barY - 10 - y));
+        return;
+    }
     [_send sizeToFit];
     const NSSize sb = _send.frame.size;
     const CGFloat boxW = MAX(40, W - 20 - sb.width - 8);
@@ -368,7 +412,7 @@ static NSScrollView *MakeScroll(NSView *doc) {
 
 // ----------------------------------------------------------------- input
 - (void)focusComposer {
-    [self.window makeFirstResponder:_composer];
+    [self.window makeFirstResponder:_asking ? (NSResponder *)_askBar : _composer];
 }
 
 - (BOOL)hasKeyboard {
@@ -379,7 +423,7 @@ static NSScrollView *MakeScroll(NSView *doc) {
 - (void)sendPressed:(id)sender {
     (void)sender;
     MCConversationSession *session = self.session;
-    if (!session) return;
+    if (!session || _asking) return;
     const Acp::Pane &m = session.model;
     if (m.turnRunning() || !m.canSubmit()) {
         [session cancel];

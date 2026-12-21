@@ -37,6 +37,10 @@ NS_ASSUME_NONNULL_BEGIN
 // A prompt: sent now, or when the agent it starts (if none runs) is ready.
 // NO when refused (blank, or a turn running).
 - (BOOL)submit:(NSString *)text;
+// The user's press on an option of the permission request with that number
+// (Acp::Pane::answer). NO, and nothing sent, when it is not the one waiting
+// any more. `reason`, with a denial, is the next prompt.
+- (BOOL)answer:(uint64_t)ask option:(const std::string &)optionId reason:(NSString *)reason;
 // Stops the running turn (session/cancel), or takes back a waiting prompt.
 - (void)cancel;
 // The window is closing: the agent is stopped and nothing more is said.

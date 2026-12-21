@@ -21,11 +21,22 @@
 // the pane and showing it again, the not-installed and not-signed-in
 // messages (with agent.conversation-sandbox's --sandbox), and closing the
 // window ending the agent, checked by its recorded pid.
+//
+// Last its permission requests (ConversationAsk.h), in a window of their
+// own (AcpPermissionSteps): an edit with its comparison, a long command, a
+// new file, a change with no one place, unsaved changes saved and not
+// saved, a denial with a reason, a file that changed after it was shown,
+// two at once with the agent's own options, late presses, Stop, the agent
+// killed, and the window closed while one waits; and Command+Return and
+// Command+Delete in the pane, the comparison, the reason, the editor and
+// the tree. What was answered is read from the stand-in's log.
 // Never the real agy.
 #import "Harness.h"
 #import "AcpProcess.h"
 #import "AppSettings.h"
 #import "ControlServer.h"   // MCControlAppHost
+#import "ConversationAsk.h"
+#import "ConversationAskBar.h"
 #import "ConversationPane.h"
 #import "ConversationSession.h"
 #import "EditorController.h"
@@ -90,6 +101,446 @@ NSArray<NSDictionary *> *ReadLog(NSString *path) {
 }
 
 }  // namespace
+
+// The permission requests of the conversation pane (ConversationAsk.h), in a
+// window of their own, the stand-in asking what `Ask` writes for it.
+static void AcpPermissionSteps(NSString *dir, NSString *live) {
+    NSString *folder = [dir stringByAppendingPathComponent:@"asks"];
+    NSString *file = [folder stringByAppendingPathComponent:@"a.py"];
+    NSString *made = [folder stringByAppendingPathComponent:@"made.py"];
+    NSString *start = @"x = 1\ny = 2\nx = 3\n";
+    __block EditorController *w = nil;
+    __block MCConversationPane *pane = nil;
+    __block MCConversationAskBar *bar = nil;
+    __block MCConversationAsk *ask = nil;
+    __block NSUInteger before = 0;
+    __block uint64_t old = 0;
+    __block pid_t pid = 0;
+    const NSEventModifierFlags kCmd = NSEventModifierFlagCommand;
+    const unsigned short kReturn = 36, kDelete = 51;
+
+    NSString *(^Disk)(NSString *) = ^NSString *(NSString *p) {
+        return [NSString stringWithContentsOfFile:p encoding:NSUTF8StringEncoding error:nil];
+    };
+    // Every answer the stand-in got, in order: "1:allow", "2:cancelled".
+    NSArray<NSString *> *(^Answers)(void) = ^NSArray<NSString *> * {
+        NSMutableArray *out = [NSMutableArray array];
+        NSString *log = Disk([live stringByAppendingPathComponent:@"live.jsonl"]) ?: @"";
+        for (NSString *line in [log componentsSeparatedByString:@"\n"]) {
+            NSData *d = [line dataUsingEncoding:NSUTF8StringEncoding];
+            NSDictionary *m = d.length ? [NSJSONSerialization JSONObjectWithData:d options:0 error:nil] : nil;
+            NSDictionary *outcome = [m[@"result"] isKindOfClass:NSDictionary.class] ? m[@"result"][@"outcome"] : nil;
+            if (outcome)
+                [out addObject:[NSString stringWithFormat:@"%@:%@", m[@"id"],
+                                outcome[@"optionId"] ?: outcome[@"outcome"]]];
+        }
+        return out;
+    };
+    // The prompts it got, in order.
+    NSString *(^LastPrompt)(void) = ^NSString * {
+        NSString *last = @"";
+        NSString *log = Disk([live stringByAppendingPathComponent:@"live.jsonl"]) ?: @"";
+        for (NSString *line in [log componentsSeparatedByString:@"\n"]) {
+            NSData *d = [line dataUsingEncoding:NSUTF8StringEncoding];
+            NSDictionary *m = d.length ? [NSJSONSerialization JSONObjectWithData:d options:0 error:nil] : nil;
+            if ([m[@"method"] isEqual:@"session/prompt"]) last = m[@"params"][@"prompt"][0][@"text"];
+        }
+        return last;
+    };
+    NSDictionary *(^Edit)(NSString *, NSString *, NSString *) =
+        ^NSDictionary *(NSString *path, NSString *from, NSString *to) {
+            NSMutableDictionary *diff = [@{@"type": @"diff", @"path": path, @"newText": to} mutableCopy];
+            if (from) diff[@"oldText"] = from;
+            return @{@"toolCall": @{@"name": from ? @"edit_file" : @"write_file", @"kind": @"edit",
+                                    @"title": [@"File " stringByAppendingString:path.lastPathComponent],
+                                    @"content": @[diff]}};
+        };
+    NSDictionary *(^Command)(NSString *) = ^NSDictionary *(NSString *line) {
+        return @{@"toolCall": @{@"name": @"run_command", @"kind": @"execute", @"title": line,
+                                @"rawInput": @{@"CommandLine": line}}};
+    };
+    // A turn that asks for these.
+    void (^Ask)(NSArray *) = ^(NSArray *requests) {
+        [[NSJSONSerialization dataWithJSONObject:requests options:0 error:nil]
+            writeToFile:[live stringByAppendingPathComponent:@"ask.json"] atomically:YES];
+        before = Answers().count;
+        GCHECK([w.conversationSession submit:@"ask"]);
+    };
+    MCTab *(^CompareTab)(void) = ^MCTab * {
+        for (MCTab *t in [w tabs])
+            if (t.comparison) return t;
+        return nil;
+    };
+    void (^Shown)(NSString *) = ^(NSString *what) {
+        MCGuiWait(what, 20, ^BOOL { return ask.ready && !bar.hidden && bar.canAllow; });
+    };
+    void (^Over)(NSString *) = ^(NSString *what) {
+        MCGuiWait(what, 20, ^BOOL {
+            return w.conversationSession.model.canSubmit() && Answers().count > before && bar.hidden;
+        });
+    };
+    NSString *(^Titles)(void) = ^NSString * {
+        return [[bar.optionButtons valueForKey:@"title"] componentsJoinedByString:@" | "];
+    };
+
+    MCGuiStep(@"a window for the permission requests", ^{
+        [[NSFileManager defaultManager] createDirectoryAtPath:folder withIntermediateDirectories:YES
+                                                   attributes:nil error:nil];
+        MCGuiWriteFile(file, start);
+        w = [(id<MCControlAppHost>)NSApp.delegate controlOpenWindowAtPath:folder];
+        MCGuiSetKeyWindow(w.window);
+        [w openFileAtPath:file];
+        [w toggleConversation:nil];
+        pane = w.conversationPane;
+        ask = [w conversationAsk];
+        bar = ask.bar;
+        GCHECK(pane && ask && bar && bar.hidden && ask.showing == 0);
+    });
+    MCGuiWait(@"its agent is ready", 30, ^BOOL { return w.conversationSession.model.canSubmit(); });
+
+    // ---- an edit: the comparison, and Command+Return in the pane
+    MCGuiStep(@"an edit asked for while the composer has the keyboard", ^{
+        [pane focusComposer];
+        pane.composer.string = @"a draft";
+        Ask(@[Edit(file, @"y = 2", @"y = 5")]);
+    });
+    Shown(@"the edit's bar");
+    MCGuiStep(@"the bar in the composer's place, the whole file compared", ^{
+        MCGuiNote(@"%@ | %@ | %@", bar.headlineLabel.stringValue, bar.detailLabel.stringValue, Titles());
+        GCHECK_EQ_STR(bar.headlineLabel.stringValue, @"Antigravity wants to edit a.py.");
+        GCHECK_EQ_STR(Titles(), @"Allow  ⌘⏎ | Deny  ⌘⌫");
+        GCHECK_EQ_STR(pane.statusLabel.stringValue, @"Antigravity waits for your answer.");
+        GCHECK(pane.sendButton.hidden && pane.composer.enclosingScrollView.hidden);
+        GCHECK(bar.codeScroll.hidden && bar.warningLabel.hidden && bar.moreLabel.hidden && bar.offersChange);
+        GCHECK(w.window.firstResponder == bar);   // from the composer it covers
+        GCHECK([[w hintsText].string containsString:@"Allow the agent's request"]);
+        MCTab *t = CompareTab();
+        GCHECK(t && t == [w valueForKey:@"activeTab"] && !w.compareView.hidden);
+        GCHECK_EQ_STR(t.diffName, @"a.py (Antigravity)");
+        GCHECK_EQ_STR(t.comparison.leftText, start);
+        GCHECK_EQ_STR(t.comparison.rightText, @"x = 1\ny = 5\nx = 3\n");
+        GCHECK_EQ_STR(t.comparison.leftLabel, @"a.py (on disk)");
+        GCHECK_EQ_STR(w.compareView.acceptButton.title, @"Allow  ⌘⏎");
+        GCHECK_EQ_STR(w.compareView.rejectButton.title, @"Deny  ⌘⌫");
+        GCHECK(NSIsEmptyRect([w.compareView rectForHunk:0 accept:YES]));   // no per-hunk choices
+        MCGuiSnapshot(w.window.contentView, @"acp_ask_edit");
+        // Esc never answers.
+        MCGuiSendKeyToApp(w.window, 53, 0, @"\x1b", @"\x1b");
+        GCHECK(ask.showing != 0 && Answers().count == before);
+        // Closing its tab decides nothing; Show Change opens it again.
+        [w closeTab:t prompt:YES];
+        GCHECK(CompareTab() == nil && ask.showing != 0 && Answers().count == before);
+        [bar.changeButton performClick:nil];
+        GCHECK(CompareTab() != nil && !w.compareView.hidden);
+        old = ask.showing;
+        [w.window makeFirstResponder:bar];
+        GCHECK(MCGuiPressKey(w.window, kReturn, kCmd));
+        // Answered: the bar and the comparison go at once.
+        GCHECK(ask.showing == 0 && bar.hidden && CompareTab() == nil);
+        GCHECK(w.window.firstResponder == pane.composer);
+        GCHECK_EQ_STR(pane.composer.string, @"a draft");
+        GCHECK(![[w hintsText].string containsString:@"Allow the agent's request"]);
+        // A press that comes late does nothing.
+        [ask allow];
+        GCHECK(![w.conversationSession answer:old option:"allow" reason:@""]);
+    });
+    Over(@"the edit is made");
+    MCGuiStep(@"allowed once, by the agent's own option", ^{
+        GCHECK(Answers().count == before + 1);
+        GCHECK([Answers().lastObject hasSuffix:@":allow"]);
+        GCHECK_EQ_STR(Disk(file), @"x = 1\ny = 5\nx = 3\n");
+        // ---- a command, with the keyboard in the editor
+        MCGuiWriteFile(file, start);
+    });
+    MCGuiWait(@"the editor has the file's text", 10, ^BOOL { return [w.textView.string isEqualToString:start]; });
+    MCGuiStep(@"a command asked for while the editor has the keyboard", ^{
+        [w.window makeFirstResponder:w.textView];
+        [w.textView setSelectedRange:NSMakeRange(3, 0)];
+        NSMutableString *line = [NSMutableString stringWithString:@"cat > notes.txt <<'END'\n"];
+        for (int i = 0; i < 200; i++) [line appendFormat:@"line %d\n", i];
+        [line appendString:@"END\nrm -rf build"];
+        Ask(@[Command(line)]);
+    });
+    Shown(@"the command's bar");
+    MCGuiStep(@"the whole command and its folder; both keys still the editor's", ^{
+        GCHECK(w.window.firstResponder == w.textView);
+        GCHECK_EQ_STR(bar.headlineLabel.stringValue, @"Antigravity wants to run a command.");
+        GCHECK_EQ_STR(bar.detailLabel.stringValue, ([@"In " stringByAppendingString:w.rootPath]));
+        GCHECK([bar.codeView.string hasPrefix:@"cat > notes.txt"] &&
+               [bar.codeView.string hasSuffix:@"line 199\nEND\nrm -rf build"]);
+        // More than fits scrolls to its end.
+        [pane layoutSubtreeIfNeeded];
+        MCGuiNote(@"bar %@, code %.0f of %.0f", NSStringFromRect(bar.frame),
+                  NSHeight(bar.codeScroll.contentView.bounds), NSHeight(bar.codeView.frame));
+        GCHECK(NSHeight(bar.codeView.frame) > NSHeight(bar.codeScroll.contentView.bounds));
+        GCHECK(NSHeight(bar.codeScroll.frame) > 40 && bar.codeScroll.hasVerticalScroller);
+        GCHECK(!bar.restLabel.hidden);
+        GCHECK_EQ_STR(bar.restLabel.stringValue, @"Scroll to see all 203 lines.");
+        // The conversation stays at its end, above the bar.
+        GCHECK(NSMaxY(pane.transcript.enclosingScrollView.contentView.bounds) >=
+               NSHeight(pane.transcript.frame) - 8);
+        GCHECK(NSMaxY(bar.frame) <= NSHeight(pane.bounds) && NSMinY(bar.frame) > 30);
+        for (NSButton *b in [bar.optionButtons arrayByAddingObject:bar.stopButton])
+            GCHECK(NSContainsRect(bar.bounds, b.frame));
+        MCGuiSnapshot(w.window.contentView, @"acp_ask_command");
+        GCHECK(MCGuiPressKey(w.window, kReturn, kCmd));
+        GCHECK_EQ_STR(w.textView.string, @"x = 1\n\ny = 2\nx = 3\n");   // Insert Line Below
+        [w.textView setSelectedRange:NSMakeRange(3, 0)];
+        // Nothing of mutible's takes it, so AppKit's own binding does the
+        // rest: offscreen no Command key is interpreted (EditorKeysSuite.mm).
+        GCHECK(!MCGuiPressKey(w.window, kDelete, kCmd));
+        [w.textView doCommandBySelector:@selector(deleteToBeginningOfLine:)];
+        GCHECK_EQ_STR(w.textView.string, @" 1\n\ny = 2\nx = 3\n");       // to the line's start
+        // In the file tree Command+Delete is the tree's.
+        [w.window makeFirstResponder:w.outline];
+        [w.outline deselectAll:nil];
+        MCGuiPressKey(w.window, kDelete, kCmd);
+        GCHECK(ask.showing != 0 && Answers().count == before);
+        [w.window makeFirstResponder:w.textView];
+        while (w.textView.undoManager.canUndo) [w.textView.undoManager undo];
+        GCHECK_EQ_STR(w.textView.string, start);
+    });
+    MCGuiStep(@"denied with its button, no reason", ^{
+        [bar.optionButtons[1] performClick:nil];
+        GCHECK(ask.showing == 0 && w.window.firstResponder == w.textView);
+    });
+    Over(@"the denied turn ends");
+    MCGuiPause(0.3);   // negative check: no prompt follows a plain denial
+    MCGuiStep(@"nothing follows", ^{
+        GCHECK([Answers().lastObject hasSuffix:@":deny"] && Answers().count == before + 1);
+        GCHECK_EQ_STR(LastPrompt(), @"ask");
+        if ([w hasUnsavedChanges]) [w saveCurrentFile:nil];
+        GCHECK_EQ_STR(Disk(file), start);
+        [pane focusComposer];
+        Ask(@[Command(@"make clean")]);
+    });
+
+    // ---- a denial with a reason, and the keys in its field
+    Shown(@"another command");
+    MCGuiStep(@"a reason: both keys leave a field with text alone", ^{
+        GCHECK(w.window.firstResponder == bar);
+        [w.window makeFirstResponder:bar.reasonField];
+        NSTextView *field = (NSTextView *)[bar.reasonField currentEditor];
+        GCHECK(field != nil);
+        [field insertText:@"xyz" replacementRange:field.selectedRange];
+        GCHECK_EQ_STR(Titles(), @"Allow | Deny with Reason  ⏎");
+        // Command+Delete deletes what was typed, as in any field.
+        GCHECK(!MCGuiPressKey(w.window, kDelete, kCmd));
+        [field doCommandBySelector:@selector(deleteToBeginningOfLine:)];
+        GCHECK_EQ_STR(field.string, @"");
+        GCHECK(ask.showing != 0 && Answers().count == before);
+        [field insertText:@"use make distclean" replacementRange:NSMakeRange(0, field.string.length)];
+        // Command+Return does not allow what is being argued against.
+        GCHECK(MCGuiPressKey(w.window, kReturn, kCmd));
+        GCHECK(ask.showing != 0 && Answers().count == before && !bar.noteLabel.hidden);
+        MCGuiSnapshot(w.window.contentView, @"acp_ask_reason");
+        [field doCommandBySelector:@selector(insertNewline:)];
+        GCHECK(ask.showing == 0 && w.window.firstResponder == pane.composer);
+    });
+    MCGuiWait(@"the reason is the next prompt", 20, ^BOOL {
+        return [LastPrompt() isEqualToString:@"Denied: use make distclean"] &&
+               w.conversationSession.model.canSubmit();
+    });
+    MCGuiStep(@"denied, then told why", ^{
+        GCHECK(Answers().count == before + 1 && [Answers().lastObject hasSuffix:@":deny"]);
+    });
+    MCGuiWait(@"the reason in the conversation", 10, ^BOOL {
+        return [pane.transcript.string containsString:@"Denied: use make distclean"];
+    });
+
+    // ---- a change with no one place: shown alone, never guessed
+    MCGuiStep(@"an edit whose text is in the file twice", ^{
+        [pane focusComposer];
+        Ask(@[Edit(file, @"x = ", @"z = ")]);
+    });
+    Shown(@"the change alone");
+    MCGuiStep(@"the hunk in the bar, no comparison", ^{
+        MCGuiNote(@"%@ / %@", bar.detailLabel.stringValue, bar.codeView.string);
+        GCHECK(CompareTab() == nil && !bar.offersChange);
+        GCHECK_EQ_STR(bar.detailLabel.stringValue,
+                      @"Only the change itself can be shown: the text it replaces is in a.py 2 times.");
+        GCHECK_EQ_STR(bar.codeView.string, @"- x = \n+ z = ");
+        MCGuiSnapshot(w.window.contentView, @"acp_ask_hunk");
+        GCHECK(bar.restLabel.hidden);
+        GCHECK(MCGuiPressKey(w.window, kDelete, kCmd));   // Command+Delete denies
+        GCHECK(ask.showing == 0);
+    });
+    Over(@"denied by the key");
+    MCGuiStep(@"a new file", ^{
+        GCHECK([Answers().lastObject hasSuffix:@":deny"]);
+        GCHECK_EQ_STR(Disk(file), start);
+        Ask(@[Edit(made, nil, @"print('made')\n")]);
+    });
+    Shown(@"the new file's bar");
+    MCGuiStep(@"compared against nothing; allowed from the comparison", ^{
+        MCTab *t = CompareTab();
+        GCHECK_EQ_STR(bar.headlineLabel.stringValue, @"Antigravity wants to create made.py.");
+        GCHECK_EQ_STR(t.comparison.leftText, @"");
+        GCHECK_EQ_STR(t.comparison.rightText, @"print('made')\n");
+        GCHECK_EQ_STR(t.comparison.leftLabel, @"made.py (a new file)");
+        [w.window makeFirstResponder:w.compareView.rightView];
+        GCHECK(MCGuiPressKey(w.window, kReturn, kCmd));
+        GCHECK(ask.showing == 0 && CompareTab() == nil);
+        // The keyboard goes to the pane, not into the file shown next.
+        GCHECK(w.window.firstResponder == pane.composer);
+    });
+    Over(@"the file is made");
+    MCGuiStep(@"made", ^{
+        GCHECK([Answers().lastObject hasSuffix:@":allow"]);
+        GCHECK_EQ_STR(Disk(made), @"print('made')\n");
+        // ---- unsaved changes
+        [w openFileAtPath:file];
+        [w.window makeFirstResponder:w.textView];
+        [w.textView insertText:@"# mine\n" replacementRange:NSMakeRange(0, 0)];
+        GCHECK([w hasUnsavedChanges]);
+        [pane focusComposer];
+        Ask(@[Edit(file, @"y = 2", @"y = 6")]);
+    });
+    Shown(@"an edit of a file with unsaved changes");
+    MCGuiStep(@"says so, and offers to save", ^{
+        MCGuiNote(@"%@ | %@", bar.warningLabel.stringValue, Titles());
+        GCHECK_EQ_STR(bar.warningLabel.stringValue,
+                      @"a.py has unsaved changes. Antigravity edits the file on disk, so they must be "
+                      @"saved first.");
+        GCHECK_EQ_STR(Titles(), @"Save and Allow  ⌘⏎ | Deny  ⌘⌫");
+        GCHECK_EQ_STR(CompareTab().comparison.leftText, ([@"# mine\n" stringByAppendingString:start]));
+        GCHECK_EQ_STR(CompareTab().comparison.leftLabel, @"a.py (with your unsaved changes)");
+        GCHECK_EQ_STR(w.compareView.acceptButton.title, @"Save and Allow  ⌘⏎");
+        MCGuiSnapshot(w.window.contentView, @"acp_ask_unsaved");
+        // A save that fails allows nothing.
+        [[NSFileManager defaultManager] setAttributes:@{NSFilePosixPermissions: @0444} ofItemAtPath:file error:nil];
+        [[NSFileManager defaultManager] setAttributes:@{NSFilePosixPermissions: @0555} ofItemAtPath:folder error:nil];
+        GCHECK(MCGuiPressKey(w.window, kReturn, kCmd));
+        [[NSFileManager defaultManager] setAttributes:@{NSFilePosixPermissions: @0755} ofItemAtPath:folder error:nil];
+        [[NSFileManager defaultManager] setAttributes:@{NSFilePosixPermissions: @0644} ofItemAtPath:file error:nil];
+        MCGuiNote(@"alerts: %@; note: %@", MCGuiAlertsShown(), bar.noteLabel.stringValue);
+        GCHECK(ask.showing != 0 && Answers().count == before && !bar.hidden);
+        GCHECK_EQ_STR(bar.noteLabel.stringValue, @"a.py was not saved, so nothing was allowed.");
+        GCHECK_EQ_STR(Disk(file), start);
+        GCHECK([w hasUnsavedChanges]);
+    });
+    Shown(@"it still waits");
+    MCGuiStep(@"saved, then allowed", ^{
+        [w.window makeFirstResponder:bar];
+        GCHECK(MCGuiPressKey(w.window, kReturn, kCmd));
+        GCHECK(ask.showing == 0);
+    });
+    Over(@"the edit of the saved file");
+    MCGuiStep(@"both changes are in the file", ^{
+        GCHECK(Answers().count == before + 1 && [Answers().lastObject hasSuffix:@":allow"]);
+        GCHECK_EQ_STR(Disk(file), @"# mine\nx = 1\ny = 6\nx = 3\n");
+        GCHECK(![w hasUnsavedChanges]);
+        // ---- the file changes after it was shown
+        Ask(@[Edit(file, @"y = 6", @"y = 7")]);
+    });
+    Shown(@"an edit whose file then changes");
+    MCGuiStep(@"allowed too late: shown again, not answered", ^{
+        MCGuiWriteFile(file, @"x = 0\ny = 6\n");
+        [ask allow];
+        GCHECK(ask.showing != 0 && Answers().count == before && !bar.noteLabel.hidden);
+    });
+    MCGuiWait(@"the comparison of the file as it is now", 10, ^BOOL {
+        return [CompareTab().comparison.leftText isEqualToString:@"x = 0\ny = 6\n"] && ask.ready;
+    });
+    MCGuiStep(@"allowed as shown now", ^{
+        GCHECK(w.compareView.comparison == ask.comparison && w.compareView.acceptButton.enabled);
+        [w.compareView.acceptButton performClick:nil];   // the comparison's own button
+    });
+    Over(@"that edit");
+
+    // ---- two at once, and the agent's other options
+    MCGuiStep(@"two requests at once", ^{
+        GCHECK_EQ_STR(Disk(file), @"x = 0\ny = 7\n");
+        NSMutableDictionary *second = [Command(@"make test") mutableCopy];
+        second[@"options"] = @[@{@"optionId": @"allow-once-7", @"name": @"Yes", @"kind": @"allow_once"},
+                               @{@"optionId": @"allow-all-7", @"name": @"Always allow make", @"kind": @"allow_always"},
+                               @{@"optionId": @"no-7", @"name": @"No", @"kind": @"reject_once"}];
+        Ask(@[Edit(file, @"y = 7", @"y = 8"), second]);
+    });
+    Shown(@"the first");
+    MCGuiWait(@"one more waits", 10, ^BOOL { return w.conversationSession.model.asksWaiting() == 2; });
+    MCGuiStep(@"in order, and a second press does not reach the next", ^{
+        GCHECK_EQ_STR(bar.moreLabel.stringValue, @"1 more request waits.");
+        old = ask.showing;
+        [w.window makeFirstResponder:bar];
+        GCHECK(MCGuiPressKey(w.window, kReturn, kCmd));
+        GCHECK(ask.showing != 0 && ask.showing != old && !bar.hidden && CompareTab() == nil);
+        GCHECK_EQ_STR(bar.headlineLabel.stringValue, @"Antigravity wants to run a command.");
+        GCHECK(bar.moreLabel.hidden && !bar.canAllow && !bar.optionButtons[0].enabled);
+        // The same press twice: the second request was only just shown.
+        MCGuiPressKey(w.window, kReturn, kCmd);
+        MCGuiPressKey(w.window, kDelete, kCmd);
+        [bar.optionButtons[0] performClick:nil];
+        GCHECK(ask.showing != 0);
+        GCHECK(![w.conversationSession answer:old option:"allow" reason:@""]);
+    });
+    Shown(@"the second");
+    MCGuiStep(@"its own options, by their ids", ^{
+        GCHECK(Answers().count == before + 1);
+        GCHECK_EQ_STR(Titles(), @"Allow  ⌘⏎ | Always allow make | Deny  ⌘⌫");
+        [bar.optionButtons[1] performClick:nil];
+        GCHECK(ask.showing == 0 && w.window.firstResponder == pane.composer);
+    });
+    Over(@"both answered");
+    MCGuiStep(@"Stop while one waits", ^{
+        GCHECK(Answers().count == before + 2 && [Answers().lastObject hasSuffix:@":allow-all-7"]);
+        Ask(@[Edit(file, @"y = 8", @"y = 9"), Command(@"ls")]);
+    });
+    Shown(@"one to cancel");
+    MCGuiStep(@"Stop Turn cancels both and closes the comparison", ^{
+        GCHECK(CompareTab() != nil);
+        old = ask.showing;
+        [bar.stopButton performClick:nil];
+        GCHECK(ask.showing == 0 && bar.hidden && CompareTab() == nil);
+        // Late presses, by key and by hand.
+        MCGuiPressKey(w.window, kReturn, kCmd);
+        [ask allow];
+        GCHECK(![w.conversationSession answer:old option:"allow" reason:@""]);
+    });
+    Over(@"the cancelled turn ends");
+    MCGuiStep(@"both cancelled, nothing written", ^{
+        NSArray *got = Answers();
+        GCHECK(got.count == before + 2 && [got[before] hasSuffix:@":cancelled"] &&
+               [got[before + 1] hasSuffix:@":cancelled"]);
+        GCHECK_EQ_STR(Disk(file), @"x = 0\ny = 8\n");
+        Ask(@[Edit(file, @"y = 8", @"y = 9")]);
+    });
+
+    // ---- the agent dies, and the window closes, while one waits
+    Shown(@"one whose agent dies");
+    MCGuiStep(@"the agent dies", ^{
+        GCHECK(CompareTab() != nil);
+        pid = w.conversationSession.pid;
+        GCHECK(pid > 0 && kill(pid, SIGKILL) == 0);
+    });
+    MCGuiWait(@"the bar and its comparison go", 15, ^BOOL {
+        return ask.showing == 0 && bar.hidden && CompareTab() == nil;
+    });
+    MCGuiStep(@"started again", ^{
+        [ask allow];
+        GCHECK(Answers().count == before);
+        [w.conversationSession start];
+    });
+    MCGuiWait(@"a new agent", 30, ^BOOL { return w.conversationSession.model.canSubmit(); });
+    MCGuiStep(@"one more, as the window closes", ^{ Ask(@[Edit(file, @"y = 8", @"y = 9")]); });
+    Shown(@"its bar");
+    MCGuiStep(@"closing the window", ^{
+        pid = w.conversationSession.pid;
+        [w.window close];
+        GCHECK(ask.showing == 0 && bar.hidden);
+        [ask allow];
+        w = nil;
+        pane = nil;
+        bar = nil;
+        MCGuiSetKeyWindow(nil);
+    });
+    MCGuiWait(@"its agent ends", 15, ^BOOL { return kill(pid, 0) != 0 && errno == ESRCH; });
+    MCGuiStep(@"nothing was answered", ^{
+        GCHECK(Answers().count == before);
+        GCHECK_EQ_STR(Disk(file), @"x = 0\ny = 8\n");
+        ask = nil;
+    });
+}
 
 MC_GUI_SUITE(acp) {
     NSString *root = [MCGuiBuildDir() stringByDeletingLastPathComponent];
@@ -468,8 +919,11 @@ MC_GUI_SUITE(acp) {
     MCGuiWait(@"closing the window ends its agent", 15, ^BOOL {
         return kill(lastPid, 0) != 0 && errno == ESRCH;
     });
-    MCGuiStep(@"its pid is gone, reaped", ^{
-        GCHECK(kill(lastPid, 0) != 0);
+    MCGuiStep(@"its pid is gone, reaped", ^{ GCHECK(kill(lastPid, 0) != 0); });
+
+    AcpPermissionSteps(dir, live);
+
+    MCGuiStep(@"cleared away", ^{
         [[NSFileManager defaultManager] removeItemAtPath:dir error:nil];
         MCGuiSetSettings(@"lsp.enabled = false\n");
     });

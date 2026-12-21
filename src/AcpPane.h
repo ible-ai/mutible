@@ -27,11 +27,17 @@
 //   - A process that ends with a turn running ends the turn with a notice;
 //     the conversation so far stays on show, and the next prompt starts a
 //     new process and a new session below it.
-// Thoughts are left out of the rows for now (the pane's next PR shows them
-// collapsed), and permission requests show only as "waiting for you" on
-// their tool's row and in the status line: answering them comes later.
+//   - A permission request waits for the user (AcpAsk.h): the first of those
+//     waiting is `ask`, answered in order by `answer` with its own number,
+//     so a press meant for one that was cancelled, replaced or answered
+//     since does nothing. agy ends the turn with no reply when a call is
+//     denied, so a denial's reason waits and is sent as the next prompt,
+//     "Denied: <reason>", once the turn has ended.
+// Thoughts are left out of the rows for now (a later PR shows them
+// collapsed).
 #pragma once
 
+#include "AcpAsk.h"
 #include "AcpClient.h"
 
 #include <cstdint>
@@ -51,7 +57,8 @@ struct PaneRow {
     std::string state;
     ToolKind toolKind = ToolKind::Other;   // Tool
     bool problem = false;      // a failed tool, or a notice that is an error
-    bool pending = false;      // User: not sent yet (the agent is starting)
+    bool pending = false;      // User: not sent yet
+    std::string pendingWhy;    // what it waits for ("waiting for Antigravity to start")
 };
 
 // Who the pane talks to, from the settings each time the process starts.
@@ -102,6 +109,18 @@ public:
     // Stops the running turn (session/cancel, and "cancelled" to a waiting
     // permission request); drops a prompt still waiting for the agent.
     std::vector<std::string> cancel();
+    // The permission request to answer now, the first of those waiting;
+    // false when none waits.
+    bool ask(Ask *out) const;
+    // Its number (Ask::id), 0 for none.
+    uint64_t askId() const;
+    size_t asksWaiting() const;
+    // The user's press on one of its options: the line to write. False, with
+    // nothing to write, for any request but the one `ask` gives (a press
+    // that came late) and for an option that is not its own. `reason`, with
+    // a denial, is the next prompt once the turn has ended.
+    bool answer(uint64_t askId, const std::string &optionId, const std::string &reason,
+                std::vector<std::string> &send);
 
     // ---- what the port reads
     State state() const { return state_; }
@@ -141,6 +160,8 @@ private:
     State state_ = State::Idle;
     bool processRunning_ = false, stopping_ = false;
     std::string sessionId_, pending_, failure_, unavailableHarness_;
+    std::string denial_;             // "Denied: ...", for when the turn has ended
+    uint32_t starts_ = 0;            // processes started: the high half of an Ask's id
     std::vector<PaneRow> history_;   // earlier processes' rows
     std::vector<Note> notes_;        // this process's notices, by place
     uint64_t version_ = 0;
@@ -149,6 +170,9 @@ private:
     void note(PaneRow row);
     void notice(const std::string &text, bool problem);
     void dropPending(const std::string &why);
+    void dropDenial();
+    const Permission *firstAsk() const;
+    uint64_t idOf(const Permission &p) const { return ((uint64_t)starts_ << 32) | p.number; }
     void sessionRefused(const std::string &message, int64_t code);
     std::vector<PaneRow> liveRows() const;
 };

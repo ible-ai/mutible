@@ -58,7 +58,7 @@ CORE_SRC := src/SyntaxHighlighter.cpp src/MarkdownParser.cpp src/MarkdownEmoji.c
             src/SymbolOutline.cpp src/NavHistory.cpp src/NavRecorder.cpp src/ViewZoom.cpp \
             src/Folding.cpp \
             src/FileSniff.cpp src/RemoteCache.cpp src/HtmlPage.cpp src/Csv.cpp src/JsonOutline.cpp src/Notebook.cpp \
-            src/Commands.cpp src/CommandsLinux.cpp src/ProcessTable.cpp src/ProcFs.cpp src/ClaudeHooks.cpp src/AntigravityHooks.cpp src/AntigravityReview.cpp src/AcpConversation.cpp src/AcpClient.cpp src/AcpPane.cpp src/AttentionBoard.cpp \
+            src/Commands.cpp src/CommandsLinux.cpp src/ProcessTable.cpp src/ProcFs.cpp src/ClaudeHooks.cpp src/AntigravityHooks.cpp src/AntigravityReview.cpp src/AcpConversation.cpp src/AcpClient.cpp src/EditPlacement.cpp src/AcpAsk.cpp src/AcpPane.cpp src/AttentionBoard.cpp \
             src/ClaudeUsage.cpp src/ClaudeStatusLine.cpp \
             src/PageCheck.cpp src/IdeLink.cpp src/MermaidDiagram.cpp src/LatexScratch.cpp \
             src/LatexLog.cpp \

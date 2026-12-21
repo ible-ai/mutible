@@ -3,13 +3,14 @@
 // Included after acp_tests.inc, whose fixtures it replays.
 //
 // The recorded `agy acp` sessions are replayed through an Acp::Pane: the
-// pane makes initialize and session/new by itself, the user's prompts and
-// cancels are made with its own calls, and requests the pane does not make
-// (set_config_option, session/list, ...) are left out along with their
-// answers; the recording's request ids are mapped to the pane's. Then the
-// rows, the title and the status line are checked. The cases agy was not
-// recorded in (not installed, not signed in, a crash, a stop) are made up
-// in the protocol's shapes.
+// pane makes initialize and session/new by itself, the user's prompts,
+// cancels and answers to permission requests are made with its own calls,
+// and requests the pane does not make (set_config_option, session/list, ...)
+// are left out along with their answers; the recording's request ids are
+// mapped to the pane's. Then the rows, the title and the status line are
+// checked. The cases agy was not recorded in (not installed, not signed in,
+// a crash, a stop) are made up in the protocol's shapes. Answering a
+// permission request is acp_ask_tests.inc.
 
 #include "AcpPane.h"
 
@@ -26,6 +27,7 @@ struct PaneReplay {
     std::map<std::string, Json> ids;      // a recorded request id (dumped) -> the pane's
     std::set<std::string> skipped;        // recorded requests the pane does not make
     std::vector<std::string> mismatches;
+    std::vector<Acp::Ask> asks;           // the permission requests, as shown when answered
 };
 
 void paneTake(PaneReplay &r, const std::vector<std::string> &lines) {
@@ -48,6 +50,17 @@ void paneReplay(PaneReplay &r, const std::string &name, size_t stop = (size_t)-1
                 paneTake(r, send);
             } else if (method == "session/cancel") {
                 paneTake(r, r.pane.cancel());
+            } else if (method.empty() &&
+                       m["result"]["outcome"]["outcome"].asString() == "selected") {
+                // The probe's answer to a permission request, pressed on the
+                // one the pane shows.
+                Acp::Ask ask;
+                std::vector<std::string> send;
+                if (!r.pane.ask(&ask) ||
+                    !r.pane.answer(ask.id, m["result"]["outcome"]["optionId"].asString(), "", send))
+                    r.mismatches.push_back("no request to answer");
+                r.asks.push_back(ask);
+                paneTake(r, send);
             } else if (!method.empty() && method != "initialize" && method != "session/new") {
                 r.skipped.insert(m["id"].dump());
                 continue;
@@ -60,8 +73,9 @@ void paneReplay(PaneReplay &r, const std::string &name, size_t stop = (size_t)-1
             Json::parse(r.out.front(), j);
             r.out.pop_front();
             if (j["method"] != m["method"] ||
-                (method.empty() && j["result"] != m["result"]) ||
-                (method == "session/prompt" && j["params"]["prompt"] != m["params"]["prompt"]))
+                (method.empty() && (j["result"] != m["result"] || j["id"] != m["id"])) ||
+                (method == "session/prompt" &&
+                 j["params"]["prompt"][0] != m["params"]["prompt"][0]))
                 r.mismatches.push_back("wrote " + j.dump().substr(0, 140) + "\n    sent " +
                                        m.dump().substr(0, 140));
             if (!method.empty() && m.has("id")) r.ids[m["id"].dump()] = j["id"];
@@ -103,8 +117,8 @@ static void testAcpPane() {
 
     GROUP("acp-pane:replay-read-edit");
     {
-        // Up to the second turn's permission request: the pane cannot
-        // answer it yet, so the recording's "allow" is not replayed.
+        // Up to the second turn's permission request, which waits (the whole
+        // session, with its answer, is acp-ask:replay-allow).
         const std::vector<Json> rows = agyReviewFixture("acp/read-edit.jsonl");
         size_t stop = rows.size();
         for (size_t k = 0; k < rows.size(); ++k)
@@ -133,9 +147,7 @@ static void testAcpPane() {
         }
         CHECK(p.title() == "Analyze a.py File Purpose");
         CHECK(p.state() == S::Running && p.turnRunning() && !p.canSubmit());
-        CHECK(p.status().find("Antigravity asks permission for “") == 0);
-        CHECK(p.status().find("This pane cannot answer yet: Stop ends the turn.") !=
-              std::string::npos);
+        CHECK(p.status() == "Antigravity waits for your answer.");
         CHECK(!p.statusIsProblem());
         // Another prompt while the turn runs is refused.
         std::vector<std::string> send;

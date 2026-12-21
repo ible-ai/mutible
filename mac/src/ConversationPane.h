@@ -8,18 +8,20 @@
 //
 // Top to bottom: a header (the agent's name, the conversation's title, and
 // Start or Stop for the agent itself), a status line when there is
-// something to say (starting, working, not installed, not signed in, a
-// permission the pane cannot answer yet), the conversation as plain text
+// something to say (starting, working, not installed, not signed in,
+// waiting for an answer), the conversation as plain text
 // (the user's prompts, the agent's messages, one line per tool call with
 // its state, notices such as "Stopped."), and the composer: a box that
 // grows to ten lines, Return sends, Shift or Option+Return adds a line, Esc
 // clears it; while a turn runs, Send is Stop, which cancels the turn.
 // Drawing follows the agent at most every 80 ms, as the inline agent's bar
-// does. Markdown, thoughts, permissions and attachments come in later PRs
+// does. While a permission request waits, its bar (ConversationAskBar.h)
+// takes the composer's place; what was typed there stays. Markdown,
+// thoughts and attachments come in later PRs
 // (.grades/agy-editor-connection.md, "Phase 2 plan (option A)").
 #import <Cocoa/Cocoa.h>
 
-@class MCConversationSession;
+@class MCConversationAskBar, MCConversationSession;
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -31,7 +33,13 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)sessionChanged;
 // Draws now (the checks, and showing the pane).
 - (void)redraw;
-// The keyboard to the composer.
+// The permission request's bar, set once by the window, and whether it is
+// in the composer's place. The keyboard goes with the place: from the
+// composer to the bar, and from the bar to the composer, never from
+// anywhere else.
+@property(nonatomic, strong, nullable) MCConversationAskBar *askBar;
+@property(nonatomic) BOOL asking;
+// The keyboard to the composer, or to the bar in its place.
 - (void)focusComposer;
 // Whether the keyboard is in the pane (the composer, the conversation, a button).
 - (BOOL)hasKeyboard;

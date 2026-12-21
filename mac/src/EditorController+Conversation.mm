@@ -7,16 +7,22 @@
 // later takes the slot over the pane, which comes back when the browser
 // goes. The rest follows the browser's rules (EditorController+Layout.mm:
 // its width, the bar between it and the editor, Maximize Pane).
+//
+// Its permission requests are MCConversationAsk's (ConversationAsk.h); here
+// is what the window does for it: the comparison's tab, unsaved files, and
+// Command+Return and Command+Delete, which answer only while the pane or
+// that comparison has the keyboard (askHasKeyboardAt:, which Keymap.mm asks).
 #import "EditorController+ConversationIvars.h"
 #import "AppSettings.h"
+#import "ConversationAskBar.h"
 #import "ConversationPane.h"
 #import "ConversationSession.h"
-
 
 @implementation EditorController (Conversation)
 
 - (MCConversationSession *)conversationSession { return _conversation; }
 - (MCConversationPane *)conversationPane { return _conversationPane; }
+- (MCConversationAsk *)conversationAsk { return _conversationAsk; }
 - (BOOL)conversationPaneMade { return _conversationPane != nil; }
 
 // On show in the side slot: wanted, and no browser shown over it.
@@ -53,7 +59,13 @@
     _conversationPane.session = _conversation;
     _conversationPane.hidden = YES;
     __weak MCConversationPane *weakPane = _conversationPane;
-    _conversation.onChange = ^{ [weakPane sessionChanged]; };
+    _conversationAsk = [[MCConversationAsk alloc] initWithSession:_conversation host:self];
+    _conversationPane.askBar = _conversationAsk.bar;
+    __weak MCConversationAsk *weakAsk = _conversationAsk;
+    _conversation.onChange = ^{
+        [weakAsk sessionChanged];
+        [weakPane sessionChanged];
+    };
     [self.rightArea addSubview:_conversationPane positioned:NSWindowBelow relativeTo:self.termDivider];
     [self makeSideDivider];
     [self applyConversationColors];
@@ -102,7 +114,138 @@
 
 // The window is closing: the agent goes with it.
 - (void)closeConversation {
+    [_conversationAsk close];
     [_conversation close];
+}
+
+// ----------------------------------------------------- permission requests
+// Whether that comparison's own view has the keyboard now.
+- (BOOL)comparisonHasKeyboard:(MCComparison *)c {
+    NSResponder *fr = self.window.firstResponder;
+    return c && !self.compareView.hidden && self.compareView.comparison == c &&
+           [fr isKindOfClass:NSView.class] && [(NSView *)fr isDescendantOf:self.compareView];
+}
+
+- (BOOL)askHasKeyboardAt:(NSResponder *)responder {
+    if (!_conversationAsk.showing || ![responder isKindOfClass:NSView.class]) return NO;
+    NSView *v = (NSView *)responder;
+    if ([v isKindOfClass:NSTextView.class] && ((NSTextView *)v).isEditable) {
+        // The reason's field editor; any other text field keeps its keys.
+        return ((NSTextView *)v).isFieldEditor &&
+               ((NSTextView *)v).delegate == (id)_conversationAsk.bar.reasonField;
+    }
+    if (_conversationPane && !_conversationPane.hidden && [v isDescendantOf:_conversationPane])
+        return YES;
+    return v == self.window.firstResponder && [self comparisonHasKeyboard:_conversationAsk.comparison];
+}
+
+- (BOOL)validateAskCommand:(NSMenuItem *)item {
+    NSResponder *fr = self.window.firstResponder;
+    if (![self askHasKeyboardAt:fr]) return NO;
+    // Command+Delete in the reason with text in it deletes text, as in any
+    // field.
+    if (item.action == @selector(denyAgentRequest:) && [fr isKindOfClass:NSTextView.class] &&
+        ((NSTextView *)fr).isEditable)
+        return ((NSTextView *)fr).string.length == 0;
+    return YES;
+}
+
+- (void)allowAgentRequest:(id)sender {
+    (void)sender;
+    [_conversationAsk allow];
+}
+- (void)denyAgentRequest:(id)sender {
+    (void)sender;
+    [_conversationAsk deny];
+}
+
+- (void)askBarShown:(BOOL)shown {
+    _conversationPane.asking = shown;
+    if (shown && ![self conversationShown])
+        [self showStatusNote:@"Antigravity waits for your answer in its conversation"];
+    if (self.hintsVisible) [self updateHints];
+}
+
+- (MCTab *)tabOfComparison:(MCComparison *)c {
+    for (MCTab *t in [self tabs])
+        if (c && t.comparison == c) return t;
+    return nil;
+}
+
+- (void)showAskComparison:(MCComparison *)comparison {
+    MCTab *open = [self tabOfComparison:comparison];
+    if (!open) {
+        [self showComparison:comparison preview:YES quiet:YES];
+        return;
+    }
+    [self keepKeyboardDuring:^{
+        [self revealEditor];
+        [self activateTab:open];
+    }];
+}
+
+- (void)replaceAskComparison:(MCComparison *)old with:(MCComparison *)comparison {
+    MCTab *t = [self tabOfComparison:old];
+    if (!t) return;
+    t.comparison = comparison;
+    if (self.compareView.comparison != old) return;
+    const NSPoint at = self.compareView.scrollOrigin;
+    self.compareView.comparison = comparison;
+    self.compareView.scrollOrigin = at;
+}
+
+// Its tab goes, in either group. A keyboard that was in it goes to the
+// pane, so the next Command+Return cannot land in the file shown instead.
+- (void)closeAskComparison:(MCComparison *)comparison {
+    MCTab *t = [self tabOfComparison:comparison];
+    if (!t) return;
+    const BOOL had = [self comparisonHasKeyboard:comparison];
+    if (had) [self closeTabEverywhere:t prompt:NO];
+    else [self keepKeyboardDuring:^{ [self closeTabEverywhere:t prompt:NO]; }];
+    if (had && [self conversationShown]) [self focusConversation];
+}
+
+// Every window's tab of the file with unsaved changes: the agent writes the
+// file whichever window has it open.
+static void EachUnsavedTab(NSString *path, void (^found)(EditorController *c, MCTab *t)) {
+    NSString *real = path.stringByResolvingSymlinksInPath;
+    for (NSWindow *w in NSApp.windows) {
+        if (![w.delegate isKindOfClass:EditorController.class]) continue;
+        EditorController *c = (EditorController *)w.delegate;
+        for (MCTab *t in [c tabs])
+            if (t.dirty && t.currentPath &&
+                [t.currentPath.stringByResolvingSymlinksInPath isEqualToString:real])
+                found(c, t);
+    }
+}
+
+- (NSString *)unsavedTextOfAskedFile:(NSString *)path {
+    __block NSString *text = nil;
+    EachUnsavedTab(path, ^(EditorController *c, MCTab *t) {
+        (void)c;
+        if (!text) text = [t.sourceText copy] ?: @"";
+    });
+    return text;
+}
+
+- (BOOL)saveAskedFile:(NSString *)path {
+    __block BOOL ok = YES;
+    EachUnsavedTab(path, ^(EditorController *c, MCTab *t) {
+        if (ok) ok = [c saveTab:t] && !t.dirty;
+    });
+    return ok;
+}
+
+- (void)askedFilesMayHaveChanged {
+    if (!_conversationAsk.showing || _askLookScheduled) return;
+    _askLookScheduled = YES;
+    __weak EditorController *weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 5), dispatch_get_main_queue(), ^{
+        EditorController *s = weakSelf;
+        if (!s) return;
+        s->_askLookScheduled = NO;
+        [s->_conversationAsk filesMayHaveChanged];
+    });
 }
 
 @end

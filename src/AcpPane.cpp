@@ -116,6 +116,18 @@ void Pane::dropPending(const std::string &why) {
     pending_.clear();
 }
 
+// A denial's reason whose turn did not end by itself (stopped, failed, the
+// agent gone): shown as typed and not sent.
+void Pane::dropDenial() {
+    if (denial_.empty()) return;
+    PaneRow r;
+    r.kind = PaneRow::Kind::User;
+    r.text = denial_;
+    note(std::move(r));
+    notice("Not sent.", false);
+    denial_.clear();
+}
+
 std::vector<std::string> Pane::started(const PaneAgent &agent) {
     // What the last process showed stays, above what this one shows.
     history_ = liveRows();
@@ -127,6 +139,8 @@ std::vector<std::string> Pane::started(const PaneAgent &agent) {
     state_ = State::Starting;
     processRunning_ = true;
     stopping_ = false;
+    denial_.clear();
+    ++starts_;
     ++version_;
     return {client_->initialize()};
 }
@@ -193,6 +207,17 @@ std::vector<std::string> Pane::receive(const std::string &line) {
             else if (c->stopReason() == "max_tokens" || c->stopReason() == "max_turn_requests")
                 notice("Stopped: the reply reached its length limit.", false);
             else if (c->stopReason() == "refusal") notice(agent_.name + " refused.", false);
+            if (denial_.empty()) break;
+            // The turn a call was denied in is over: the reason is the next.
+            if (!c->error().empty() || c->stopReason() == "cancelled" || state_ != State::Ready) {
+                dropDenial();
+                break;
+            }
+            {
+                const std::string text = std::move(denial_);
+                denial_.clear();
+                submit(text, out);
+            }
             break;
         }
         case Event::Type::Failed:
@@ -216,6 +241,7 @@ void Pane::exited(int status, const std::string &stderrTail) {
     processRunning_ = false;
     const std::string why = agent_.program + " ended";
     client_->agentExited(why);
+    dropDenial();
     const std::string line = lastLine(stderrTail);
     if (state_ == State::NotSignedIn || state_ == State::Failed) {
         // Said already, when the session was refused (and the port ended
@@ -275,8 +301,57 @@ std::vector<std::string> Pane::cancel() {
     }
     if (state_ != State::Running || !processRunning_) return out;
     out = client_->cancel(sessionId_);
+    dropDenial();
     ++version_;
     return out;
+}
+
+const Permission *Pane::firstAsk() const {
+    if (!processRunning_ || stopping_ || sessionId_.empty()) return nullptr;
+    for (const Permission &p : client_->permissions())
+        if (p.sessionId == sessionId_) return &p;
+    return nullptr;
+}
+
+bool Pane::ask(Ask *out) const {
+    const Permission *p = firstAsk();
+    if (!p) return false;
+    *out = makeAsk(*p, idOf(*p), agent_.name, cwd_);
+    return true;
+}
+
+uint64_t Pane::askId() const {
+    const Permission *p = firstAsk();
+    return p ? idOf(*p) : 0;
+}
+
+size_t Pane::asksWaiting() const {
+    if (!firstAsk()) return 0;
+    size_t n = 0;
+    for (const Permission &p : client_->permissions()) n += p.sessionId == sessionId_;
+    return n;
+}
+
+bool Pane::answer(uint64_t askId, const std::string &optionId, const std::string &reason,
+                  std::vector<std::string> &send) {
+    const Permission *p = firstAsk();
+    if (!p || idOf(*p) != askId) return false;
+    bool denies = false;
+    for (const Choice &o : p->options)
+        if (o.id == optionId) denies = o.description.rfind("reject", 0) == 0;
+    const std::string line = client_->answerPermission(p->number, optionId);
+    if (line.empty()) return false;
+    send.push_back(line);
+    const std::string next = denies ? denialPrompt(reason) : "";
+    if (!next.empty()) denial_ += (denial_.empty() ? "" : "\n") + next;
+    ++version_;
+    // No turn to wait for (a request outside one): the reason goes now.
+    if (!denial_.empty() && state_ == State::Ready) {
+        const std::string text = std::move(denial_);
+        denial_.clear();
+        submit(text, send);
+    }
+    return true;
 }
 
 std::string Pane::status() const {
@@ -289,13 +364,7 @@ std::string Pane::status() const {
     case State::Starting:
         return "Starting " + program + "…";
     case State::Running:
-        for (const Permission &p : client_->permissions())
-            if (p.sessionId == sessionId_) {
-                const std::string what =
-                    p.toolCall.title.empty() ? p.toolCall.name : p.toolCall.title;
-                return name + " asks permission for “" + what +
-                       "”. This pane cannot answer yet: Stop ends the turn.";
-            }
+        if (firstAsk()) return name + " waits for your answer.";
         return name + " is working…";
     case State::Stopped:
         return name + " stopped. Send a message to start it again.";
@@ -376,6 +445,15 @@ std::vector<PaneRow> Pane::rows() const {
         r.kind = PaneRow::Kind::User;
         r.text = pending_;
         r.pending = true;
+        r.pendingWhy = "waiting for " + (agent_.name.empty() ? "the agent" : agent_.name) + " to start";
+        out.push_back(std::move(r));
+    }
+    if (!denial_.empty()) {
+        PaneRow r;
+        r.kind = PaneRow::Kind::User;
+        r.text = denial_;
+        r.pending = true;
+        r.pendingWhy = "sent when this turn ends";
         out.push_back(std::move(r));
     }
     return out;

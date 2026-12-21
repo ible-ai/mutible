@@ -24,6 +24,10 @@
 //     (reject_once). On session/cancel the client answers every request
 //     still waiting "cancelled", as the schema asks; agy then failed the
 //     tool call ("user denied permission") and the turn ended "cancelled".
+//     A request that crossed the cancel is answered so too. An agent that
+//     withdraws its own request ($/cancel_request, from the schema, not
+//     seen from agy) or sends another under the same id replaces it: what
+//     was waiting is gone and an answer to it does nothing.
 //   - session/set_model and session/set_config_option both worked (the
 //     second answers the options; the first sends config_option_update).
 //   - session/list answers {sessions: [{sessionId, cwd, title, updatedAt}]};
@@ -38,6 +42,7 @@
 #include <cstddef>
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -118,6 +123,10 @@ struct SessionSummary {
 
 // A permission request waiting for the user.
 struct Permission {
+    // This client's own number for the request, never used again: an agent
+    // may reuse a request id ("1") once it was answered, so a late answer is
+    // matched by this and not by the id.
+    uint64_t number = 0;
     Json requestId;            // as the agent sent it (agy: a string)
     std::string sessionId;
     std::string toolCallId;
@@ -191,6 +200,8 @@ public:
     // The user's answer to a waiting permission request: the option's id.
     // "" when no such request waits or the option is not one of its own.
     std::string answerPermission(const Json &requestId, const std::string &optionId);
+    // The same by the client's own number for it (Permission::number).
+    std::string answerPermission(uint64_t number, const std::string &optionId);
 
     // ---- the agent's lines
     Received receive(const std::string &line);
@@ -222,6 +233,11 @@ private:
     AgentInfo agent_;
     std::map<std::string, std::unique_ptr<Conversation>> sessions_;
     std::vector<Permission> permissions_;
+    uint64_t nextPermission_ = 1;
+    // Sessions whose turn was cancelled and has not ended yet: a permission
+    // request that comes meanwhile (it crossed the cancel) is answered
+    // "cancelled" at once and never shown.
+    std::set<std::string> cancelling_;
     std::vector<SessionSummary> listed_;
     std::string listCursor_;
     int malformed_ = 0, unmatched_ = 0;
@@ -231,6 +247,7 @@ private:
     void answered(const Json &msg, Received &out);
     void agentRequest(const Json &msg, Received &out);
     void dropPermissions(const std::string &sessionId);
+    std::string answerAt(size_t index, const std::string &optionId);
 };
 
 }  // namespace Acp

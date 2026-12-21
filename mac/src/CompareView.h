@@ -75,6 +75,16 @@
 // nothing, and onDecision is not called.
 - (void)endDecision:(NSString *)why;
 @property(nonatomic, readonly, copy) NSString *decisionNote;
+// A change an agent asks permission for, the whole call at once (the
+// Antigravity Conversation pane, ConversationAsk.h): the bar shows
+// `askPrompt` with two buttons, and `onAsk` is called at each press (the
+// request may not take one); there are no hunks to choose, and closing the
+// tab decides nothing. A title "" hides its button; `askReady` NO turns
+// Allow off. Each may be set again while it is on show.
+@property(nonatomic, copy) NSString *askPrompt;
+@property(nonatomic, copy) NSString *askAllowTitle, *askDenyTitle;
+@property(nonatomic) BOOL askReady;
+@property(nonatomic, copy) void (^onAsk)(BOOL allowed);
 // The tab showing the comparison closed (EditorController's closePageOf:).
 - (void)tabClosed;
 // Lines the two texts up, once (changedRows and the view use the rows), and
