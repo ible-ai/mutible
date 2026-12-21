@@ -8,6 +8,10 @@
 // goes. The rest follows the browser's rules (EditorController+Layout.mm:
 // its width, the bar between it and the editor, Maximize Pane).
 //
+// A message's Markdown is drawn by the window's own renderer, and what a
+// click in the conversation opens (a file at its lines, a web page by
+// browser.open-in, a finished edit's comparison) is opened here.
+//
 // Its permission requests are MCConversationAsk's (ConversationAsk.h); here
 // is what the window does for it: the comparison's tab, unsaved files, and
 // Command+Return and Command+Delete, which answer only while the pane or
@@ -17,6 +21,7 @@
 #import "ConversationAskBar.h"
 #import "ConversationPane.h"
 #import "ConversationSession.h"
+#import "ConversationTranscript.h"
 
 @implementation EditorController (Conversation)
 
@@ -57,6 +62,7 @@
     _conversation = [[MCConversationSession alloc] initWithFolder:self.rootPath];
     _conversationPane = [[MCConversationPane alloc] initWithFrame:NSZeroRect];
     _conversationPane.session = _conversation;
+    _conversationPane.transcript.host = self;
     _conversationPane.hidden = YES;
     __weak MCConversationPane *weakPane = _conversationPane;
     _conversationAsk = [[MCConversationAsk alloc] initWithSession:_conversation host:self];
@@ -116,6 +122,90 @@
 - (void)closeConversation {
     [_conversationAsk close];
     [_conversation close];
+}
+
+// --------------------------------------------------------- the conversation
+- (NSAttributedString *)conversationMarkdown:(const std::vector<MdRun> &)runs
+                                        from:(size_t)from
+                                          to:(size_t)to {
+    return [self markdownFragmentForRuns:runs from:from to:to width:600];
+}
+
+static NSString *ConversationText(const std::string &s) {
+    return [[NSString alloc] initWithBytes:s.data() length:s.size()
+                                  encoding:NSUTF8StringEncoding] ?: @"";
+}
+
+- (void)openConversationLink:(const Acp::LinkTarget &)target {
+    MCTermLink *link = [MCTermLink new];
+    if (target.kind == Acp::LinkTarget::Kind::Web) {
+        link.isURL = YES;
+        link.target = ConversationText(target.url);
+        [self openTerminalLink:link];
+        return;
+    }
+    if (target.kind != Acp::LinkTarget::Kind::File) return;
+    link.target = ConversationText(target.path).stringByExpandingTildeInPath.stringByStandardizingPath;
+    BOOL folder = NO;
+    if (!link.target.isAbsolutePath ||
+        ![NSFileManager.defaultManager fileExistsAtPath:link.target isDirectory:&folder]) {
+        [self showStatusNote:[NSString stringWithFormat:@"%@ is not there",
+                              [link.target stringByAbbreviatingWithTildeInPath]]];
+        return;
+    }
+    // A pipe or a device named by an agent would never finish being read.
+    NSString *type = [NSFileManager.defaultManager
+        attributesOfItemAtPath:link.target.stringByResolvingSymlinksInPath error:nil].fileType;
+    if (!folder && ![type isEqualToString:NSFileTypeRegular]) {
+        [self showStatusNote:[NSString stringWithFormat:@"%@ is not a file",
+                              [link.target stringByAbbreviatingWithTildeInPath]]];
+        return;
+    }
+    link.isDirectory = folder;
+    link.line = target.line;
+    [self openTerminalLink:link];
+    // Its lines selected, when it names more than one and they are on show.
+    if (folder || target.endLine <= target.line || self.previewMode || ![self canGoToLine] ||
+        ![self.currentPath.stringByResolvingSymlinksInPath
+            isEqualToString:link.target.stringByResolvingSymlinksInPath])
+        return;
+    NSString *text = self.textView.string;
+    const NSUInteger start = self.textView.selectedRange.location;
+    NSUInteger end = start;
+    for (int l = target.line; l <= target.endLine && end < text.length; ++l)
+        end = NSMaxRange([text lineRangeForRange:NSMakeRange(end, 0)]);
+    if (end > start) self.textView.selectedRange = NSMakeRange(start, end - start);
+}
+
+// A finished edit: the whole file before and after it, as the agent said
+// them, in a tab that asks nothing (no askPrompt and no decisionPrompt).
+- (void)openConversationChange:(const Acp::Diff &)change
+                          path:(const std::string &)path
+                           key:(uint64_t)key
+                         index:(size_t)index {
+    if (!_conversationChanges) _conversationChanges = [NSMapTable strongToWeakObjectsMapTable];
+    NSString *which = [NSString stringWithFormat:@"%llu/%zu", (unsigned long long)key, index];
+    MCComparison *c = [_conversationChanges objectForKey:which];
+    if ([self tabOfComparison:c]) {
+        [self showAskComparison:c];
+        return;
+    }
+    const std::string &folder = _conversation.model.folder();
+    NSString *shown = ConversationText(Acp::shownPath(path, folder));
+    NSString *agent = _conversation.model.agent().name.empty()
+                          ? @"Antigravity" : ConversationText(_conversation.model.agent().name);
+    c = [MCComparison new];
+    c.leftText = ConversationText(change.oldText);
+    c.rightText = ConversationText(change.newText);
+    // The side first: a narrow pane cuts a label's middle.
+    c.leftLabel = change.hasOld ? [@"Before: " stringByAppendingString:shown] : @"Before: no file";
+    c.rightLabel = [@"After: " stringByAppendingString:shown];
+    c.title = [NSString stringWithFormat:@"%@ (edited by %@)", shown.lastPathComponent, agent];
+    c.path = ConversationText(path);
+    [_conversationChanges setObject:c forKey:which];
+    // The comparisons' preview tab, unless a request that waits has it.
+    const BOOL asked = [self tabOfComparison:_conversationAsk.comparison] != nil;
+    [self showComparison:c preview:!asked quiet:NO];
 }
 
 // ----------------------------------------------------- permission requests

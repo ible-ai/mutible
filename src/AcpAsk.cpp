@@ -96,22 +96,6 @@ void addLines(std::string &out, const char *mark, const std::string &text) {
     }
 }
 
-// The changes alone, "- " and "+ " lines, each under its file's name when
-// there are several files.
-std::string hunkText(const Ask &ask) {
-    std::string out;
-    std::string shown = ask.path;
-    for (const Diff &d : ask.diffs) {
-        if (!out.empty()) out += "\n";
-        if (d.path != shown) out += shownPath(d.path, ask.folder) + "\n";
-        shown = d.path;
-        if (d.hasOld) addLines(out, "- ", d.oldText);
-        addLines(out, "+ ", d.newText);
-    }
-    if (!out.empty() && out.back() == '\n') out.pop_back();
-    return out;
-}
-
 bool rejects(const std::string &kind) { return kind.rfind("reject", 0) == 0; }
 
 }  // namespace
@@ -169,6 +153,20 @@ std::string shownPath(const std::string &path, const std::string &folder) {
         path.compare(0, root.size(), root) == 0 && path[root.size()] == '/')
         return plainlyShown(path.substr(root.size() + 1), true);
     return plainlyShown(path, true);
+}
+
+std::string changeLines(const Ask &ask) {
+    std::string out;
+    std::string shown = ask.path;
+    for (const Diff &d : ask.diffs) {
+        if (!out.empty()) out += "\n";
+        if (d.path != shown) out += shownPath(d.path, ask.folder) + "\n";
+        shown = d.path;
+        if (d.hasOld) addLines(out, "- ", d.oldText);
+        addLines(out, "+ ", d.newText);
+    }
+    if (!out.empty() && out.back() == '\n') out.pop_back();
+    return out;
 }
 
 Ask makeAsk(const Permission &permission, uint64_t id, const std::string &agentName,
@@ -307,7 +305,7 @@ AskText askText(const Ask &ask, const EditPlan *plan, const std::vector<std::str
         }
         if (plan && !plan->placed) {
             t.detail = "Only the change itself can be shown: " + plan->why + ".";
-            t.code = hunkText(ask);
+            t.code = changeLines(ask);
         }
         if (!unsaved.empty()) {
             const bool one = unsaved.size() == 1;

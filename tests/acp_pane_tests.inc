@@ -99,6 +99,7 @@ std::string paneRowsText(const Acp::Pane &p) {
         switch (row.kind) {
         case Acp::PaneRow::Kind::User: s += row.pending ? "you (waiting): " : "you: "; break;
         case Acp::PaneRow::Kind::Agent: s += "agent: "; break;
+        case Acp::PaneRow::Kind::Thought: s += "thought: "; break;
         case Acp::PaneRow::Kind::Tool:
             s += "tool " + Acp::toolKindWord(row.toolKind) + " [" + row.state + "]: ";
             break;

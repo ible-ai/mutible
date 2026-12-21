@@ -104,6 +104,10 @@ AskText askText(const Ask &ask, const EditPlan *plan,
 // The files an edit changes, each once.
 std::vector<std::string> editedFiles(const Ask &ask);
 
+// An edit's changes alone, "- " and "+ " lines, each under its file's name
+// when there are several files.
+std::string changeLines(const Ask &ask);
+
 // "1 more request waits." for `others` waiting behind the one shown; "".
 std::string moreWaiting(size_t others);
 // The next prompt after a denial with a reason: "Denied: <reason>" ("" when

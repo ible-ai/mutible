@@ -230,10 +230,13 @@ goes here first, with tests; the GUI only displays it.
   side, tool-neutral: line framing, the requests and the agent's, the
   launch line from agent.command's program, and each session's
   conversation as session/update builds it), `AcpPane` (a conversation
-  pane's logic: the handshake, prompts and cancel, its rows as plain
-  text, the status line with not installed and not signed in, which
+  pane's logic: the handshake, prompts and cancel, its rows and which
+  of them changed, the status line with not installed and not signed in, which
   permission request waits), `AcpAsk` (a permission request as the user
   is asked it: its words, buttons, and an edit placed in its file),
+  `AcpRows` (what the pane's rows say: a message's safe Markdown runs,
+  where a link may go, a tool call's line and detail, the plan, the
+  context meter),
   `EditPlacement` (an agent's replacement put in a file's text, where it
   has exactly one place),
   `AntigravitySessions` (agy's sessions for the Agents panel: its
@@ -367,7 +370,9 @@ goes here first, with tests; the GUI only displays it.
   out off the main thread), `ConversationSession` (a window's
   conversation: the process and the core's `Acp::Pane`) and
   `ConversationPane` (the Antigravity Conversation pane, Ctrl+Cmd+I, in
-  the browser's place), `ConversationAsk` and `ConversationAskBar` (its
+  the browser's place), `ConversationTranscript` (the conversation in it,
+  changed a row or a Markdown piece at a time), `ConversationPlan` (its
+  plan and context meter), `ConversationAsk` and `ConversationAskBar` (its
   permission requests: what a press does, and the bar),
   `AgentNotes`, `AgentModel`, `EditorLineHistory` (Show Line History),
   `AgentsPanel`, `AgentPages`, `AgentWindow`, `AgentTaskBar` (New Agent

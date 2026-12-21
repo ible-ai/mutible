@@ -6,22 +6,25 @@
 // there; MCConversationSession (ConversationSession.h) holds the process
 // and the core's Acp::Pane, which says what to draw.
 //
-// Top to bottom: a header (the agent's name, the conversation's title, and
-// Start or Stop for the agent itself), a status line when there is
-// something to say (starting, working, not installed, not signed in,
-// waiting for an answer), the conversation as plain text
-// (the user's prompts, the agent's messages, one line per tool call with
-// its state, notices such as "Stopped."), and the composer: a box that
-// grows to ten lines, Return sends, Shift or Option+Return adds a line, Esc
-// clears it; while a turn runs, Send is Stop, which cancels the turn.
-// Drawing follows the agent at most every 80 ms, as the inline agent's bar
-// does. While a permission request waits, its bar (ConversationAskBar.h)
-// takes the composer's place; what was typed there stays. Markdown,
-// thoughts and attachments come in later PRs
-// (.grades/agy-editor-connection.md, "Phase 2 plan (option A)").
+// Top to bottom: a header (the agent's name, the conversation's title, how
+// full its context is, and Start or Stop for the agent itself), a status
+// line when there is something to say (starting, working, not installed,
+// not signed in, waiting for an answer), the conversation
+// (ConversationTranscript.h: the user's prompts in tinted boxes, the
+// agent's messages as Markdown, one line per thought and per tool call,
+// which a click opens, and notices such as "Stopped."), the agent's plan as
+// a checklist when it sends one (ConversationPlan.h), and the composer: a
+// box that grows to ten lines, Return sends, Shift or Option+Return adds a
+// line, Esc clears it; while a turn runs, Send is Stop, which cancels the
+// turn. Drawing follows the agent at most every 80 ms, as the inline
+// agent's bar does, and less often when a draw takes long. While a
+// permission request waits, its bar (ConversationAskBar.h) takes the
+// composer's place and the plan's; what was typed there stays.
+// Attachments, modes and past sessions come in later PRs.
 #import <Cocoa/Cocoa.h>
 
-@class MCConversationAskBar, MCConversationSession;
+@class MCContextMeterView, MCConversationAskBar, MCConversationPlanView, MCConversationSession,
+    MCConversationTranscript;
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -47,7 +50,9 @@ NS_ASSUME_NONNULL_BEGIN
 
 // For the GUI checks.
 @property(nonatomic, readonly) NSTextView *composer;
-@property(nonatomic, readonly) NSTextView *transcript;
+@property(nonatomic, readonly) MCConversationTranscript *transcript;
+@property(nonatomic, readonly) MCConversationPlanView *planView;
+@property(nonatomic, readonly) MCContextMeterView *meterView;
 @property(nonatomic, readonly) NSButton *sendButton;    // Send, or Stop while a turn runs
 @property(nonatomic, readonly) NSButton *agentButton;   // Start or Stop the agent
 @property(nonatomic, readonly) NSTextField *statusLabel;

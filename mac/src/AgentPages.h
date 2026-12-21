@@ -39,6 +39,11 @@
 
 @class MCAgentModel, MCAgentWorktree, MCComparison;
 
+// A page the preview's builder made, for a panel: its fonts at `size` points
+// in place of the preview's 15 (and zoom), every paragraph `indent` further
+// right, and ending with a newline.
+NSAttributedString *MCFitMarkdown(NSAttributedString *page, CGFloat indent, CGFloat size);
+
 @interface MCEvidencePage : NSObject <MCEditorPage>
 - (instancetype)initWithTranscript:(NSString *)transcript
                               name:(NSString *)name
