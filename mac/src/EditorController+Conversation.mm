@@ -16,18 +16,27 @@
 // is what the window does for it: the comparison's tab, unsaved files, and
 // Command+Return and Command+Delete, which answer only while the pane or
 // that comparison has the keyboard (askHasKeyboardAt:, which Keymap.mm asks).
+//
+// The chips of the next message are MCConversationContext's
+// (ConversationContext.h); here are the editor's selection and files' texts
+// for it, and Option+K.
 #import "EditorController+ConversationIvars.h"
 #import "AppSettings.h"
 #import "ConversationAskBar.h"
+#import "ConversationContext.h"
 #import "ConversationPane.h"
 #import "ConversationSession.h"
 #import "ConversationTranscript.h"
+
+#include "AgentHarness.h"
+#include "IdeLink.h"   // mentionLines
 
 @implementation EditorController (Conversation)
 
 - (MCConversationSession *)conversationSession { return _conversation; }
 - (MCConversationPane *)conversationPane { return _conversationPane; }
 - (MCConversationAsk *)conversationAsk { return _conversationAsk; }
+- (MCConversationContext *)conversationContext { return _conversationContext; }
 - (BOOL)conversationPaneMade { return _conversationPane != nil; }
 
 // On show in the side slot: wanted, and no browser shown over it.
@@ -67,6 +76,8 @@
     __weak MCConversationPane *weakPane = _conversationPane;
     _conversationAsk = [[MCConversationAsk alloc] initWithSession:_conversation host:self];
     _conversationPane.askBar = _conversationAsk.bar;
+    _conversationContext = [[MCConversationContext alloc] initWithSession:_conversation host:self];
+    _conversationContext.pane = _conversationPane;
     __weak MCConversationAsk *weakAsk = _conversationAsk;
     _conversation.onChange = ^{
         [weakAsk sessionChanged];
@@ -108,6 +119,7 @@
     _conversationPane.hidden = !shown;
     if (!shown) return;
     if (!NSEqualRects(_conversationPane.frame, rect)) _conversationPane.frame = rect;
+    [_conversationContext editorChanged];   // what it missed while hidden
 }
 
 - (void)applyConversationColors {
@@ -208,6 +220,104 @@ static NSString *ConversationText(const std::string &s) {
     [self showComparison:c preview:!asked quiet:NO];
 }
 
+// ---------------------------------------------------- the next message
+// Every window's tab of the file with unsaved changes: the agent writes the
+// file whichever window has it open.
+static void EachUnsavedTab(NSString *path, void (^found)(EditorController *c, MCTab *t)) {
+    NSString *real = path.stringByResolvingSymlinksInPath;
+    for (NSWindow *w in NSApp.windows) {
+        if (![w.delegate isKindOfClass:EditorController.class]) continue;
+        EditorController *c = (EditorController *)w.delegate;
+        for (MCTab *t in [c tabs])
+            if (t.dirty && t.currentPath &&
+                [t.currentPath.stringByResolvingSymlinksInPath isEqualToString:real])
+                found(c, t);
+    }
+}
+
+static std::u16string Units(NSString *s) {
+    std::u16string u(s.length, u'\0');
+    if (s.length) [s getCharacters:reinterpret_cast<unichar *>(&u[0]) range:NSMakeRange(0, s.length)];
+    return u;
+}
+
+- (void)conversationSelectionChanged {
+    if (_conversationPane && !_conversationPane.hidden) [_conversationContext editorChanged];
+}
+
+- (Acp::Draft::Selection)conversationSelection {
+    Acp::Draft::Selection out;
+    NSTextView *tv = self.textView;
+    NSString *s = tv.string;
+    const NSRange r = tv.selectedRange;
+    // In a window over SSH the file is the host's, and the agent runs here.
+    if (!_activeTab || !self.canGoToLine || self.previewMode || [self remoteWorkspace] ||
+        NSMaxRange(r) > s.length)
+        return out;
+    out.path = self.currentPath.UTF8String ?: "";
+    out.start = r.location;
+    out.end = NSMaxRange(r);
+    out.generation = _activeTab.textGeneration;
+    out.unsaved = _activeTab.dirty;
+    if (!r.length) return out;
+    NSDictionary *start = MCLineColumn(s, out.start, self.gutter), *end = MCLineColumn(s, out.end, self.gutter);
+    const IdeLink::MentionLines lines =
+        IdeLink::mentionLines([start[@"line"] intValue], [start[@"column"] intValue],
+                              [end[@"line"] intValue], [end[@"column"] intValue]);
+    out.first = lines.start;
+    out.last = lines.end;
+    return out;
+}
+
+- (Acp::FileText)conversationTextOf:(const Acp::Attachment &)a {
+    Acp::FileText f;
+    NSString *path = ConversationText(a.path);
+    __block MCTab *open = nil;
+    EachUnsavedTab(path, ^(EditorController *c, MCTab *t) {
+        if (!open && ![c remoteWorkspace]) open = t;   // over SSH: another machine's file
+    });
+    if (open) {
+        f.read = f.unsaved = true;
+        f.text = Units(open.sourceText ?: @"");
+        f.saved = Units(open.savedText ?: @"");
+        return f;
+    }
+    if (a.first <= 0) return f;   // the whole file, as it is on disk
+    NSString *real = path.stringByResolvingSymlinksInPath, *text = nil;
+    for (MCTab *t in [self tabs])
+        if (t.hasSourceText && [t.currentPath.stringByResolvingSymlinksInPath isEqualToString:real])
+            text = t.sourceText;
+    if (!text) text = MCReadDiskText(path, 16ull << 20).text;
+    if (!text) return f;
+    f.read = true;
+    f.text = Units(text);
+    return f;
+}
+
+- (NSString *)conversationListsFolder {
+    return self.hasNoFolder || [self remoteWorkspace] ? nil : self.rootPath;
+}
+
+- (BOOL)mentionInConversation {
+    if (!_conversationPane || _conversationPane.hidden || [self remoteWorkspace] ||
+        AgentHarness::acpArguments([AppSettings shared].settings.agentKind()).empty())
+        return NO;
+    if (!_activeTab || !self.canGoToLine) {
+        NSBeep();
+        [self showStatusNote:@"Nothing to add: no file is on show"];
+        return YES;
+    }
+    const Acp::Draft::Selection s = [self conversationSelection];
+    const BOOL lines = s.end > s.start;
+    [_conversationContext addFile:self.currentPath first:lines ? s.first : 0 last:lines ? s.last : 0];
+    if (_conversationPane.asking)
+        [self showStatusNote:[NSString stringWithFormat:@"%@ goes with your next message",
+                              self.currentPath.lastPathComponent]];
+    else
+        [_conversationPane focusComposer];
+    return YES;
+}
+
 // ----------------------------------------------------- permission requests
 // Whether that comparison's own view has the keyboard now.
 - (BOOL)comparisonHasKeyboard:(MCComparison *)c {
@@ -295,20 +405,6 @@ static NSString *ConversationText(const std::string &s) {
     if (had && [self conversationShown]) [self focusConversation];
 }
 
-// Every window's tab of the file with unsaved changes: the agent writes the
-// file whichever window has it open.
-static void EachUnsavedTab(NSString *path, void (^found)(EditorController *c, MCTab *t)) {
-    NSString *real = path.stringByResolvingSymlinksInPath;
-    for (NSWindow *w in NSApp.windows) {
-        if (![w.delegate isKindOfClass:EditorController.class]) continue;
-        EditorController *c = (EditorController *)w.delegate;
-        for (MCTab *t in [c tabs])
-            if (t.dirty && t.currentPath &&
-                [t.currentPath.stringByResolvingSymlinksInPath isEqualToString:real])
-                found(c, t);
-    }
-}
-
 - (NSString *)unsavedTextOfAskedFile:(NSString *)path {
     __block NSString *text = nil;
     EachUnsavedTab(path, ^(EditorController *c, MCTab *t) {
@@ -327,6 +423,7 @@ static void EachUnsavedTab(NSString *path, void (^found)(EditorController *c, MC
 }
 
 - (void)askedFilesMayHaveChanged {
+    [self conversationSelectionChanged];
     if (!_conversationAsk.showing || _askLookScheduled) return;
     _askLookScheduled = YES;
     __weak EditorController *weakSelf = self;

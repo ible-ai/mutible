@@ -2,6 +2,9 @@
 #import "ConversationPane.h"
 #import "AppSettings.h"
 #import "ConversationAskBar.h"
+#import "ConversationChips.h"
+#import "ConversationContext.h"
+#import "ConversationPicker.h"
 #import "ConversationPlan.h"
 #import "ConversationSession.h"
 #import "ConversationTranscript.h"
@@ -28,12 +31,53 @@ static const CGFloat kHeaderH = 30;
 static const CGFloat kMaxComposerLines = 10;
 static const NSTimeInterval kDrawEvery = 0.08;
 
-// The composer: a text view that wraps, with a placeholder.
+static NSArray<NSPasteboardType> *TakenTypes(void) {
+    return @[NSPasteboardTypeFileURL, NSPasteboardTypePNG, NSPasteboardTypeTIFF];
+}
+
+// The composer: a text view that wraps, with a placeholder. Files and
+// pictures pasted or dropped there become chips (ConversationContext.h).
 @interface MCComposerView : NSTextView
 @property(nonatomic, copy) NSString *placeholder;
 @property(nonatomic, strong) NSColor *placeholderColor;
+@property(nonatomic, weak) MCConversationPane *pane;
 @end
 @implementation MCComposerView
+- (void)paste:(id)sender {
+    if (![self.pane.context take:NSPasteboard.generalPasteboard dropped:NO]) [super paste:sender];
+}
+- (BOOL)validateUserInterfaceItem:(id<NSValidatedUserInterfaceItem>)item {
+    if (item.action == @selector(paste:) &&
+        [MCConversationContext canTake:NSPasteboard.generalPasteboard dropped:NO])
+        return YES;
+    return [super validateUserInterfaceItem:item];
+}
+- (NSArray<NSPasteboardType> *)acceptableDragTypes {
+    return [[super acceptableDragTypes] ?: @[] arrayByAddingObjectsFromArray:TakenTypes()];
+}
+- (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)info {
+    const NSDragOperation op = [self.pane draggingEntered:info];
+    return op != NSDragOperationNone ? op : [super draggingEntered:info];
+}
+- (NSDragOperation)draggingUpdated:(id<NSDraggingInfo>)info {
+    const NSDragOperation op = [self.pane draggingUpdated:info];
+    return op != NSDragOperationNone ? op : [super draggingUpdated:info];
+}
+- (void)draggingExited:(id<NSDraggingInfo>)info {
+    [self.pane draggingExited:info];
+    [super draggingExited:info];
+}
+- (BOOL)prepareForDragOperation:(id<NSDraggingInfo>)info {
+    return [self.pane prepareForDragOperation:info] || [super prepareForDragOperation:info];
+}
+- (BOOL)performDragOperation:(id<NSDraggingInfo>)info {
+    return [self.pane performDragOperation:info] || [super performDragOperation:info];
+}
+- (BOOL)resignFirstResponder {
+    const BOOL gone = [super resignFirstResponder];
+    if (gone) [self.pane.context composerLeft];
+    return gone;
+}
 - (void)drawRect:(NSRect)r {
     [super drawRect:r];
     if (self.string.length || !self.placeholder.length) return;
@@ -46,9 +90,18 @@ static const NSTimeInterval kDrawEvery = 0.08;
 - (BOOL)acceptsFirstMouse:(NSEvent *)e { (void)e; return YES; }
 @end
 
+// The box's border, over it: a scroll view's own layer loses its border when
+// AppKit next displays it with a background.
+@interface MCBoxEdge : NSView
+@end
+@implementation MCBoxEdge
+- (NSView *)hitTest:(NSPoint)p { (void)p; return nil; }
+@end
+
 @implementation MCConversationPane {
+    MCBoxEdge *_edge;
     NSTextField *_name, *_title, *_status;
-    NSButton *_agentButton, *_send;
+    NSButton *_agentButton, *_menuButton, *_send;
     NSView *_headLine, *_composerLine;
     NSScrollView *_scroll, *_box;
     MCConversationTranscript *_transcript;
@@ -56,7 +109,7 @@ static const NSTimeInterval kDrawEvery = 0.08;
     MCContextMeterView *_meter;
     MCComposerView *_composer;
     NSColor *_text, *_background, *_field;
-    BOOL _drawScheduled, _planShown;
+    BOOL _drawScheduled, _planShown, _dropping;
     CFAbsoluteTime _lastDraw;
 }
 
@@ -104,9 +157,13 @@ static NSScrollView *MakeScroll(NSView *doc) {
     _title.lineBreakMode = NSLineBreakByTruncatingTail;
     _status = [NSTextField wrappingLabelWithString:@""];
     _status.selectable = YES;
-    _agentButton = [NSButton buttonWithTitle:@"Stop" target:self action:@selector(agentPressed:)];
+    _agentButton = [NSButton buttonWithTitle:@"Start" target:self action:@selector(agentPressed:)];
     _agentButton.bezelStyle = NSBezelStyleRounded;
     _agentButton.controlSize = NSControlSizeSmall;
+    _menuButton = [NSButton buttonWithTitle:@"" target:self action:@selector(menuPressed:)];
+    _menuButton.bordered = NO;
+    _menuButton.image = [NSImage imageWithSystemSymbolName:@"ellipsis" accessibilityDescription:nil];
+    _menuButton.imagePosition = NSImageOnly;
     _send = [NSButton buttonWithTitle:@"Send" target:self action:@selector(sendPressed:)];
     _send.bezelStyle = NSBezelStyleRounded;
     _send.controlSize = NSControlSizeSmall;
@@ -128,15 +185,19 @@ static NSScrollView *MakeScroll(NSView *doc) {
     _composer.textContainerInset = NSMakeSize(4, 4);
     _composer.delegate = self;
     _composer.drawsBackground = YES;
+    _composer.pane = self;
     _box = MakeScroll(_composer);
     _box.wantsLayer = YES;
     _box.layer.cornerRadius = 5;
-    _box.layer.borderWidth = 1;
     _box.layer.masksToBounds = YES;
+    _edge = [MCBoxEdge new];
+    _edge.wantsLayer = YES;
+    _edge.layer.cornerRadius = 5;
 
-    for (NSView *v in @[_name, _title, _meter, _agentButton, _headLine, _status, _scroll, _plan,
-                        _composerLine, _box, _send])
+    for (NSView *v in @[_name, _title, _meter, _agentButton, _menuButton, _headLine, _status, _scroll, _plan,
+                        _composerLine, _box, _edge, _send])
         [self addSubview:v];
+    [self registerForDraggedTypes:TakenTypes()];
     [self applyFonts];
     [self setBackground:CPHex(0x1F1F1F) text:CPHex(0xCCCCCC) field:CPHex(0x181818)];
     return self;
@@ -152,6 +213,7 @@ static NSScrollView *MakeScroll(NSView *doc) {
 }
 - (NSButton *)sendButton { return _send; }
 - (NSButton *)agentButton { return _agentButton; }
+- (NSButton *)menuButton { return _menuButton; }
 - (NSTextField *)statusLabel { return _status; }
 - (NSTextField *)titleLabel { return _title; }
 
@@ -166,6 +228,16 @@ static NSScrollView *MakeScroll(NSView *doc) {
     [bar setBackground:_background text:_text field:_field];
 }
 
+- (void)setContext:(MCConversationContext *)context {
+    [_context.chipsView removeFromSuperview];
+    [_context.picker removeFromSuperview];
+    _context = context;
+    if (!context) return;
+    [self addSubview:context.chipsView positioned:NSWindowBelow relativeTo:_box];
+    [self addSubview:context.picker];   // over the conversation
+    [context setBackground:_background text:_text];
+}
+
 - (void)setAsking:(BOOL)asking {
     if (_asking == asking) return;
     _asking = asking;
@@ -174,8 +246,9 @@ static NSScrollView *MakeScroll(NSView *doc) {
     NSView *from = asking ? (NSView *)_box : (NSView *)_askBar;
     const BOOL moves = [fr isKindOfClass:NSView.class] && [(NSView *)fr isDescendantOf:from];
     _askBar.hidden = !asking;
-    _box.hidden = asking;
+    _box.hidden = _edge.hidden = asking;
     _send.hidden = asking;
+    _context.chipsView.hidden = asking;
     self.needsLayout = YES;
     if (moves) [self focusComposer];
 }
@@ -192,6 +265,9 @@ static NSScrollView *MakeScroll(NSView *doc) {
     _composer.font = [self font:13 weight:NSFontWeightRegular];
     MCPanelButton(_agentButton, FontElement::Agents, 11);
     MCPanelButton(_send, FontElement::Agents, 11);
+    _menuButton.symbolConfiguration =
+        [NSImageSymbolConfiguration configurationWithPointSize:MCPanelPoints(FontElement::Agents, 13)
+                                                        weight:NSFontWeightRegular];
 }
 
 - (void)setBackground:(NSColor *)background text:(NSColor *)text field:(NSColor *)field {
@@ -208,7 +284,7 @@ static NSScrollView *MakeScroll(NSView *doc) {
     _composerLine.layer.backgroundColor = line.CGColor;
     _composer.backgroundColor = field;
     _box.backgroundColor = field;
-    _box.layer.borderColor = [CPHex(kAccent) colorWithAlphaComponent:0.6].CGColor;
+    [self drawBoxBorder];
     _composer.textColor = text;
     _composer.insertionPointColor = text;
     _composer.placeholderColor = [text colorWithAlphaComponent:0.4];
@@ -217,6 +293,8 @@ static NSScrollView *MakeScroll(NSView *doc) {
     [_transcript setTextColorOfRows:text];
     [_plan setTextColor:text];
     [_meter setTextColor:text];
+    _menuButton.contentTintColor = muted;
+    [_context setBackground:background text:text];
     [_askBar setBackground:background text:text field:field];
     [self redraw];
     self.needsLayout = YES;
@@ -251,14 +329,16 @@ static NSScrollView *MakeScroll(NSView *doc) {
     _title.stringValue = CPNS(m.title());
     _title.toolTip = _title.stringValue.length ? _title.stringValue : nil;
     const BOOL running = session.processRunning;
-    _agentButton.title = running ? @"Stop" : @"Start";
-    _agentButton.toolTip = [NSString stringWithFormat:running ? @"Stop %@ (its process)"
-                                                               : @"Start %@",
-                                                      agentName];
-    MCPanelButton(_agentButton, FontElement::Agents, 11);
+    // One button says Stop, the turn's: stopping the agent is in the menu.
+    _agentButton.hidden = running;
+    _agentButton.toolTip = [@"Start " stringByAppendingString:agentName];
+    _menuButton.hidden = !running;
+    _menuButton.toolTip = [agentName stringByAppendingString:@" is running"];
+    _menuButton.accessibilityLabel = [agentName stringByAppendingString:@" menu"];
     const BOOL turn = m.turnRunning() || !m.canSubmit();
     _send.title = turn ? @"Stop" : @"Send";
-    _send.toolTip = turn ? @"Stop the turn" : @"Send (Return)";
+    _send.toolTip = turn ? @"Stop this turn; what it has done stays" : @"Send (Return)";
+    _send.accessibilityLabel = turn ? @"Stop the turn" : @"Send";
     MCPanelButton(_send, FontElement::Agents, 11);
     _composer.placeholder = [NSString stringWithFormat:
         @"Ask %@. Return sends; Shift Return adds a line.", agentName];
@@ -275,6 +355,7 @@ static NSScrollView *MakeScroll(NSView *doc) {
     const Acp::PlanSummary plan = m.planSummary();
     if (plan.shown) [_plan showPlan:m.plan() summary:plan];
     _planShown = plan.shown;
+    [_context sessionChanged];
     self.needsLayout = YES;   // the title's, the meter's and the plan's sizes
     [_transcript update];
 }
@@ -308,15 +389,16 @@ static NSScrollView *MakeScroll(NSView *doc) {
 - (void)placeViews {
     const NSRect b = self.bounds;
     const CGFloat W = NSWidth(b), H = NSHeight(b);
-    // Header: the name, the title, the agent's own Start or Stop.
+    // Header: the name, the title, the agent's Start, or its menu.
     [_agentButton sizeToFit];
     const NSSize ab = _agentButton.frame.size;
     _agentButton.frame = NSMakeRect(W - 8 - ab.width, round((kHeaderH - ab.height) / 2), ab.width,
                                     ab.height);
+    _menuButton.frame = NSMakeRect(W - 6 - kHeaderH, 0, kHeaderH, kHeaderH);
     [_name sizeToFit];
     const CGFloat nw = ceil(NSWidth(_name.frame)), nh = ceil(NSHeight(_name.frame));
     _name.frame = NSMakeRect(10, round((kHeaderH - nh) / 2), nw, nh);
-    CGFloat right = NSMinX(_agentButton.frame) - 8;
+    CGFloat right = _menuButton.hidden ? NSMinX(_agentButton.frame) - 8 : NSMinX(_menuButton.frame) - 2;
     if (!_meter.hidden) {
         const NSSize ms = _meter.fittingSize;
         _meter.frame = NSMakeRect(right - ms.width, 0, ms.width, kHeaderH);
@@ -352,9 +434,24 @@ static NSScrollView *MakeScroll(NSView *doc) {
     const CGFloat boxW = MAX(40, W - 20 - sb.width - 8);
     const CGFloat boxH = MIN([self composerHeightForWidth:boxW], MAX(24, (H - y) / 2));
     const CGFloat boxY = H - 10 - boxH;
-    _box.frame = NSMakeRect(10, boxY, boxW, boxH);
+    _box.frame = _edge.frame = NSMakeRect(10, boxY, boxW, boxH);
     _send.frame = NSMakeRect(W - 10 - sb.width, boxY + boxH - sb.height - 1, sb.width, sb.height);
+    // The chips over the box, and the list of "@" or "/" over them.
     CGFloat foot = boxY - 10;
+    MCConversationChipsView *chips = _context.chipsView;
+    const CGFloat chipsW = MAX(40, W - 20);
+    const CGFloat chipsH = [chips heightForWidth:chipsW most:round((foot - y) * 0.35)];
+    chips.hidden = chipsH <= 0;
+    CGFloat over = boxY - 4;
+    if (chipsH > 0) {
+        chips.frame = NSMakeRect(10, boxY - 6 - chipsH, chipsW, chipsH);
+        chips.needsLayout = YES;
+        foot = boxY - 6 - chipsH - 8;
+        over = NSMinY(chips.frame) - 4;
+    }
+    MCConversationPicker *picker = _context.picker;
+    const CGFloat listH = MIN(picker.wantedHeight, MAX(0, over - y - 4));
+    picker.frame = NSMakeRect(10, over - listH, chipsW, listH);
     if (!_plan.hidden) {
         const CGFloat planH = [_plan heightForWidth:W most:round((foot - y) * 0.35)];
         foot -= planH;
@@ -386,7 +483,7 @@ static NSScrollView *MakeScroll(NSView *doc) {
     NSString *text = _composer.string;
     if (![text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].length)
         return;
-    if ([session submit:[text copy]]) {
+    if (_context ? [_context submit:[text copy]] : [session submit:[text copy]]) {
         [_transcript scrollToEnd];   // to what was sent, wherever the reader was
         _composer.string = @"";
         [self textDidChange:[NSNotification notificationWithName:NSTextDidChangeNotification
@@ -403,16 +500,89 @@ static NSScrollView *MakeScroll(NSView *doc) {
     [self redraw];
 }
 
+// The header's menu, there while the agent runs.
+- (NSMenu *)agentMenu {
+    NSMenu *m = [NSMenu new];
+    const std::string name = self.session ? self.session.model.agent().name : "";
+    NSMenuItem *stop = [m addItemWithTitle:[@"Stop " stringByAppendingString:name.empty() ? @"Antigravity"
+                                                                                          : CPNS(name)]
+                                    action:@selector(agentPressed:) keyEquivalent:@""];
+    stop.target = self;
+    stop.toolTip = @"End its process. The conversation stays, and the next message starts it again.";
+    return m;
+}
+
+- (void)menuPressed:(id)sender {
+    (void)sender;
+    NSMenu *m = [self agentMenu];
+    [m popUpMenuPositioningItem:nil
+                     atLocation:NSMakePoint(NSMaxX(_menuButton.frame) - m.size.width,
+                                            NSMaxY(_menuButton.frame))
+                         inView:self];
+}
+
 - (void)textDidChange:(NSNotification *)note {
     (void)note;
     _composer.needsDisplay = YES;
     self.needsLayout = YES;
+    [_context composerChanged:YES];
+}
+
+- (void)textViewDidChangeSelection:(NSNotification *)note {
+    (void)note;
+    // Typing moves the caret before textDidChange: says the text did.
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(caretMoved) object:nil];
+    [self performSelector:@selector(caretMoved) withObject:nil afterDelay:0
+                  inModes:@[NSRunLoopCommonModes]];
+}
+- (void)caretMoved { [_context composerChanged:NO]; }
+
+// ---- files and pictures dropped anywhere on the pane
+- (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)info {
+    if (_asking || !_context || ![MCConversationContext canTake:info.draggingPasteboard dropped:YES])
+        return NSDragOperationNone;
+    const NSDragOperation mask = info.draggingSourceOperationMask;
+    for (NSDragOperation op : {NSDragOperationCopy, NSDragOperationGeneric, NSDragOperationLink}) {
+        if (!(mask & op)) continue;
+        [self setDropping:YES];
+        return op;
+    }
+    return NSDragOperationNone;
+}
+- (NSDragOperation)draggingUpdated:(id<NSDraggingInfo>)info { return [self draggingEntered:info]; }
+- (void)draggingExited:(id<NSDraggingInfo>)info {
+    (void)info;
+    [self setDropping:NO];
+}
+- (BOOL)prepareForDragOperation:(id<NSDraggingInfo>)info {
+    return [self draggingEntered:info] != NSDragOperationNone;
+}
+- (BOOL)performDragOperation:(id<NSDraggingInfo>)info {
+    [self setDropping:NO];
+    if (_asking || ![_context take:info.draggingPasteboard dropped:YES]) return NO;
+    [self focusComposer];
+    return YES;
+}
+// The box's border says where it goes.
+- (void)setDropping:(BOOL)dropping {
+    if (dropping == _dropping) return;
+    _dropping = dropping;
+    [self drawBoxBorder];
+}
+- (void)drawBoxBorder {
+    _edge.layer.borderWidth = _dropping ? 2 : 1;
+    _edge.layer.borderColor = [CPHex(kAccent) colorWithAlphaComponent:_dropping ? 1 : 0.6].CGColor;
 }
 
 // Return sends, Shift or Option+Return adds a line, Esc clears the box
 // (never stops the agent).
 - (BOOL)textView:(NSTextView *)tv doCommandBySelector:(SEL)sel {
     if (tv != _composer) return NO;
+    // The list of "@" or "/" has Up, Down, Return, Tab and Esc while it is
+    // there; Shift or Option+Return is still a new line.
+    const BOOL newline = sel == @selector(insertNewline:) &&
+        (NSApp.currentEvent.modifierFlags & (NSEventModifierFlagShift | NSEventModifierFlagOption));
+    if (!newline && [_context takesCommand:sel]) return YES;
     if (sel == @selector(insertNewline:)) {
         const NSEventModifierFlags f = NSApp.currentEvent.modifierFlags;
         if (!(f & (NSEventModifierFlagShift | NSEventModifierFlagOption))) {

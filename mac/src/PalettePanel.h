@@ -16,6 +16,10 @@
 #import <Cocoa/Cocoa.h>
 #import "Lsp.h"   // MCSymbolItem
 
+#include "CommandPalette.h"
+#include <string>
+#include <vector>
+
 // A list of the caller's own in place of the modes above, as VS Code's quick
 // picks (the branch picker): typing filters the rows by the same fuzzy
 // rules, the whole text being the query; Return or a click runs `choose`
@@ -109,6 +113,24 @@ void MCShowFolderPicker(NSWindow *window, MCFolderPick *pick);
     (NSString *query, void (^done)(NSArray<MCSymbolItem *> *items, BOOL complete, NSString *note));
 @property(nonatomic, copy) void (^cancelWorkspaceSymbols)(void);
 @property(nonatomic, copy) void (^openWorkspaceSymbol)(MCSymbolItem *item);
+@end
+
+// Quick Open's list of a folder without the palette, for a place that picks
+// from it (the conversation's "@", ConversationContext.h): the files the
+// palette would list, ranked as it ranks them.
+@interface MCQuickOpenList : NSObject
+- (instancetype)initWithRoot:(NSString *)root recentFiles:(NSArray<NSString *> *)recentFiles;
+- (instancetype)init NS_UNAVAILABLE;
+// From root; nil until the first are there (at once when the palette or a
+// list like this one read the folder before), and whether the folder has
+// been read since `read`.
+@property(nonatomic, readonly) NSArray<NSString *> *files;
+@property(nonatomic, readonly) BOOL current;
+@property(nonatomic, copy) void (^onList)(void);   // read, on the main thread
+- (void)read;
+- (void)stop;
+// The files that match, best first; `index` is into `files`.
+- (std::vector<CommandPalette::Match>)match:(const std::u16string &)query;
 @end
 
 // Open the palette over window with text in its field (@">", @":", @"@",

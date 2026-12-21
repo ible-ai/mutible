@@ -47,9 +47,16 @@ int hexValue(char c) {
     return -1;
 }
 
+// "b.py", and "src/" for a folder written with its slash.
 std::string baseName(const std::string &path) {
-    const size_t slash = path.rfind('/');
+    const size_t slash = path.size() > 1 ? path.rfind('/', path.size() - 2) : path.rfind('/');
     return slash == std::string::npos ? path : path.substr(slash + 1);
+}
+
+// "#L10-12", "" without lines.
+std::string lineFragment(int first, int last) {
+    if (first <= 0) return "";
+    return "#L" + std::to_string(first) + "-" + std::to_string(last < first ? first : last);
 }
 
 // Capabilities sent as objects ({} for "offered") or booleans.
@@ -143,8 +150,8 @@ Json textBlock(const std::string &text) {
 }
 
 Json resourceBlock(const std::string &path, const std::string &text,
-                   const std::string &mimeType) {
-    Json resource = Json::object({{"uri", fileUri(path)}});
+                   const std::string &mimeType, int firstLine, int lastLine) {
+    Json resource = Json::object({{"uri", fileUri(path) + lineFragment(firstLine, lastLine)}});
     if (!mimeType.empty()) resource.set("mimeType", mimeType);
     resource.set("text", text);
     return Json::object({{"type", "resource"}, {"resource", resource}});
@@ -154,7 +161,7 @@ Json resourceLinkBlock(const std::string &path, int firstLine, int lastLine) {
     std::string uri = fileUri(path), name = baseName(path);
     if (firstLine > 0) {
         if (lastLine < firstLine) lastLine = firstLine;
-        uri += "#L" + std::to_string(firstLine) + "-" + std::to_string(lastLine);
+        uri += lineFragment(firstLine, lastLine);
         name += firstLine == lastLine ? " (line " + std::to_string(firstLine) + ")"
                                       : " (lines " + std::to_string(firstLine) + "-" +
                                             std::to_string(lastLine) + ")";

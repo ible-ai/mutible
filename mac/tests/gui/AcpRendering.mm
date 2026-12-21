@@ -339,7 +339,8 @@ void AcpRenderingSteps(NSString *dir, NSString *live, NSString *command) {
         [view scrollToEnd];
         Picture(@"acp_turn_narrow_end");
         // Nothing reaches past the pane.
-        GCHECK(NSMaxX(pane.agentButton.frame) <= 230 && NSMaxX(pane.meterView.frame) <= NSMinX(pane.agentButton.frame));
+        GCHECK(!pane.menuButton.hidden && NSMaxX(pane.menuButton.frame) <= 230 &&
+               NSMaxX(pane.meterView.frame) <= NSMinX(pane.menuButton.frame));
         GCHECK(NSWidth(view.frame) <= 230);
         pane.frame = frame;
         [pane layoutSubtreeIfNeeded];

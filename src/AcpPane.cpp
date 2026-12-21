@@ -80,23 +80,43 @@ void Pane::notice(const std::string &text, bool problem) {
 // shows where it was typed, with why it was not sent, and the user may
 // send it again.
 void Pane::dropPending(const std::string &why) {
-    if (pending_.empty()) return;
+    if (pending_.text.empty()) return;
+    note(promptRow(pending_));
+    notice(why, true);
+    pending_ = Prompt();
+}
+
+PaneRow Pane::promptRow(const Prompt &p) const {
     PaneRow r;
     r.kind = PaneRow::Kind::User;
-    r.text = pending_;
-    note(std::move(r));
-    notice(why, true);
-    pending_.clear();
+    r.text = p.text;
+    const std::string name = agent_.name.empty() ? "The agent" : agent_.name;
+    for (const Attachment &a : p.chips) r.chips.push_back(chipOf(a, cwd_, name, capabilities()));
+    return r;
+}
+
+std::string Pane::sendPrompt(Prompt p) {
+    if (look_ && !p.chips.empty()) look_(p.chips);
+    std::vector<std::string> unsent;
+    const std::string line = client_->prompt(
+        sessionId_, promptBlocks(p.text, p.chips, client_->agent(), agent_.name, &unsent));
+    if (line.empty()) return line;
+    state_ = State::Running;
+    for (const std::string &why : unsent) notice(why, true);
+    return line;
+}
+
+const std::vector<Command> &Pane::commands() const {
+    static const std::vector<Command> none;
+    const Conversation *c = conversation();
+    return c ? c->commands() : none;
 }
 
 // A denial's reason whose turn did not end by itself (stopped, failed, the
 // agent gone): shown as typed and not sent.
 void Pane::dropDenial() {
     if (denial_.empty()) return;
-    PaneRow r;
-    r.kind = PaneRow::Kind::User;
-    r.text = denial_;
-    note(std::move(r));
+    note(promptRow({denial_, {}}));
     notice("Not sent.", false);
     denial_.clear();
 }
@@ -167,14 +187,11 @@ std::vector<std::string> Pane::receive(const std::string &line) {
             if (!sessionId_.empty() || state_ != State::Starting) break;
             sessionId_ = e.sessionId;
             state_ = State::Ready;
-            if (!pending_.empty()) {
-                const std::string sent =
-                    client_->prompt(sessionId_, Json::array().push(textBlock(pending_)));
-                pending_.clear();
-                if (!sent.empty()) {
-                    out.push_back(sent);
-                    state_ = State::Running;
-                }
+            if (!pending_.text.empty()) {
+                Prompt p = std::move(pending_);
+                pending_ = Prompt();
+                const std::string sent = sendPrompt(std::move(p));
+                if (!sent.empty()) out.push_back(sent);
             }
             break;
         case Event::Type::TurnEnded: {
@@ -255,18 +272,17 @@ void Pane::stopping() {
     ++version_;
 }
 
-bool Pane::submit(const std::string &text, std::vector<std::string> &send) {
+bool Pane::submit(const std::string &text, const std::vector<Attachment> &chips,
+                  std::vector<std::string> &send) {
     if (trimmed(text).empty() || !canSubmit()) return false;
     if (state_ == State::Ready && processRunning_) {
-        const std::string line =
-            client_->prompt(sessionId_, Json::array().push(textBlock(text)));
+        const std::string line = sendPrompt({text, chips});
         if (line.empty()) return false;
         send.push_back(line);
-        state_ = State::Running;
     } else {
         // Starting, or no process (never started, stopped, failed): it goes
         // once the session the next start makes is ready.
-        pending_ = text;
+        pending_ = {text, chips};
     }
     ++version_;
     return true;
@@ -274,8 +290,8 @@ bool Pane::submit(const std::string &text, std::vector<std::string> &send) {
 
 std::vector<std::string> Pane::cancel() {
     std::vector<std::string> out;
-    if (!pending_.empty()) {
-        pending_.clear();
+    if (!pending_.text.empty()) {
+        pending_ = Prompt();
         ++version_;
         return out;
     }
@@ -450,32 +466,25 @@ std::vector<PaneItem> Pane::sessionItems() const {
     return out;
 }
 
-PaneRow Pane::unsent(const std::string &text, const std::string &why) const {
-    PaneRow r;
-    r.kind = PaneRow::Kind::User;
-    r.text = text;
-    r.pending = true;
-    r.pendingWhy = why;
-    return r;
-}
-
 std::vector<PaneItem> Pane::items() const {
     std::vector<PaneItem> out = sessionItems();
-    auto add = [&](PaneRow &into, PaneRow row, uint64_t key) {
+    auto add = [&](PaneRow &into, const Prompt &p, const std::string &why, uint64_t key) {
+        into = promptRow(p);
+        into.pending = true;
+        into.pendingWhy = why;
         PaneItem i;
-        i.kind = row.kind;
+        i.kind = into.kind;
         i.key = key;
         i.stamp = version_;   // short, and there for a moment
-        into = std::move(row);
         i.made = &into;
         out.push_back(i);
     };
-    if (!pending_.empty())
-        add(pendingRow_,
-            unsent(pending_, "waiting for " + (agent_.name.empty() ? "the agent" : agent_.name) +
-                                 " to start"),
+    if (!pending_.text.empty())
+        add(pendingRow_, pending_,
+            "waiting for " + (agent_.name.empty() ? "the agent" : agent_.name) + " to start",
             ~(uint64_t)0);
-    if (!denial_.empty()) add(denialRow_, unsent(denial_, "sent when this turn ends"), ~(uint64_t)0 - 1);
+    if (!denial_.empty())
+        add(denialRow_, {denial_, {}}, "sent when this turn ends", ~(uint64_t)0 - 1);
     return out;
 }
 
@@ -494,6 +503,7 @@ PaneRow Pane::row(const PaneItem &item) const {
         r.problem = line.problem;
     } else if (item.entry) {
         r.text = item.entry->text;
+        for (const Attached &a : item.entry->attachments) r.chips.push_back(chipOf(a, cwd_));
     }
     return r;
 }

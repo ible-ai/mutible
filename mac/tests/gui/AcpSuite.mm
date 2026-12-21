@@ -17,7 +17,8 @@
 // in its composer and starting the stand-in (fake_acp.py --live) under a
 // name that is not agy, a prompt whose reply streams in (its first chunk
 // seen before the rest is let go) with a tool call's row, a turn stopped
-// with Stop, the agent stopped and started from the header, the key hiding
+// with Stop, the agent stopped from the header's menu and started from its
+// Start, the key hiding
 // the pane and showing it again, the not-installed and not-signed-in
 // messages (with agent.conversation-sandbox's --sandbox), and closing the
 // window ending the agent, checked by its recorded pid.
@@ -30,7 +31,8 @@
 // killed, and the window closed while one waits; and Command+Return and
 // Command+Delete in the pane, the comparison, the reason, the editor and
 // the tree. What was answered is read from the stand-in's log.
-// Then what the pane draws (AcpRendering.mm). Never the real agy.
+// Then what the pane draws (AcpRendering.mm), and what goes with a message
+// (AcpContext.mm). Never the real agy.
 #import "Harness.h"
 #import "AcpProcess.h"
 #import "AppSettings.h"
@@ -105,6 +107,8 @@ NSArray<NSDictionary *> *ReadLog(NSString *path) {
 
 // What the pane draws (AcpRendering.mm).
 void AcpRenderingSteps(NSString *dir, NSString *live, NSString *command);
+// The files, lines and pictures that go with a message (AcpContext.mm).
+void AcpContextSteps(NSString *dir, NSString *live, NSString *command);
 
 // The permission requests of the conversation pane (ConversationAsk.h), in a
 // window of their own, the stand-in asking what `Ask` writes for it.
@@ -849,19 +853,24 @@ MC_GUI_SUITE(acp) {
         NSString *got = [NSString stringWithContentsOfFile:[live stringByAppendingPathComponent:@"live.jsonl"]
                                                   encoding:NSUTF8StringEncoding error:nil];
         GCHECK([got containsString:@"\"session/cancel\""]);
-        // The header's Stop ends the agent itself.
-        GCHECK_EQ_STR(pane.agentButton.title, @"Stop");
-        [pane agentPressed:nil];
+        // One button said Stop, the turn's. The agent itself is stopped in
+        // the header's menu.
+        GCHECK(pane.agentButton.hidden && !pane.menuButton.hidden);
+        NSMenu *menu = [pane agentMenu];
+        GCHECK(menu.numberOfItems == 1);
+        GCHECK_EQ_STR(menu.itemArray[0].title, @"Stop Antigravity");
+        [menu performActionForItemAtIndex:0];
     });
     // The pane draws at most every 80 ms: wait for what it shows.
     MCGuiWait(@"the agent stops", 15, ^BOOL {
-        return !w.conversationSession.processRunning && [pane.agentButton.title isEqualToString:@"Start"];
+        return !w.conversationSession.processRunning && !pane.agentButton.hidden;
     });
     MCGuiStep(@"stopped, said plainly; the conversation stays", ^{
         GCHECK(State() == Acp::Pane::State::Stopped);
         GCHECK_EQ_STR(pane.statusLabel.stringValue, @"Antigravity stopped. Send a message to start it again.");
         GCHECK(kill(firstPid, 0) != 0);
         GCHECK_EQ_STR(pane.agentButton.title, @"Start");
+        GCHECK(pane.menuButton.hidden);
         GCHECK([Shown() containsString:@"Hello from the stand-in."]);
         // The key with the keyboard in the pane hides it; again, it shows.
         [pane focusComposer];
@@ -927,6 +936,7 @@ MC_GUI_SUITE(acp) {
 
     AcpPermissionSteps(dir, live);
     AcpRenderingSteps(dir, live, liveAgent);
+    AcpContextSteps(dir, live, liveAgent);
 
     MCGuiStep(@"cleared away", ^{
         [[NSFileManager defaultManager] removeItemAtPath:dir error:nil];

@@ -41,6 +41,9 @@ and plays its steps in order, then end_turn. Each step is
   {"ask": toolCall}          a permission request, its answer not awaited;
   {"usage": {...}}           the tokens the turn's end reports;
   {"wait": "name"}           until <dir>/name exists.
+<dir>/caps.json, when there, is its promptCapabilities (embeddedContext alone
+when not), and <dir>/commands.json the availableCommands it says once its
+session is made.
 
 It writes its pid to <dir>/pid, logs what it gets to <dir>/live.jsonl, and
 exits when its stdin closes (or on SIGTERM, as any process does).
@@ -112,6 +115,13 @@ def live(folder, auth_fails):
                                         "text": text.replace("%d", str(i)) if "many" in s else text}})
         return result
 
+    def told(name, other):
+        path = os.path.join(folder, name)
+        if not os.path.exists(path):
+            return other
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+
     asked = {}       # request id -> its tool call, waiting for an answer
     asks = 0
     asking = None    # the id of the prompt that asked, and whether any was denied
@@ -132,7 +142,7 @@ def live(folder, auth_fails):
             send({"id": mid, "result": {
                 "protocolVersion": 1,
                 "agentCapabilities": {"loadSession": True,
-                                      "promptCapabilities": {"embeddedContext": True}},
+                                      "promptCapabilities": told("caps.json", {"embeddedContext": True})},
                 "agentInfo": {"name": "Stand-in ACP Server", "version": "0.1"},
                 "authMethods": [{"id": "oauth-personal", "name": "Log in with Google"}]}})
         elif method == "session/new":
@@ -140,8 +150,11 @@ def live(folder, auth_fails):
                 send({"id": mid, "error": {"code": -32000, "message": "Authentication required"}})
             else:
                 send({"id": mid, "result": {"sessionId": sid}})
+                commands = told("commands.json", [])
+                if commands:
+                    update({"sessionUpdate": "available_commands_update", "availableCommands": commands})
         elif method == "session/prompt":
-            text = " ".join(b.get("text", "") for b in msg["params"]["prompt"])
+            text = " ".join(b["text"] for b in msg["params"]["prompt"] if b["type"] == "text")
             script = os.path.join(folder, "play.json")
             if os.path.exists(script):
                 with open(script, encoding="utf-8") as f:

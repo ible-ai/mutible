@@ -11958,6 +11958,7 @@ static void testMultiCaretOccurrences() {
 #include "acp_pane_tests.inc"
 #include "acp_ask_tests.inc"
 #include "acp_rows_tests.inc"
+#include "acp_context_tests.inc"
 #include "antigravity_sessions_tests.inc"
 #include "antigravity_usage_tests.inc"
 #include "usage_tests.inc"
@@ -12223,6 +12224,7 @@ int main() {
     testAcpPane();
     testAcpAsk();
     testAcpRows();
+    testAcpContext();
     testAntigravitySessions();
     testAntigravityUsage();
     testIdeLink();

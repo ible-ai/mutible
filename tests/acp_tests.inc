@@ -393,8 +393,8 @@ static void testAcp() {
         // The first prompt's attachments: the unsaved copy and the line range.
         const Entry &first = c->entries()[0];
         CHECK(first.type == Entry::Type::User && first.attachments.size() == 2 &&
-              first.attachments[0] == "file:///private/tmp/agy-probe/work/a.py" &&
-              first.attachments[1] == "file:///private/tmp/agy-probe/work/b.py#L10-12");
+              first.attachments[0].uri == "file:///private/tmp/agy-probe/work/a.py" &&
+              first.attachments[1].uri == "file:///private/tmp/agy-probe/work/b.py#L10-12");
         CHECK(c->tools().size() == 5);
         const ToolCall *read = c->tool("call_14675029331092296434");
         CHECK(read && read->rawInput["StartLine"].asInt() == 10 && read->rawInput["EndLine"].asInt() == 12);

@@ -7,24 +7,26 @@
 // and the core's Acp::Pane, which says what to draw.
 //
 // Top to bottom: a header (the agent's name, the conversation's title, how
-// full its context is, and Start or Stop for the agent itself), a status
+// full its context is, and for the agent itself Start, or while it runs a
+// menu with Stop Antigravity: "Stop" by the box is the turn's), a status
 // line when there is something to say (starting, working, not installed,
 // not signed in, waiting for an answer), the conversation
 // (ConversationTranscript.h: the user's prompts in tinted boxes, the
 // agent's messages as Markdown, one line per thought and per tool call,
 // which a click opens, and notices such as "Stopped."), the agent's plan as
-// a checklist when it sends one (ConversationPlan.h), and the composer: a
-// box that grows to ten lines, Return sends, Shift or Option+Return adds a
-// line, Esc clears it; while a turn runs, Send is Stop, which cancels the
-// turn. Drawing follows the agent at most every 80 ms, as the inline
+// a checklist when it sends one (ConversationPlan.h), what goes with the next
+// message as chips (ConversationContext.h; "@" and "/" in the box list files
+// and the agent's commands over it), and the composer: a box that grows to
+// ten lines, Return sends, Shift or Option+Return adds a line, Esc clears
+// it; while a turn runs, Send is Stop, which cancels the turn. Drawing follows the agent at most every 80 ms, as the inline
 // agent's bar does, and less often when a draw takes long. While a
 // permission request waits, its bar (ConversationAskBar.h) takes the
 // composer's place and the plan's; what was typed there stays.
-// Attachments, modes and past sessions come in later PRs.
+// Modes, models and past sessions come in later PRs.
 #import <Cocoa/Cocoa.h>
 
-@class MCContextMeterView, MCConversationAskBar, MCConversationPlanView, MCConversationSession,
-    MCConversationTranscript;
+@class MCContextMeterView, MCConversationAskBar, MCConversationContext, MCConversationPlanView,
+    MCConversationSession, MCConversationTranscript;
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -32,6 +34,8 @@ NS_ASSUME_NONNULL_BEGIN
 
 // The session it draws and drives; set once, by the window.
 @property(nonatomic, weak, nullable) MCConversationSession *session;
+// The next message's chips, set once by the window (its `pane`).
+@property(nonatomic, strong, nullable) MCConversationContext *context;
 // The session changed: draws again, at most every 80 ms.
 - (void)sessionChanged;
 // Draws now (the checks, and showing the pane).
@@ -54,12 +58,15 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic, readonly) MCConversationPlanView *planView;
 @property(nonatomic, readonly) MCContextMeterView *meterView;
 @property(nonatomic, readonly) NSButton *sendButton;    // Send, or Stop while a turn runs
-@property(nonatomic, readonly) NSButton *agentButton;   // Start or Stop the agent
+@property(nonatomic, readonly) NSButton *agentButton;   // Start, while the agent does not run
+@property(nonatomic, readonly) NSButton *menuButton;    // its menu, while it does
+- (NSMenu *)agentMenu;
 @property(nonatomic, readonly) NSTextField *statusLabel;
 @property(nonatomic, readonly) NSTextField *titleLabel;
 // Send's press: the composer's text to the session (cleared when taken),
 // or Stop.
 - (void)sendPressed:(nullable id)sender;
+// Starts the agent, or stops it when it runs.
 - (void)agentPressed:(nullable id)sender;
 
 @end

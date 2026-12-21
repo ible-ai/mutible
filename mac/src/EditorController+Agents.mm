@@ -146,7 +146,7 @@ static NSUInteger MCLineStart(NSString *text, int line) {
 
 - (void)insertAtMention:(id)sender {
     (void)sender;
-    MCInsertAtMention(self);
+    if (![self mentionInConversation]) MCInsertAtMention(self);
 }
 
 - (void)inlineAgent:(id)sender {
@@ -835,7 +835,7 @@ static NSUInteger MCLineStart(NSString *text, int line) {
 // call costs a binary search and not a walk from the top (25 million
 // characters in a large file); counted here only when there is no gutter
 // or its index is not this text's.
-static NSDictionary *MCLineColumn(NSString *s, NSUInteger index, MCLineGutter *gutter) {
+NSDictionary *MCLineColumn(NSString *s, NSUInteger index, MCLineGutter *gutter) {
     index = MIN(index, s.length);
     NSUInteger line = 0, start = 0;
     if (gutter && [gutter startOfLine:gutter.lineCount] == s.length) {

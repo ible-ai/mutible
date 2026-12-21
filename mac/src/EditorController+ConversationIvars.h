@@ -5,7 +5,7 @@
 #pragma once
 #import "EditorController+Private.h"
 
-@class MCConversationSession, MCConversationPane, MCConversationAsk;
+@class MCConversationSession, MCConversationPane, MCConversationAsk, MCConversationContext;
 
 @interface EditorController () {
     // The window's conversation (its agent's process and the core's model)
@@ -15,6 +15,8 @@
     // The permission request it waits on: the bar in the pane, and the
     // comparison an edit opens (made with them).
     MCConversationAsk *_conversationAsk;
+    // What the next message carries: the chips over the pane's box.
+    MCConversationContext *_conversationContext;
     // The pane is wanted in the side slot. The browser, when it is shown
     // after the pane, takes the slot over it (conversationShown), and the
     // pane comes back when the browser goes.

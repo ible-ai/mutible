@@ -93,6 +93,14 @@ struct ToolCall {
     }
 };
 
+// What a prompt carried besides its text: a resource_link the agent reads
+// itself, a resource (a copy of a file's text), or an image.
+struct Attached {
+    enum class Kind { Link, Copy, Image };
+    Kind kind = Kind::Link;
+    std::string uri;           // with its lines, "#L10-12"; "" for a pasted image
+};
+
 // ---- the conversation as a list of entries, in order
 struct Entry {
     enum class Type { User, Agent, Thought, Tool };
@@ -100,9 +108,7 @@ struct Entry {
     int turn = 0;              // which turn (each user prompt starts one; 0 before any)
     std::string messageId;     // the agent's id for a message or thought, if any
     std::string text;          // User, Agent, Thought: the text so far
-    // User: what was attached besides text (a resource's or resource_link's
-    // uri), in order.
-    std::vector<std::string> attachments;
+    std::vector<Attached> attachments;   // User: in order
     std::string toolCallId;    // Tool
     uint64_t version = 0;      // the conversation's version() at its last change
 };

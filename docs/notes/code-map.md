@@ -236,7 +236,8 @@ goes here first, with tests; the GUI only displays it.
   is asked it: its words, buttons, and an edit placed in its file),
   `AcpRows` (what the pane's rows say: a message's safe Markdown runs,
   where a link may go, a tool call's line and detail, the plan, the
-  context meter),
+  context meter), `AcpContext` (what goes with a message: files, lines,
+  and pictures as chips, the prompt's blocks, "@" and "/"),
   `EditPlacement` (an agent's replacement put in a file's text, where it
   has exactly one place),
   `AntigravitySessions` (agy's sessions for the Agents panel: its
@@ -374,6 +375,9 @@ goes here first, with tests; the GUI only displays it.
   changed a row or a Markdown piece at a time), `ConversationPlan` (its
   plan and context meter), `ConversationAsk` and `ConversationAskBar` (its
   permission requests: what a press does, and the bar),
+  `ConversationContext`, `ConversationChips` and `ConversationPicker`
+  (what goes with the next message, its chips, and the list under "@"
+  and "/"),
   `AgentNotes`, `AgentModel`, `EditorLineHistory` (Show Line History),
   `AgentsPanel`, `AgentPages`, `AgentWindow`, `AgentTaskBar` (New Agent
   Task), `WorktreeMaker` (the worktree New Agent Task and Create
