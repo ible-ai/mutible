@@ -112,6 +112,8 @@ PaneRow Pane::promptRow(const Prompt &p) const {
 
 std::string Pane::sendPrompt(Prompt p) {
     if (look_ && !p.chips.empty()) look_(p.chips);
+    // Calls before this turn (a replayed history among them) are not judged.
+    if (const Conversation *c = conversation()) turnTools_ = c->tools().size();
     std::vector<std::string> unsent;
     const std::string line = client_->prompt(
         sessionId_, promptBlocks(p.text, p.chips, client_->agent(), agent_.name, &unsent));
@@ -160,6 +162,9 @@ std::vector<std::string> Pane::started(const PaneAgent &agent) {
     asked_ = Pick();
     mode_.clear();
     unused_.clear();
+    askedCalls_.clear();
+    judgedCalls_.clear();
+    turnTools_ = 0;
     listRequest_ = 0;
     history_ = std::move(past);
     notes_.clear();
@@ -227,7 +232,14 @@ std::vector<std::string> Pane::receive(const std::string &line) {
             if (e.request == listRequest_) listed(out);
             break;
         case Event::Type::Updated:
-            if (e.sessionId == sessionId_) modeMoved();
+            if (e.sessionId == sessionId_) {
+                modeMoved();
+                judgeTools();
+            }
+            break;
+        case Event::Type::PermissionAsked:
+            if (const Permission *p = client_->permission(e.requestId))
+                askedCalls_.insert(p->toolCallId);
             break;
         case Event::Type::Answered:
             if (!asked_.id.empty() && e.request == asked_.request) pickAnswered(true, "", out);
@@ -509,6 +521,7 @@ void Pane::sessionReady(const Event &e, std::vector<std::string> &send) {
     const Conversation *c = conversation();
     state_ = c && c->running() ? State::Running : State::Ready;
     mode_ = c ? modeOf(*c) : "";
+    turnTools_ = c ? c->tools().size() : 0;
     if (was.kind == Kind::Open && was.resumed)
         notice(named() + " does not send the earlier messages of this conversation, so they are "
                          "not shown.",
@@ -622,11 +635,17 @@ std::vector<Picker> Pane::pickers() const {
     if (!c || !processRunning_) return {};
     std::vector<Picker> out = pickersOf(*c);
     for (Picker &p : out) {
+        if (p.isMode) {
+            p.actedUnasked = unasked_;
+            const Choice *on = p.choice(p.current);
+            p.seenUnasked = on && !p.asks(*on) && modeAsks(*on);
+            p.standsOut = p.standsOut || p.seenUnasked;
+        }
         const std::string want = wantedOf(p.id);
         if (want.empty() || want == p.current) continue;
         p.wantedName = p.nameOf(want);
         const Choice *w = p.choice(want);
-        if (p.isMode && w && !modeAsks(*w)) p.standsOut = true;
+        if (p.isMode && w && !p.asks(*w)) p.standsOut = true;
     }
     return out;
 }
@@ -706,7 +725,66 @@ void Pane::modeMoved() {
         if (!p.isMode || first || (asked_.id == p.id && asked_.value == now)) continue;
         keptMode_.clear();
         const Choice *on = p.choice(now);
-        notice(named() + " changed the mode to " + p.currentName + ".", !on || !modeAsks(*on));
+        notice(named() + " changed the mode to " + p.currentName + ".", !on || !asks(*on));
+    }
+}
+
+bool Pane::asks(const Choice &mode) const {
+    return std::find(unasked_.begin(), unasked_.end(), mode.id) == unasked_.end() &&
+           modeAsks(mode);
+}
+
+namespace {
+
+// `path` inside `folder` (both absolute; /private/var and /var are one).
+bool inFolder(std::string path, std::string folder) {
+    auto plain = [](std::string &p) {
+        if (p.rfind("/private/", 0) == 0) p = p.substr(8);
+        while (p.size() > 1 && p.back() == '/') p.pop_back();
+    };
+    if (path.empty() || folder.empty()) return false;
+    if (path[0] != '/') return true;   // relative: from the folder
+    plain(path);
+    plain(folder);
+    return path.size() > folder.size() && path.compare(0, folder.size(), folder) == 0 &&
+           path[folder.size()] == '/' && path.find("/../") == std::string::npos;
+}
+
+}  // namespace
+
+void Pane::judgeTools() {
+    // Only a turn of ours: a history replayed by session/load is not judged.
+    const Conversation *c = conversation();
+    if (!c || !c->running()) return;
+    const std::vector<ToolCall> &tools = c->tools();
+    for (size_t i = turnTools_; i < tools.size(); ++i) {
+        const ToolCall &t = tools[i];
+        if (!t.finished() || !judgedCalls_.insert(t.id).second) continue;
+        if (t.status != ToolStatus::Completed || askedCalls_.count(t.id)) continue;
+        const char *verb = t.kind == ToolKind::Edit     ? "edited"
+                           : t.kind == ToolKind::Delete ? "deleted"
+                           : t.kind == ToolKind::Move   ? "moved"
+                                                        : nullptr;
+        if (!verb) continue;
+        // Its files: the changes' and the locations'. None named: counted.
+        std::vector<std::string> files;
+        for (const ToolContent &k : t.content)
+            if (k.type == ToolContent::Type::Diff) files.push_back(k.diff.path);
+        for (const Location &l : t.locations) files.push_back(l.path);
+        std::string inside;
+        for (const std::string &f : files)
+            if (inside.empty() && inFolder(f, folder())) inside = f;
+        if (!files.empty() && inside.empty()) continue;
+        for (const Picker &p : pickersOf(*c)) {
+            const Choice *on = p.isMode ? p.choice(p.current) : nullptr;
+            if (!on || !asks(*on)) continue;
+            unasked_.push_back(on->id);
+            notice(named() + " " + verb + " " +
+                       (inside.empty() ? std::string("a file") : shownPath(inside, folder())) +
+                       " without asking you. In " + p.currentName +
+                       " mode it does not ask before every edit, so the mode is marked.",
+                   true);
+        }
     }
 }
 

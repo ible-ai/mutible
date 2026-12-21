@@ -28,6 +28,10 @@ struct PaneReplay {
     std::set<std::string> skipped;        // recorded requests the pane does not make
     std::vector<std::string> mismatches;
     std::vector<Acp::Ask> asks;           // the permission requests, as shown when answered
+    // Set: the recording's set_mode and set_config_option are made with the
+    // pane's pick, not left out.
+    bool picks = false;
+    std::string denied;                   // "Denied: ...", which the pane sends by itself
 };
 
 void paneTake(PaneReplay &r, const std::vector<std::string> &lines) {
@@ -44,9 +48,22 @@ void paneReplay(PaneReplay &r, const std::string &name, size_t stop = (size_t)-1
         if (dir == "c2a") {
             const std::string method = m["method"].asString();
             if (method == "session/prompt") {
+                const std::string text = m["params"]["prompt"][0]["text"].asString();
                 std::vector<std::string> send;
-                if (!r.pane.submit(m["params"]["prompt"][0]["text"].asString(), send))
+                if (!r.denied.empty() && text == r.denied)
+                    r.denied.clear();   // written already, as the denied turn ended
+                else if (!r.pane.submit(text, send))
                     r.mismatches.push_back("the pane refused a prompt");
+                paneTake(r, send);
+            } else if (r.picks && (method == "session/set_mode" ||
+                                   method == "session/set_config_option")) {
+                const Json &p = m["params"];
+                std::vector<std::string> send;
+                if (!r.pane.pick(method == "session/set_mode" ? "mode" : p["configId"].asString(),
+                                 method == "session/set_mode" ? p["modeId"].asString()
+                                                              : p["value"].asString(),
+                                 send))
+                    r.mismatches.push_back("the pane refused a pick");
                 paneTake(r, send);
             } else if (method == "session/cancel") {
                 paneTake(r, r.pane.cancel());
@@ -56,8 +73,26 @@ void paneReplay(PaneReplay &r, const std::string &name, size_t stop = (size_t)-1
                 // one the pane shows.
                 Acp::Ask ask;
                 std::vector<std::string> send;
-                if (!r.pane.ask(&ask) ||
-                    !r.pane.answer(ask.id, m["result"]["outcome"]["optionId"].asString(), "", send))
+                const std::string option = m["result"]["outcome"]["optionId"].asString();
+                // A denial whose reason the recording sent as the next prompt.
+                std::string reason;
+                bool rejects = false;
+                if (r.pane.ask(&ask))
+                    for (const Acp::Choice &o : ask.options)
+                        rejects = rejects || (o.id == option && o.description.rfind("reject", 0) == 0);
+                for (size_t n = k + 1; rejects && n < rows.size() && n < stop; ++n) {
+                    const Json &next = rows[n]["msg"];
+                    if (rows[n]["dir"].asString() != "c2a" ||
+                        next["method"].asString() != "session/prompt")
+                        continue;
+                    const std::string text = next["params"]["prompt"][0]["text"].asString();
+                    if (text.rfind("Denied: ", 0) == 0) {
+                        reason = text.substr(8);
+                        r.denied = text;
+                    }
+                    break;
+                }
+                if (!ask.id || !r.pane.answer(ask.id, option, reason, send))
                     r.mismatches.push_back("no request to answer");
                 r.asks.push_back(ask);
                 paneTake(r, send);
@@ -198,6 +233,109 @@ static void testAcpPane() {
         }
         CHECK(p.title() == "Run Shell Command Ls");
         CHECK(p.state() == S::Ready && p.status().empty() && p.processRunning());
+    }
+
+    // The live-* recordings are agy 1.6.1 driven by the pane itself (a probe
+    // around Acp::Pane, 2026-12-21), signed in, in a scratch folder.
+    auto modeOn = [](const Pane &p) {
+        for (const Picker &k : p.pickers())
+            if (k.isMode) return k;
+        return Picker{};
+    };
+    auto notices = [](const Pane &p, const std::string &has) {
+        std::vector<PaneRow> out;
+        for (const PaneRow &row : p.rows())
+            if (row.kind == PaneRow::Kind::Notice && row.text.find(has) != std::string::npos)
+                out.push_back(row);
+        return out;
+    };
+
+    GROUP("acp-pane:live-default");
+    {
+        // Default mode, whose words say it asks before edits: agy edited
+        // words.txt in the folder without a request (with the settings of a
+        // fresh --gemini-dir; with the owner's, it asked in a folder under the
+        // home folder and not under $TMPDIR). Then three commands that it did
+        // ask about: allowed, denied, and two in one turn, asked one after
+        // the other (never two requests at once), the second stopped while
+        // it waited.
+        PaneReplay r;
+        paneReplay(r, "acp/live-default.jsonl");
+        CHECK(r.mismatches.empty() && r.out.empty());
+        const Pane &p = r.pane;
+        const std::vector<PaneRow> marked = notices(p, "without asking you");
+        CHECK(marked.size() == 1);
+        if (!marked.empty()) {
+            CHECK(marked[0].problem);
+            CHECK(marked[0].text == "Antigravity edited words.txt without asking you. In Default "
+                                    "mode it does not ask before every edit, so the mode is "
+                                    "marked.");
+        }
+        const Picker m = modeOn(p);
+        CHECK(m.current == "default" && m.seenUnasked && m.standsOut);
+        CHECK((m.actedUnasked == std::vector<std::string>{"default"}));
+        const Choice *def = m.choice("default"), *plan = m.choice("plan");
+        CHECK(def && plan && !m.asks(*def) && m.asks(*plan) && modeAsks(*def));
+        // The commands were asked about, each with its whole line and folder.
+        CHECK(r.asks.size() == 3);
+        for (const Ask &a : r.asks)
+            CHECK(a.kind == Ask::Kind::Command && a.commandFolder == "/private/tmp/agy-probe/work");
+        if (r.asks.size() == 3) {
+            CHECK(r.asks[0].command == "ls sub && echo 'done \"ok\"'");
+            CHECK(r.asks[1].command == "echo no-thanks" && r.asks[2].command == "echo first");
+        }
+        CHECK(p.state() == S::Ready && !p.statusIsProblem());
+        if (marked.size() != 1 || r.asks.size() != 3) std::printf("%s", paneRowsText(p).c_str());
+    }
+
+    GROUP("acp-pane:live-deny-reason");
+    {
+        // An edit outside the folder was asked about; denied with a reason,
+        // the reason went as the next prompt and agy did as it said, asking
+        // again. Nothing was done unasked, so Default stays as it is.
+        PaneReplay r;
+        r.picks = true;
+        paneReplay(r, "acp/live-deny-reason.jsonl");
+        CHECK(r.mismatches.empty() && r.out.empty());
+        CHECK(r.denied.empty());   // the pane sent "Denied: ..." itself
+        CHECK(r.asks.size() == 2);
+        for (const Ask &a : r.asks)
+            CHECK(a.kind == Ask::Kind::Edit && a.path == "/private/tmp/agy-probe/other/words.txt");
+        const Pane &p = r.pane;
+        CHECK(notices(p, "without asking").empty());
+        const Picker m = modeOn(p);
+        CHECK(m.current == "default" && !m.seenUnasked && !m.standsOut && m.actedUnasked.empty());
+    }
+
+    GROUP("acp-pane:live-modes");
+    {
+        // Accept edits asked about a command; Auto ran one unasked; Plan
+        // read the file and wrote its plan in agy's own folder unasked, the
+        // file left alone; then Default asked, and the mode was changed while
+        // that request waited. None of that is an edit in the folder made
+        // unasked by a mode that says it asks.
+        PaneReplay r;
+        r.picks = true;
+        paneReplay(r, "acp/live-modes.jsonl");
+        CHECK(r.mismatches.empty() && r.out.empty());
+        const Pane &p = r.pane;
+        CHECK(notices(p, "without asking").empty());
+        const Picker m = modeOn(p);
+        CHECK(m.current == "accept-edits" && m.standsOut && !m.seenUnasked &&
+              m.actedUnasked.empty());
+        CHECK(r.asks.size() == 2);
+        if (!notices(p, "without asking").empty()) std::printf("%s", paneRowsText(p).c_str());
+    }
+
+    GROUP("acp-pane:live-not-signed-in");
+    {
+        // A fresh HOME and --gemini-dir: session/new refused with -32000.
+        PaneReplay r;
+        paneReplay(r, "acp/live-not-signed-in.jsonl");
+        CHECK(r.mismatches.empty());
+        CHECK(r.pane.state() == S::NotSignedIn && r.pane.wantsStop());
+        CHECK(r.pane.status() == "Antigravity is not signed in. Run agy once in a terminal to "
+                                 "sign in, then send your message again.");
     }
 
     // The handshake by hand, a prompt typed before the agent was ready, and
@@ -766,6 +904,103 @@ static void testAcpPaneSessions() {
         CHECK(x.count("session/set_mode") == 0 && x.mode().currentName == "Default");
     }
 
+    GROUP("acp-modes:seen-unasked");
+    {
+        // A mode is marked by an edit in the folder made with no request in
+        // a turn of ours, and by nothing else (acp-pane:live-default is agy).
+        auto tool = [](const std::string &id, const std::string &kind, const std::string &status,
+                       const std::string &path) {
+            Json u = Json::object({{"sessionUpdate", "tool_call"},
+                                   {"toolCallId", id},
+                                   {"title", "File"},
+                                   {"kind", kind},
+                                   {"status", status}});
+            Json at = Json::array();
+            if (!path.empty()) at.push(Json::object({{"path", path}}));
+            if (!path.empty()) u.set("locations", at);
+            return u;
+        };
+        auto marks = [](const Talk &t) {
+            size_t n = 0;
+            for (const PaneRow &r : t.pane.rows())
+                n += r.kind == PaneRow::Kind::Notice &&
+                     r.text.find("without asking you") != std::string::npos;
+            return n;
+        };
+        // A history replayed by session/load is not judged.
+        Talk t;
+        t.pane.restore({"old", "Old", ""});
+        t.pane.wake();
+        t.start();
+        t.update("old", tool("h1", "edit", "completed", "/work/a.py"));
+        t.answer("session/load", setupWith("old", "default"));
+        CHECK(t.pane.state() == S::Ready && marks(t) == 0 && !t.mode().standsOut);
+        // An edit asked about, one that failed, one outside the folder, a
+        // command, and a read: none.
+        CHECK(t.say("go"));
+        t.update("old", tool("e1", "edit", "pending", "/work/a.py"));
+        Json options = Json::array();
+        options.push(Json::object({{"optionId", "allow"}, {"name", "Allow"}, {"kind", "allow_once"}}));
+        t.take(t.pane.receive(
+            Json::object({{"jsonrpc", "2.0"},
+                          {"id", "1"},
+                          {"method", "session/request_permission"},
+                          {"params",
+                           Json::object({{"sessionId", "old"},
+                                         {"toolCall", Json::object({{"toolCallId", "e1"}})},
+                                         {"options", options}})}})
+                .dump()));
+        Ask ask;
+        std::vector<std::string> send;
+        CHECK(t.pane.ask(&ask) && t.pane.answer(ask.id, "allow", "", send));
+        t.take(send);
+        t.update("old", tool("e1", "edit", "completed", "/work/a.py"));
+        t.update("old", tool("e2", "edit", "failed", "/work/a.py"));
+        t.update("old", tool("e3", "edit", "completed", "/elsewhere/a.py"));
+        t.update("old", tool("e4", "edit", "completed", "/work-other/a.py"));
+        t.update("old", tool("x1", "execute", "completed", ""));
+        t.update("old", tool("r1", "read", "completed", "/work/a.py"));
+        t.endTurn();
+        CHECK(marks(t) == 0 && !t.mode().standsOut && t.mode().actedUnasked.empty());
+        // Then one in the folder, unasked: said once, however many follow.
+        CHECK(t.say("again"));
+        t.update("old", tool("e5", "delete", "completed", "/work/sub/b.py"));
+        CHECK(marks(t) == 1);
+        if (marks(t) != 1 || t.lastRow().find("Antigravity deleted") != 0)
+            std::printf("%s", paneRowsText(t.pane).c_str());
+        CHECK(t.lastRow() == "Antigravity deleted sub/b.py without asking you. In Default mode it "
+                             "does not ask before every edit, so the mode is marked.");
+        t.update("old", tool("e6", "edit", "completed", "/work/a.py"));
+        CHECK(marks(t) == 1);
+        t.endTurn();
+        CHECK(marks(t) == 1 && t.mode().standsOut && t.mode().seenUnasked);
+        // Another mode that says it asks is judged on its own; one known
+        // not to ask is not said again.
+        Picker m = t.mode();
+        const Choice *plan = m.choice("plan"), *def = m.choice("default");
+        CHECK(plan && def && m.asks(*plan) && !m.asks(*def));
+        CHECK(t.pane.pick("mode", "accept-edits", send));
+        t.take(send);
+        t.answer("session/set_mode", Json::object());
+        t.update("old", Json::object({{"sessionUpdate", "current_mode_update"},
+                                      {"currentModeId", "accept-edits"}}));
+        CHECK(t.say("edit"));
+        t.update("old", tool("e7", "edit", "completed", "/work/a.py"));
+        t.endTurn();
+        CHECK(marks(t) == 1 && t.mode().standsOut && !t.mode().seenUnasked);
+        // The mark lasts the pane's life, a new process included.
+        t.pane.exited(0, "");
+        t.take(t.pane.started(kPaneAgy));
+        CHECK((t.mode().actedUnasked == std::vector<std::string>{"default"}) || t.mode().id.empty());
+        // A path given relative is the folder's.
+        Talk r;
+        r.start();
+        r.answer("session/new", setupWith("s1", "default"));
+        CHECK(r.say("go"));
+        r.update("s1", tool("e1", "edit", "completed", "a.py"));
+        CHECK(marks(r) == 1 && r.lastRow().find("edited a.py") != std::string::npos);
+    }
+
     GROUP("acp-sessions:replay-load");
     {
         // agy's own replay, by a window that had this conversation open.
@@ -929,6 +1164,8 @@ static void testAcpPaneSessions() {
         t.pane.newConversation(send);
         t.take(send);
         CHECK(t.pane.status() == "Starting a new conversation…");
+        Json options = Json::array();
+        options.push(Json::object({{"optionId", "allow"}, {"name", "Allow"}, {"kind", "allow_once"}}));
         t.take(t.pane.receive(
             Json::object({{"jsonrpc", "2.0"}, {"id", late["id"]}, {"result", Json::object()}}).dump()));
         CHECK(t.pane.title() == "Old One");

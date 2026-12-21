@@ -298,6 +298,33 @@ void AcpSessionSteps(NSString *dir, NSString *live, NSString *command) {
     MCGuiWait(@"said in the conversation", 15, ^BOOL {
         return [Shown() containsString:@"Antigravity changed the mode to Plan."] && Ready();
     });
+    MCGuiStep(@"an edit in the folder made without a request", ^{
+        // agy 1.6.1's Default did this (acp/live-default.jsonl): a mode
+        // that says it asks is marked once it is seen not to.
+        GCHECK([Pickers() hasPrefix:@"Mode: Plan |"] && !StandsOut());
+        NSString *file = [folder stringByAppendingPathComponent:@"a.py"];
+        WriteJson(@"play.json", @[
+            @{@"update": @{@"sessionUpdate": @"tool_call", @"toolCallId": @"unasked-1", @"title": @"File a.py",
+                           @"kind": @"edit", @"status": @"in_progress", @"locations": @[@{@"path": file}]}},
+            @{@"update": @{@"sessionUpdate": @"tool_call_update", @"toolCallId": @"unasked-1",
+                           @"status": @"completed"}},
+            @{@"say": @"Changed a.py."}]);
+        Send(@"change a.py");
+    });
+    MCGuiWait(@"the mode is marked", 15, ^BOOL {
+        return Ready() && [Shown() containsString:@"Changed a.py."];
+    });
+    MCGuiStep(@"said once, and the button, its tip and its menu show it", ^{
+        MCGuiNote(@"shown: %@", Shown());
+        NSString *said = @"Antigravity edited a.py without asking you. In Plan mode it does not ask "
+                         @"before every edit, so the mode is marked.";
+        GCHECK([Shown() containsString:said]);
+        GCHECK(StandsOut());
+        GCHECK([pane.modesView.buttons[0].toolTip containsString:@"It edited a file without asking you here"]);
+        NSMenu *m = [pane.modesView menuOfButton:0];
+        GCHECK(m.numberOfItems == 4 && !m.itemArray[0].image && m.itemArray[3].image);
+        Picture(@"sessions-unasked");
+    });
 
     // ---- another conversation
     MCGuiStep(@"New Conversation starts in the last mode picked, before its first prompt", ^{

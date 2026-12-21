@@ -44,6 +44,17 @@
 //     lost by it (a turn running, a prompt not sent) is `switchWarning`, for
 //     the port to ask about first. The conversation left is not closed
 //     (agy names session/close, but no recording has it); its turn is cancelled.
+//   - A mode is believed to ask (modeAsks) only until it is seen not to: an
+//     edit, deletion or move of a file in the conversation's folder that
+//     completes, in a turn of this process, with no permission request for
+//     it marks the mode on as one that acts without asking, for the pane's
+//     life. The conversation says so once, and the mode stands out. agy
+//     1.6.1's Default did that (acp/live-default.jsonl) though its words say
+//     it asks; whether it does depends on the user's settings, the folder
+//     and presets agy fetches, so nothing but what it did can tell. Files
+//     outside the folder are left out (agy's Plan mode writes its plan in
+//     its own folder without asking), and so are commands: one run without
+//     asking in a mode that asks was let through by the user's own rules.
 //   - A permission request waits for the user (AcpAsk.h): the first of those
 //     waiting is `ask`, answered in order by `answer` with its own number,
 //     so a press meant for one that was cancelled, replaced or answered
@@ -341,6 +352,10 @@ private:
     Pick asked_;                     // written, not answered; id "" for none
     std::string mode_;               // the mode the pane has said is on
     std::string keptMode_;           // the mode the user picked or was given, while it is on
+    std::vector<std::string> unasked_;   // modes seen acting without asking, for the pane's life
+    std::set<std::string> askedCalls_;   // tool calls a permission request came for, this process
+    std::set<std::string> judgedCalls_;  // tool calls looked at by judgeTools
+    size_t turnTools_ = 0;           // the conversation's tool calls before this process's turns
     std::function<std::string()> readMode_;
     std::function<void(const std::string &)> writeMode_;
     std::function<void(std::vector<Attachment> &)> look_;
@@ -380,6 +395,10 @@ private:
     void wantPick(const std::string &id, const std::string &value, bool byUser);
     void pickAnswered(bool ok, const std::string &message, std::vector<std::string> &send);
     void modeMoved();
+    // Whether a mode is believed to ask: modeAsks, unless seen otherwise.
+    bool asks(const Choice &mode) const;
+    // Looks at the tool calls of the turn that finished since: see the top.
+    void judgeTools();
     bool picksWaiting() const { return !picks_.empty() || !asked_.id.empty(); }
     // Sends the prompt that waits, when nothing it waits for is left.
     void sendPending(std::vector<std::string> &send);
