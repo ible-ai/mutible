@@ -2,7 +2,10 @@
 #import "ConversationPane.h"
 #import "AppSettings.h"
 #import "ConversationAskBar.h"
+#import "ConversationPlan.h"
 #import "ConversationSession.h"
+#import "ConversationTranscript.h"
+#import "Lsp.h"   // MCDiagnosticColor
 #import "PanelFont.h"
 
 #include "AcpPane.h"
@@ -20,12 +23,7 @@ static NSColor *CPHex(unsigned rgb) {
                                alpha:1];
 }
 
-// Inline hex like the other accents (docs/notes/ui.md): the accent, the
-// error color (VS Code's testing.iconFailed) and the developer amber for a
-// call that waits for the user.
-static const unsigned kAccent = 0x4EA1F7;
-static const unsigned kProblem = 0xF14C4C;
-static const unsigned kWaiting = 0xE8A33D;
+static const unsigned kAccent = 0x4EA1F7;   // inline hex like the other accents (docs/notes/ui.md)
 static const CGFloat kHeaderH = 30;
 static const CGFloat kMaxComposerLines = 10;
 static const NSTimeInterval kDrawEvery = 0.08;
@@ -48,25 +46,18 @@ static const NSTimeInterval kDrawEvery = 0.08;
 - (BOOL)acceptsFirstMouse:(NSEvent *)e { (void)e; return YES; }
 @end
 
-// The conversation: read-only, selectable, takes the first click.
-@interface MCTranscriptView : NSTextView
-@end
-@implementation MCTranscriptView
-- (BOOL)acceptsFirstMouse:(NSEvent *)e { (void)e; return YES; }
-@end
-
 @implementation MCConversationPane {
     NSTextField *_name, *_title, *_status;
     NSButton *_agentButton, *_send;
     NSView *_headLine, *_composerLine;
     NSScrollView *_scroll, *_box;
-    MCTranscriptView *_transcript;
+    MCConversationTranscript *_transcript;
+    MCConversationPlanView *_plan;
+    MCContextMeterView *_meter;
     MCComposerView *_composer;
     NSColor *_text, *_background, *_field;
-    BOOL _drawScheduled;
+    BOOL _drawScheduled, _planShown;
     CFAbsoluteTime _lastDraw;
-    uint64_t _drawnVersion;
-    BOOL _drawnOnce;
 }
 
 - (BOOL)isFlipped { return YES; }
@@ -122,14 +113,14 @@ static NSScrollView *MakeScroll(NSView *doc) {
     _send.toolTip = @"Send (Return)";
     _headLine = [NSView new];
     _headLine.wantsLayer = YES;
+    _meter = [[MCContextMeterView alloc] initWithFrame:NSZeroRect];
+    _meter.hidden = YES;
+    _plan = [[MCConversationPlanView alloc] initWithFrame:NSZeroRect];
+    _plan.hidden = YES;
     _composerLine = [NSView new];
     _composerLine.wantsLayer = YES;
 
-    _transcript = (MCTranscriptView *)MakeTextView(MCTranscriptView.class, NSMakeRect(0, 0, 300, 100));
-    _transcript.editable = NO;
-    _transcript.selectable = YES;
-    _transcript.drawsBackground = NO;
-    _transcript.textContainerInset = NSMakeSize(10, 8);
+    _transcript = [MCConversationTranscript transcriptWithFrame:NSMakeRect(0, 0, 300, 100)];
     _scroll = MakeScroll(_transcript);
 
     _composer = (MCComposerView *)MakeTextView(MCComposerView.class, NSMakeRect(0, 0, 300, 24));
@@ -143,8 +134,8 @@ static NSScrollView *MakeScroll(NSView *doc) {
     _box.layer.borderWidth = 1;
     _box.layer.masksToBounds = YES;
 
-    for (NSView *v in @[_name, _title, _agentButton, _headLine, _status, _scroll, _composerLine,
-                        _box, _send])
+    for (NSView *v in @[_name, _title, _meter, _agentButton, _headLine, _status, _scroll, _plan,
+                        _composerLine, _box, _send])
         [self addSubview:v];
     [self applyFonts];
     [self setBackground:CPHex(0x1F1F1F) text:CPHex(0xCCCCCC) field:CPHex(0x181818)];
@@ -152,7 +143,13 @@ static NSScrollView *MakeScroll(NSView *doc) {
 }
 
 - (NSTextView *)composer { return _composer; }
-- (NSTextView *)transcript { return _transcript; }
+- (MCConversationTranscript *)transcript { return _transcript; }
+- (MCConversationPlanView *)planView { return _plan; }
+- (MCContextMeterView *)meterView { return _meter; }
+- (void)setSession:(MCConversationSession *)session {
+    _session = session;
+    _transcript.session = session;
+}
 - (NSButton *)sendButton { return _send; }
 - (NSButton *)agentButton { return _agentButton; }
 - (NSTextField *)statusLabel { return _status; }
@@ -217,17 +214,22 @@ static NSScrollView *MakeScroll(NSView *doc) {
     _composer.placeholderColor = [text colorWithAlphaComponent:0.4];
     _composer.typingAttributes = @{NSFontAttributeName: _composer.font,
                                    NSForegroundColorAttributeName: text};
-    _transcript.insertionPointColor = text;
+    [_transcript setTextColorOfRows:text];
+    [_plan setTextColor:text];
+    [_meter setTextColor:text];
     [_askBar setBackground:background text:text field:field];
-    _drawnOnce = NO;   // the conversation's colors too
     [self redraw];
+    self.needsLayout = YES;
 }
 
 // ---------------------------------------------------------------- drawing
 - (void)sessionChanged {
     if (_drawScheduled) return;
     const NSTimeInterval since = CFAbsoluteTimeGetCurrent() - _lastDraw;
-    const NSTimeInterval wait = since >= kDrawEvery ? 0 : kDrawEvery - since;
+    // A draw that takes long (a table of thousands of rows streaming in) is
+    // made less often, so typing keeps its share of the main thread.
+    const NSTimeInterval every = MIN(MAX(kDrawEvery, 4 * _transcript.lastUpdateMilliseconds / 1000), 1.0);
+    const NSTimeInterval wait = since >= every ? 0 : every - since;
     _drawScheduled = YES;
     __weak MCConversationPane *weakSelf = self;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(wait * NSEC_PER_SEC)),
@@ -237,70 +239,6 @@ static NSScrollView *MakeScroll(NSView *doc) {
                        s->_drawScheduled = NO;
                        [s redraw];
                    });
-}
-
-- (NSAttributedString *)rowsText:(const Acp::Pane &)m {
-    NSMutableAttributedString *out = [NSMutableAttributedString new];
-    NSColor *text = _text ?: NSColor.textColor;
-    NSColor *muted = [text colorWithAlphaComponent:0.6];
-    NSFont *body = [self font:13 weight:NSFontWeightRegular];
-    NSFont *label = [self font:11 weight:NSFontWeightSemibold];
-    NSFont *small = [self font:12 weight:NSFontWeightRegular];
-    NSFont *italic = [[NSFontManager sharedFontManager] convertFont:small toHaveTrait:NSItalicFontMask];
-    auto para = ^NSMutableParagraphStyle *(CGFloat before) {
-        NSMutableParagraphStyle *p = [NSMutableParagraphStyle new];
-        p.paragraphSpacingBefore = before;
-        p.paragraphSpacing = 2;
-        return p;
-    };
-    auto add = ^(NSString *s, NSDictionary *attrs) {
-        [out appendAttributedString:[[NSAttributedString alloc] initWithString:s attributes:attrs]];
-    };
-    BOOL first = YES;
-    for (const Acp::PaneRow &row : m.rows()) {
-        if (!first) add(@"\n", @{NSFontAttributeName: body});
-        const CGFloat gap = first ? 0 : 6;
-        first = NO;
-        switch (row.kind) {
-        case Acp::PaneRow::Kind::User: {
-            add(@"You\n", @{NSFontAttributeName: label,
-                            NSForegroundColorAttributeName: CPHex(kAccent),
-                            NSParagraphStyleAttributeName: para(gap + 6)});
-            add(CPNS(row.text), @{NSFontAttributeName: body,
-                                  NSForegroundColorAttributeName: row.pending ? muted : text,
-                                  NSParagraphStyleAttributeName: para(0)});
-            if (row.pending)
-                add([NSString stringWithFormat:@"  (%@)", CPNS(row.pendingWhy)],
-                    @{NSFontAttributeName: italic, NSForegroundColorAttributeName: muted});
-            break;
-        }
-        case Acp::PaneRow::Kind::Agent:
-            add(CPNS(row.text), @{NSFontAttributeName: body,
-                                  NSForegroundColorAttributeName: text,
-                                  NSParagraphStyleAttributeName: para(gap)});
-            break;
-        case Acp::PaneRow::Kind::Tool: {
-            NSColor *stateColor = row.problem ? CPHex(kProblem)
-                                : row.state == "waiting for you" ? CPHex(kWaiting)
-                                : row.state == "running" ? CPHex(kAccent)
-                                                         : muted;
-            add([NSString stringWithFormat:@"▸ %@  %@", CPNS(Acp::toolKindWord(row.toolKind)),
-                                           CPNS(row.text)],
-                @{NSFontAttributeName: small, NSForegroundColorAttributeName: muted,
-                  NSParagraphStyleAttributeName: para(gap)});
-            add([NSString stringWithFormat:@"  · %@", CPNS(row.state)],
-                @{NSFontAttributeName: small, NSForegroundColorAttributeName: stateColor});
-            break;
-        }
-        case Acp::PaneRow::Kind::Notice:
-            add(CPNS(row.text), @{NSFontAttributeName: italic,
-                                  NSForegroundColorAttributeName: row.problem ? CPHex(kProblem)
-                                                                              : muted,
-                                  NSParagraphStyleAttributeName: para(gap)});
-            break;
-        }
-    }
-    return out;
 }
 
 - (void)redraw {
@@ -330,17 +268,15 @@ static NSScrollView *MakeScroll(NSView *doc) {
         _status.stringValue = status;
         self.needsLayout = YES;
     }
-    _status.textColor = m.statusIsProblem() ? CPHex(kProblem)
+    _status.textColor = m.statusIsProblem() ? MCDiagnosticColor(1)
                                             : [(_text ?: NSColor.textColor) colorWithAlphaComponent:0.6];
     _status.hidden = status.length == 0;
-    if (_drawnOnce && m.version() == _drawnVersion) return;
-    _drawnOnce = YES;
-    _drawnVersion = m.version();
-    // Kept at the end while it was there, as a terminal keeps its last line.
-    NSClipView *clip = _scroll.contentView;
-    const BOOL atEnd = NSMaxY(clip.bounds) >= NSHeight(_transcript.frame) - 8;
-    [_transcript.textStorage setAttributedString:[self rowsText:m]];
-    if (atEnd) [_transcript scrollRangeToVisible:NSMakeRange(_transcript.string.length, 0)];
+    [_meter showMeter:m.contextMeter()];
+    const Acp::PlanSummary plan = m.planSummary();
+    if (plan.shown) [_plan showPlan:m.plan() summary:plan];
+    _planShown = plan.shown;
+    self.needsLayout = YES;   // the title's, the meter's and the plan's sizes
+    [_transcript update];
 }
 
 // ----------------------------------------------------------------- layout
@@ -360,10 +296,13 @@ static NSScrollView *MakeScroll(NSView *doc) {
 // request's bar, a longer draft), if it was there.
 - (void)layout {
     [super layout];
-    NSClipView *clip = _scroll.contentView;
-    const BOOL atEnd = NSMaxY(clip.bounds) >= NSHeight(_transcript.frame) - 8;
+    const BOOL atEnd = _transcript.atEnd;
+    const NSRect was = _scroll.frame;
     [self placeViews];
-    if (atEnd) [_transcript scrollRangeToVisible:NSMakeRange(_transcript.string.length, 0)];
+    if (atEnd && !NSEqualRects(_scroll.frame, was)) {
+        [_transcript.layoutManager ensureLayoutForTextContainer:_transcript.textContainer];
+        [_transcript scrollToEnd];
+    }
 }
 
 - (void)placeViews {
@@ -377,9 +316,17 @@ static NSScrollView *MakeScroll(NSView *doc) {
     [_name sizeToFit];
     const CGFloat nw = ceil(NSWidth(_name.frame)), nh = ceil(NSHeight(_name.frame));
     _name.frame = NSMakeRect(10, round((kHeaderH - nh) / 2), nw, nh);
-    const CGFloat tx = 10 + nw + 8;
-    _title.frame = NSMakeRect(tx, round((kHeaderH - nh) / 2), MAX(0, NSMinX(_agentButton.frame) - 8 - tx),
-                              nh);
+    CGFloat right = NSMinX(_agentButton.frame) - 8;
+    if (!_meter.hidden) {
+        const NSSize ms = _meter.fittingSize;
+        _meter.frame = NSMakeRect(right - ms.width, 0, ms.width, kHeaderH);
+        _meter.needsLayout = YES;
+        right -= ms.width + 8;
+    }
+    // Too narrow for both, the title goes before the agent's name.
+    _name.hidden = _title.stringValue.length && right - (10 + nw + 8) < 80;
+    const CGFloat tx = _name.hidden ? 10 : 10 + nw + 8;
+    _title.frame = NSMakeRect(tx, round((kHeaderH - nh) / 2), MAX(0, right - tx), nh);
     _headLine.frame = NSMakeRect(0, kHeaderH, W, 1);
     CGFloat y = kHeaderH + 1;
     if (!_status.hidden) {
@@ -390,6 +337,7 @@ static NSScrollView *MakeScroll(NSView *doc) {
         y += sh + 10;
     }
     // The composer at the foot, or the request's bar in its place.
+    _plan.hidden = !_planShown || _asking;
     if (_asking) {
         const CGFloat barW = MAX(40, W - 20);
         const CGFloat barH = [_askBar heightForWidth:barW most:MAX(MIN(H - y - 14, 220), (H - y) * 0.6)];
@@ -406,8 +354,14 @@ static NSScrollView *MakeScroll(NSView *doc) {
     const CGFloat boxY = H - 10 - boxH;
     _box.frame = NSMakeRect(10, boxY, boxW, boxH);
     _send.frame = NSMakeRect(W - 10 - sb.width, boxY + boxH - sb.height - 1, sb.width, sb.height);
-    _composerLine.frame = NSMakeRect(0, boxY - 10, W, 1);
-    _scroll.frame = NSMakeRect(0, y, W, MAX(0, boxY - 10 - y));
+    CGFloat foot = boxY - 10;
+    if (!_plan.hidden) {
+        const CGFloat planH = [_plan heightForWidth:W most:round((foot - y) * 0.35)];
+        foot -= planH;
+        _plan.frame = NSMakeRect(0, foot + 1, W, planH - 1);
+    }
+    _composerLine.frame = NSMakeRect(0, foot, W, 1);
+    _scroll.frame = NSMakeRect(0, y, W, MAX(0, foot - y));
 }
 
 // ----------------------------------------------------------------- input
@@ -433,6 +387,7 @@ static NSScrollView *MakeScroll(NSView *doc) {
     if (![text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].length)
         return;
     if ([session submit:[text copy]]) {
+        [_transcript scrollToEnd];   // to what was sent, wherever the reader was
         _composer.string = @"";
         [self textDidChange:[NSNotification notificationWithName:NSTextDidChangeNotification
                                                           object:_composer]];

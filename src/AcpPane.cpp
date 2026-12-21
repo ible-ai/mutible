@@ -55,33 +55,6 @@ bool mentionsSignIn(const std::string &text) {
     return false;
 }
 
-std::string toolKindWord(ToolKind kind) {
-    switch (kind) {
-    case ToolKind::Read: return "Read";
-    case ToolKind::Edit: return "Edit";
-    case ToolKind::Delete: return "Delete";
-    case ToolKind::Move: return "Move";
-    case ToolKind::Search: return "Search";
-    case ToolKind::Execute: return "Run";
-    case ToolKind::Think: return "Think";
-    case ToolKind::Fetch: return "Fetch";
-    case ToolKind::SwitchMode: return "Mode";
-    case ToolKind::Other: break;
-    }
-    return "Tool";
-}
-
-std::string toolStateWord(const ToolCall &tool, bool waiting) {
-    if (waiting && !tool.finished()) return "waiting for you";
-    switch (tool.status) {
-    case ToolStatus::Pending: return "pending";
-    case ToolStatus::InProgress: return "running";
-    case ToolStatus::Completed: return "done";
-    case ToolStatus::Failed: return "failed";
-    }
-    return "";
-}
-
 Pane::Pane(std::string cwd, std::string clientVersion)
     : cwd_(std::move(cwd)), clientVersion_(std::move(clientVersion)),
       client_(std::make_unique<Client>("mutible", clientVersion_)) {}
@@ -92,7 +65,7 @@ const Conversation *Pane::conversation() const {
 
 void Pane::note(PaneRow row) {
     const Conversation *c = conversation();
-    notes_.push_back({c ? c->entries().size() : 0, std::move(row)});
+    notes_.push_back({c ? c->entries().size() : 0, (++noteCount_ << 1) | 1, std::move(row)});
 }
 
 void Pane::notice(const std::string &text, bool problem) {
@@ -130,7 +103,14 @@ void Pane::dropDenial() {
 
 std::vector<std::string> Pane::started(const PaneAgent &agent) {
     // What the last process showed stays, above what this one shows.
-    history_ = liveRows();
+    std::vector<Past> past;
+    for (const PaneItem &i : sessionItems()) {
+        Past p{i.key, row(i), nullptr};
+        if (i.tool) p.call = std::make_shared<const ToolCall>(*i.tool);
+        p.row.tool = p.call.get();
+        past.push_back(std::move(p));
+    }
+    history_ = std::move(past);
     notes_.clear();
     client_ = std::make_unique<Client>("mutible", clientVersion_);
     agent_ = agent;
@@ -394,69 +374,140 @@ std::string Pane::title() const {
     return c ? c->title() : "";
 }
 
-std::vector<PaneRow> Pane::liveRows() const {
-    std::vector<PaneRow> out = history_;
+const std::vector<PlanEntry> &Pane::plan() const {
+    static const std::vector<PlanEntry> none;
+    const Conversation *c = conversation();
+    return c ? c->plan() : none;
+}
+
+PlanSummary Pane::planSummary() const {
+    const Conversation *c = conversation();
+    PlanSummary s = Acp::planSummary(plan(), turnRunning());
+    // An earlier turn's plan is over with the next prompt.
+    s.shown = s.shown && c && c->planTurn() == c->turns();
+    return s;
+}
+
+ContextMeter Pane::contextMeter() const {
+    const Conversation *c = conversation();
+    return c ? Acp::contextMeter(c->contextUsed(), c->contextSize(), c->lastTurnTokens())
+             : ContextMeter();
+}
+
+// The rows but the prompts not sent yet. An entry's key is its process's
+// count and its place, which it keeps; a notice's is odd.
+std::vector<PaneItem> Pane::sessionItems() const {
+    std::vector<PaneItem> out;
     const Conversation *c = conversation();
     const size_t n = c ? c->entries().size() : 0;
-    auto notesAt = [&](size_t i, bool orLater) {
-        for (const Note &note : notes_)
-            if (note.at == i || (orLater && note.at > i)) out.push_back(note.row);
+    out.reserve(history_.size() + n + notes_.size() + 2);
+    auto made = [&](uint64_t key, const PaneRow &row) {
+        PaneItem i;
+        i.kind = row.kind;
+        i.key = key;
+        i.made = &row;
+        i.tool = row.tool;
+        out.push_back(i);
     };
-    for (size_t i = 0; i < n; ++i) {
-        notesAt(i, false);
-        const Entry &e = c->entries()[i];
-        PaneRow r;
+    for (const Past &p : history_) made(p.key, p.row);
+    size_t note = 0;   // they are in the order of their places
+    auto notesTo = [&](size_t at) {
+        for (; note < notes_.size() && notes_[note].at <= at; ++note)
+            made(notes_[note].key, notes_[note].row);
+    };
+    for (size_t k = 0; k < n; ++k) {
+        notesTo(k);
+        const Entry &e = c->entries()[k];
+        PaneItem i;
+        i.entry = &e;
+        i.key = ((uint64_t)starts_ << 32) | (k << 1);
+        i.live = c->running() && e.turn == c->turns();
+        uint64_t version = e.version;
         switch (e.type) {
         case Entry::Type::User:
-            r.kind = PaneRow::Kind::User;
-            r.text = e.text;
+            i.kind = PaneRow::Kind::User;
+            i.live = false;
             break;
         case Entry::Type::Agent:
-            if (trimmed(e.text).empty()) continue;
-            r.kind = PaneRow::Kind::Agent;
-            r.text = e.text;
-            break;
         case Entry::Type::Thought:
-            continue;
-        case Entry::Type::Tool: {
-            const ToolCall *t = c->tool(e.toolCallId);
-            if (!t) continue;
-            bool waiting = false;
+            if (e.text.find_first_not_of(" \t\r\n") == std::string::npos) continue;
+            i.kind = e.type == Entry::Type::Agent ? PaneRow::Kind::Agent : PaneRow::Kind::Thought;
+            i.live = i.live && k + 1 == n && e.type == Entry::Type::Thought;
+            break;
+        case Entry::Type::Tool:
+            i.tool = c->tool(e.toolCallId);
+            if (!i.tool) continue;
+            i.kind = PaneRow::Kind::Tool;
             for (const Permission &p : client_->permissions())
-                if (p.toolCallId == t->id) waiting = true;
-            r.kind = PaneRow::Kind::Tool;
-            r.text = !t->title.empty() ? t->title : !t->name.empty() ? t->name : "Tool call";
-            r.toolKind = t->kind;
-            r.state = toolStateWord(*t, waiting);
-            r.problem = t->status == ToolStatus::Failed;
+                if (p.toolCallId == i.tool->id) i.waiting = true;
+            version = i.tool->version;
             break;
         }
-        }
-        out.push_back(std::move(r));
+        i.stamp = version << 2 | (i.waiting ? 2 : 0) | (i.live ? 1 : 0);
+        out.push_back(i);
     }
-    notesAt(n, true);
+    notesTo((size_t)-1);
     return out;
 }
 
-std::vector<PaneRow> Pane::rows() const {
-    std::vector<PaneRow> out = liveRows();
-    if (!pending_.empty()) {
-        PaneRow r;
-        r.kind = PaneRow::Kind::User;
-        r.text = pending_;
-        r.pending = true;
-        r.pendingWhy = "waiting for " + (agent_.name.empty() ? "the agent" : agent_.name) + " to start";
-        out.push_back(std::move(r));
-    }
-    if (!denial_.empty()) {
-        PaneRow r;
-        r.kind = PaneRow::Kind::User;
-        r.text = denial_;
-        r.pending = true;
-        r.pendingWhy = "sent when this turn ends";
-        out.push_back(std::move(r));
-    }
+PaneRow Pane::unsent(const std::string &text, const std::string &why) const {
+    PaneRow r;
+    r.kind = PaneRow::Kind::User;
+    r.text = text;
+    r.pending = true;
+    r.pendingWhy = why;
+    return r;
+}
+
+std::vector<PaneItem> Pane::items() const {
+    std::vector<PaneItem> out = sessionItems();
+    auto add = [&](PaneRow &into, PaneRow row, uint64_t key) {
+        PaneItem i;
+        i.kind = row.kind;
+        i.key = key;
+        i.stamp = version_;   // short, and there for a moment
+        into = std::move(row);
+        i.made = &into;
+        out.push_back(i);
+    };
+    if (!pending_.empty())
+        add(pendingRow_,
+            unsent(pending_, "waiting for " + (agent_.name.empty() ? "the agent" : agent_.name) +
+                                 " to start"),
+            ~(uint64_t)0);
+    if (!denial_.empty()) add(denialRow_, unsent(denial_, "sent when this turn ends"), ~(uint64_t)0 - 1);
     return out;
+}
+
+PaneRow Pane::row(const PaneItem &item) const {
+    if (item.made) return *item.made;
+    PaneRow r;
+    r.kind = item.kind;
+    r.live = item.live;
+    if (const ToolCall *t = item.tool) {
+        r.tool = t;
+        r.toolKind = t->kind;
+        r.text = !t->title.empty() ? t->title : !t->name.empty() ? t->name : "Tool call";
+        r.toolState = toolStateOf(*t, item.waiting, item.live);
+        const ToolRow line = toolRow(*t, cwd_, r.toolState);
+        r.state = line.word;
+        r.problem = line.problem;
+    } else if (item.entry) {
+        r.text = item.entry->text;
+    }
+    return r;
+}
+
+std::vector<PaneRow> Pane::rows() const {
+    std::vector<PaneRow> out;
+    for (const PaneItem &i : items()) out.push_back(row(i));
+    return out;
+}
+
+const ToolCall *Pane::toolOf(uint64_t key) const {
+    for (const PaneItem &i : sessionItems())
+        if (i.key == key) return i.tool;
+    return nullptr;
 }
 
 }  // namespace Acp

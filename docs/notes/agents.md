@@ -741,8 +741,8 @@ decided). PR 2 is the bare pane:
   Initialized sends session/new in the pane's folder; a prompt typed
   before the session is ready waits (`pending`) and goes on SessionReady;
   `needsProcess` (a prompt waits, no process) tells the port to start one,
-  `wantsStop` (the session refused) to end it. `rows()` are plain text:
-  the user's prompts, agent messages (thoughts left out until PR 3), one
+  `wantsStop` (the session refused) to end it. `rows()` are
+  the user's prompts, agent messages, thoughts, one
   row per tool call with its state ("running", "done", "failed",
   "waiting for you" while a permission request for it waits), notices
   ("Stopped." for a turn ended `cancelled`, a prompt's error, the process
@@ -766,8 +766,7 @@ decided). PR 2 is the bare pane:
   in; a process that ended is kept in a set until reaped when its window
   closed), `ConversationPane.{h,mm}` (`MCConversationPane`: header with
   the name, the title and Start/Stop for the agent; the status line;
-  the conversation in a read-only NSTextView drawn at most every 80 ms
-  and kept at its end; the composer: Return sends, Shift or Option+Return
+  the conversation, below; the composer: Return sends, Shift or Option+Return
   a line, Esc clears; Send is Stop while a turn runs), and
   `EditorController+Conversation.mm` with its Ivars header.
 - **Where it goes**: the side slot, the browser's place. Showing the pane
@@ -793,7 +792,7 @@ decided). PR 2 is the bare pane:
 - **The setting** `agent.conversation-sandbox` (off by default; the
   owner's decision 9): `--sandbox` after `acp` (AgentHarness::
   acpSandboxArguments).
-- **Not yet** (later PRs): Markdown, thoughts, Cmd+Period, attachments, modes and models, past sessions, the
+- **Not yet** (later PRs): Cmd+Period, attachments, modes and models, past sessions, the
   dots from the client, the idle stop, Cmd+W closing the pane, the
   pane's own width.
 - Checked by `acp-pane:*` and the `acp` suite (a window of its own: the
@@ -870,6 +869,54 @@ decided). PR 2 is the bare pane:
 - **Trap**: the first Allow answered can bring the next request up under
   the same pointer and key; without the wait, a double press allows a
   request nobody read.
+
+### What it draws (PR 3 of the plan, 2026-12-21)
+
+- **Core** `AcpRows.{h,cpp}` (`acp-rows:*`, `tests/acp_rows_tests.inc`,
+  replayed against every tool call in agy's recordings): `readLink`,
+  `messageRuns`, `thoughtLine`, `toolRow` and `toolDetail`, `planSummary`,
+  `contextMeter`. A row is named by the call's arguments (the command, the
+  file, the MCP tool), not the agent's title. A command agy calls
+  completed with another exit code than 0 reads "exit 2" in the error
+  color; a call whose turn ended before it did reads "stopped". An edit's
+  line counts are made once, as the diff arrives (`Diff::added`).
+- **Agent text is untrusted.** `readLink` is the only way to something
+  that opens: `file://` on this computer (no host, so no share is
+  mounted), a path, or http(s). `messageRuns` turns pictures and media,
+  local ones too, into links to them, clears "mermaid" (mmdc would be
+  handed the text), and leaves a link to anything else as its words. On
+  the Mac every link's value is an `MCConversationLink` object, not an
+  address, so AppKit's own Open Link, dragging, and previews have nothing
+  to open, and an agent cannot write one. `openMarkdownLink:` must not be
+  used for agent text: it hands any scheme to NSWorkspace.
+- **What changed**: `Pane::items` gives each row a key (kept for the
+  pane's life; the process's count and the entry's place) and a stamp
+  that moves whenever the row would (the entry's or call's `version`,
+  waiting, live), without making text. `MCConversationTranscript`
+  (`ConversationTranscript.{h,mm}`) puts again only rows whose stamp or
+  opened state differs, and of a message only the MarkdownPage pieces
+  from the first that differs (`markdownFragmentForRuns:from:to:width:`,
+  then `MCFitMarkdown`). Streaming a paragraph into 300 messages is about
+  2.5 ms, against 190 ms for all of it. The pane draws at most every 80
+  ms, and at most a quarter of the time when a draw is slower.
+- **What stays**: the selection's ends and the character at the view's
+  top move along with each edit (`replace:with:`). It follows the end only
+  when it was there; sending goes to the end; opening a row never scrolls.
+  While the mouse is down nothing is drawn (`_mouseDown`), and a click's
+  own edit waits for the button.
+- **A finished edit's comparison** (`openConversationChange:`) has no
+  `askPrompt` and no `decisionPrompt`, so no Allow or Deny, and never
+  takes the preview tab of a request that waits.
+- **The plan** (`ConversationPlan.{h,mm}`) is over the composer while the
+  turn that sent it runs, and after it while a step is left, until the
+  next prompt. No recording of agy 1.6.1 has one.
+- Checked by the `acp` suite's `AcpRenderingSteps` (`AcpRendering.mm`),
+  the stand-in playing `play.json`.
+- **Trap**: a text block's margin is drawn in its background color, so the
+  room above a box is the padding of an unseen block round it (`Spaced`).
+- **Trap**: the last turn's tokens come with the prompt's answer
+  (`usage`), not with usage_update, so the tooltip has none until a turn
+  has ended.
 
 ## The Claude Code IDE link (Mac, agent.ide-link)
 
@@ -1028,7 +1075,7 @@ over JSON-RPC with a tool table, the lock file, the tools' JSON shapes. Mac
   kinds steps): prompts, Claude's messages and messages to and from other
   sessions are Markdown through the window's own builder
   (`MCAgentWorkHost agentMarkdown:width:`, +Markdown's
-  `markdownFragmentFor:width:`, which saves and puts back the preview's
+  `markdownFragmentFor:width:` over `markdownFragmentForRuns:`, which saves and puts back the preview's
   page state, math left as TeX), fonts scaled to the page's text (13 points, or as
   agents.font-size makes it) and moved to the
   entries' indent by an outer text block (`FitMarkdown`; a table stays
@@ -1240,6 +1287,8 @@ text is in place in its section.
 - The ACP client: Trap: agy's messageIds ("step-3") come again in later turns, so join chunks by id only within a turn, or a new answer is appended to an old one.
 - The Antigravity Conversation pane: Trap: a refused session makes the port stop the process, so the pane's exit must keep "not signed in" rather than read the stop as the user's.
 - The Antigravity Conversation pane: Trap: agy numbers its permission requests from "1" again in each process, so a press must be matched by the pane's own number, never by the request's id.
+- The Antigravity Conversation pane: Trap: `openMarkdownLink:` hands any scheme to NSWorkspace; a link in an agent's text goes through `Acp::readLink` and opens by the pane's host only.
+- The Antigravity Conversation pane: Trap: a text block's margin is drawn in its background color; room about a box is an outer block's padding.
 - The Antigravity Conversation pane: Trap: the first Allow answered can bring the next request up under the same pointer and key; without the wait, a double press allows a request nobody read.
 - The waiting dots with Antigravity: Trap: agy has no hook event for a permission prompt, and Stop carries no reply, so with agy a session at a permission prompt shows no dot and a turn that ends by asking in prose shows done; say so wherever the dots are offered for it.
 - The plan usage forecast (Mac, A13, 2026-11-18): Trap: the status line runs every few seconds, so `mutible statusline` is handled before the command line's parse and reads no more than the last 512 bytes of its log.

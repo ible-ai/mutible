@@ -2,10 +2,10 @@
 // over the Agent Client Protocol, without the process and without a view:
 // one agent process at a time for the pane, its handshake (initialize, then
 // session/new in the pane's folder), the user's prompts (one waits while
-// the agent starts) and cancel, and what the pane draws: rows of plain text
-// (the user's prompts, the agent's messages, a line per tool call with its
-// state, and notices such as "Stopped."), the session's title, and a status
-// line that says, among other things, that the program is not installed or
+// the agent starts) and cancel, and what the pane draws: rows (the user's
+// prompts, the agent's messages and thoughts, a tool call with its state,
+// and notices such as "Stopped."), the session's title, its plan and
+// context, and a status line that says, among other things, that the program is not installed or
 // not signed in. The port (mac/src/ConversationSession.mm) starts and stops
 // the process, hands each of its lines here, writes what comes back, and
 // redraws when version() moves.
@@ -33,12 +33,16 @@
 //     since does nothing. agy ends the turn with no reply when a call is
 //     denied, so a denial's reason waits and is sent as the next prompt,
 //     "Denied: <reason>", once the turn has ended.
-// Thoughts are left out of the rows for now (a later PR shows them
-// collapsed).
+//
+// A long conversation is drawn a row at a time: `items` says which rows
+// there are and which of them changed (their stamps), without making their
+// text, and `row` makes one. What a row says beyond its text (a tool call's
+// line and detail, a message's Markdown, a thought's line) is AcpRows.h.
 #pragma once
 
 #include "AcpAsk.h"
 #include "AcpClient.h"
+#include "AcpRows.h"
 
 #include <cstdint>
 #include <memory>
@@ -47,18 +51,37 @@
 
 namespace Acp {
 
-// One row of the pane, as plain text.
+// One row of the pane.
 struct PaneRow {
-    enum class Kind { User, Agent, Tool, Notice };
+    enum class Kind { User, Agent, Thought, Tool, Notice };
     Kind kind = Kind::Notice;
-    std::string text;          // the prompt, the message, the tool's title, the notice
-    // Tool: its state in words ("running", "done", "failed", "waiting for
-    // you", "pending").
+    // The prompt, the message or the thought as written, the tool's title,
+    // the notice.
+    std::string text;
+    // Tool: its state, and in words ("running", "done", "failed", "waiting
+    // for you", "pending", "stopped").
+    ToolState toolState = ToolState::Pending;
     std::string state;
     ToolKind toolKind = ToolKind::Other;   // Tool
+    // Tool: the call itself, for toolRow and toolDetail. Good until the pane
+    // changes.
+    const ToolCall *tool = nullptr;
+    bool live = false;         // Thought: still being written
     bool problem = false;      // a failed tool, or a notice that is an error
     bool pending = false;      // User: not sent yet
     std::string pendingWhy;    // what it waits for ("waiting for Antigravity to start")
+};
+
+// A row before it is made: which one it is, for as long as the pane lives,
+// and a stamp that is another whenever the row would be. Good until the pane
+// changes.
+struct PaneItem {
+    PaneRow::Kind kind = PaneRow::Kind::Notice;
+    uint64_t key = 0, stamp = 0;
+    const PaneRow *made = nullptr;       // a notice, a prompt not sent, an earlier process's row
+    const Entry *entry = nullptr;        // else one of the conversation's
+    const ToolCall *tool = nullptr;
+    bool waiting = false, live = false;
 };
 
 // Who the pane talks to, from the settings each time the process starts.
@@ -140,8 +163,19 @@ public:
     // problem (drawn in the error color).
     std::string status() const;
     bool statusIsProblem() const;
+    // The rows in order, unmade, and one of them made; rows() makes all.
+    std::vector<PaneItem> items() const;
+    PaneRow row(const PaneItem &item) const;
     std::vector<PaneRow> rows() const;
+    // The tool call of the row with that key; null when it has none.
+    const ToolCall *toolOf(uint64_t key) const;
     std::string title() const;
+    // The conversation's folder, which relative paths are from.
+    const std::string &folder() const { return cwd_; }
+    // The agent's plan, empty while there is none, and what to say of it.
+    const std::vector<PlanEntry> &plan() const;
+    PlanSummary planSummary() const;
+    ContextMeter contextMeter() const;
     const std::string &sessionId() const { return sessionId_; }
     const Client &client() const { return *client_; }
     const PaneAgent &agent() const { return agent_; }
@@ -152,7 +186,13 @@ public:
 private:
     struct Note {
         size_t at;      // before the conversation's entry of this index
+        uint64_t key;
         PaneRow row;
+    };
+    struct Past {
+        uint64_t key;
+        PaneRow row;    // `tool` is `call`
+        std::shared_ptr<const ToolCall> call;
     };
     std::string cwd_, clientVersion_;
     std::unique_ptr<Client> client_;
@@ -162,8 +202,10 @@ private:
     std::string sessionId_, pending_, failure_, unavailableHarness_;
     std::string denial_;             // "Denied: ...", for when the turn has ended
     uint32_t starts_ = 0;            // processes started: the high half of an Ask's id
-    std::vector<PaneRow> history_;   // earlier processes' rows
+    uint64_t noteCount_ = 0;         // notices made, for their keys
+    std::vector<Past> history_;      // earlier processes' rows
     std::vector<Note> notes_;        // this process's notices, by place
+    mutable PaneRow pendingRow_, denialRow_;   // what `items` points to for them
     uint64_t version_ = 0;
 
     const Conversation *conversation() const;
@@ -174,14 +216,10 @@ private:
     const Permission *firstAsk() const;
     uint64_t idOf(const Permission &p) const { return ((uint64_t)starts_ << 32) | p.number; }
     void sessionRefused(const std::string &message, int64_t code);
-    std::vector<PaneRow> liveRows() const;
+    std::vector<PaneItem> sessionItems() const;
+    PaneRow unsent(const std::string &text, const std::string &why) const;
 };
 
-// A tool call's state as the pane words it; `waiting` when a permission
-// request for it waits for the user.
-std::string toolStateWord(const ToolCall &tool, bool waiting);
-// The verb a tool row starts with: "Read", "Edit", "Run", ...
-std::string toolKindWord(ToolKind kind);
 // Whether an error message or a stderr text speaks of signing in.
 bool mentionsSignIn(const std::string &text);
 

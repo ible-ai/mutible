@@ -32,6 +32,16 @@ auth_required -32000 under --auth-fails), then for each prompt by its words:
             chunk "Allowed." only if every one was allowed: agy ends a
             denied turn with no words. session/cancel ends it "cancelled";
   anything else: a chunk "Done." and end_turn.
+Whatever its words, a prompt that finds <dir>/play.json takes that file away
+and plays its steps in order, then end_turn. Each step is
+  {"update": {...}}          a session/update;
+  {"say": "...", "id": "x"}  a chunk of message x ("m1" when not given),
+                             {"think": ...} the same of a thought;
+  {"many": n, "say": ...}    n messages, "%d" in each its count;
+  {"ask": toolCall}          a permission request, its answer not awaited;
+  {"usage": {...}}           the tokens the turn's end reports;
+  {"wait": "name"}           until <dir>/name exists.
+
 It writes its pid to <dir>/pid, logs what it gets to <dir>/live.jsonl, and
 exits when its stdin closes (or on SIGTERM, as any process does).
 """
@@ -73,6 +83,35 @@ def live(folder, auth_fails):
             with open(c["path"], "w", encoding="utf-8") as f:
                 f.write(text)
 
+    def play(steps):
+        nonlocal asks
+        result = {"stopReason": "end_turn"}
+        for s in steps:
+            kind = "agent_thought_chunk" if "think" in s else "agent_message_chunk"
+            if "update" in s:
+                update(s["update"])
+            elif "ask" in s:
+                asks += 1
+                send({"id": str(asks), "method": "session/request_permission", "params": {
+                    "sessionId": sid, "toolCall": s["ask"], "options": [
+                        {"optionId": "allow", "name": "Allow", "kind": "allow_once"},
+                        {"optionId": "deny", "name": "Deny", "kind": "reject_once"}]}})
+            elif "usage" in s:
+                result["usage"] = s["usage"]
+            elif "wait" in s:
+                for _ in range(3000):
+                    if os.path.exists(os.path.join(folder, s["wait"])):
+                        break
+                    time.sleep(0.01)
+            else:
+                text = s.get("say", s.get("think"))
+                for i in range(s.get("many", 1)):
+                    update({"sessionUpdate": kind,
+                            "messageId": "%s%s" % (s.get("id", "m1"), "-%d" % i if "many" in s else ""),
+                            "content": {"type": "text",
+                                        "text": text.replace("%d", str(i)) if "many" in s else text}})
+        return result
+
     asked = {}       # request id -> its tool call, waiting for an answer
     asks = 0
     asking = None    # the id of the prompt that asked, and whether any was denied
@@ -103,7 +142,13 @@ def live(folder, auth_fails):
                 send({"id": mid, "result": {"sessionId": sid}})
         elif method == "session/prompt":
             text = " ".join(b.get("text", "") for b in msg["params"]["prompt"])
-            if "stream" in text:
+            script = os.path.join(folder, "play.json")
+            if os.path.exists(script):
+                with open(script, encoding="utf-8") as f:
+                    steps = json.load(f)
+                os.unlink(script)
+                send({"id": mid, "result": play(steps)})
+            elif "stream" in text:
                 update({"sessionUpdate": "session_info_update", "title": "Stand-in conversation"})
                 chunk("Hello")
                 for _ in range(1500):

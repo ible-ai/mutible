@@ -30,7 +30,7 @@
 // killed, and the window closed while one waits; and Command+Return and
 // Command+Delete in the pane, the comparison, the reason, the editor and
 // the tree. What was answered is read from the stand-in's log.
-// Never the real agy.
+// Then what the pane draws (AcpRendering.mm). Never the real agy.
 #import "Harness.h"
 #import "AcpProcess.h"
 #import "AppSettings.h"
@@ -39,6 +39,7 @@
 #import "ConversationAskBar.h"
 #import "ConversationPane.h"
 #import "ConversationSession.h"
+#import "ConversationTranscript.h"
 #import "EditorController.h"
 #import "EditorController+Private.h"
 #import "Keymap.h"
@@ -101,6 +102,9 @@ NSArray<NSDictionary *> *ReadLog(NSString *path) {
 }
 
 }  // namespace
+
+// What the pane draws (AcpRendering.mm).
+void AcpRenderingSteps(NSString *dir, NSString *live, NSString *command);
 
 // The permission requests of the conversation pane (ConversationAsk.h), in a
 // window of their own, the stand-in asking what `Ask` writes for it.
@@ -826,7 +830,7 @@ MC_GUI_SUITE(acp) {
     });
     MCGuiStep(@"the reply whole, and the tool call's row", ^{
         MCGuiNote(@"shown: %@", Shown());
-        GCHECK([Shown() containsString:@"▸ Read  File a.py  · done"]);
+        GCHECK([Shown() containsString:@"Read a.py  done"]);
         GCHECK(pane.statusLabel.hidden);
         pane.composer.string = @"hang on";
         [pane sendPressed:nil];
@@ -922,6 +926,7 @@ MC_GUI_SUITE(acp) {
     MCGuiStep(@"its pid is gone, reaped", ^{ GCHECK(kill(lastPid, 0) != 0); });
 
     AcpPermissionSteps(dir, live);
+    AcpRenderingSteps(dir, live, liveAgent);
 
     MCGuiStep(@"cleared away", ^{
         [[NSFileManager defaultManager] removeItemAtPath:dir error:nil];

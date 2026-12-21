@@ -51,6 +51,7 @@ struct Diff {
     std::string path;
     bool hasOld = false;
     std::string oldText, newText;
+    int64_t added = 0, removed = 0;   // its lines, counted as it arrived
 };
 
 // One item of a tool call's content.
@@ -78,6 +79,7 @@ struct ToolCall {
     std::vector<ToolContent> content;
     Json rawInput, rawOutput;
     int updates = 0;           // how many updates it has had after the first
+    uint64_t version = 0;      // the conversation's version() at its last change
 
     // The first diff in its content, or null.
     const Diff *diff() const;
@@ -102,6 +104,7 @@ struct Entry {
     // uri), in order.
     std::vector<std::string> attachments;
     std::string toolCallId;    // Tool
+    uint64_t version = 0;      // the conversation's version() at its last change
 };
 
 struct PlanEntry {
@@ -162,6 +165,7 @@ public:
     const ToolCall *tool(const std::string &toolCallId) const;
     const std::vector<ToolCall> &tools() const { return tools_; }
     const std::vector<PlanEntry> &plan() const { return plan_; }
+    int planTurn() const { return planTurn_; }   // the turn that sent it last; 0 for none
     const std::vector<Choice> &modes() const { return modes_; }
     const std::string &currentMode() const { return currentMode_; }
     const std::vector<Choice> &models() const { return models_; }
@@ -193,6 +197,7 @@ private:
     std::vector<ToolCall> tools_;
     std::map<std::string, size_t> toolIndex_;
     std::vector<PlanEntry> plan_;
+    int planTurn_ = 0;
     std::vector<Choice> modes_, models_;
     std::string currentMode_, currentModel_;
     std::vector<ConfigOption> configOptions_;

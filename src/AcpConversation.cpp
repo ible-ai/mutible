@@ -1,6 +1,9 @@
 // AcpConversation.cpp — see AcpConversation.h.
 #include "AcpConversation.h"
 
+#include "LineDiff.h"
+#include "Text.h"
+
 #include <algorithm>
 #include <cctype>
 
@@ -77,6 +80,26 @@ std::vector<ConfigOption> configOptionsFrom(const Json &list) {
     return out;
 }
 
+int64_t lineCount(const std::string &s) {
+    return std::count(s.begin(), s.end(), '\n') + (!s.empty() && s.back() != '\n');
+}
+
+// Counted once, as the change arrives: a whole file twice over is too much
+// to compare each time a row is drawn.
+void countLines(Diff &d) {
+    if (d.oldText.empty() || d.newText.empty()) {
+        d.added = lineCount(d.newText);
+        d.removed = lineCount(d.oldText);
+        return;
+    }
+    for (const LineDiff::Hunk &h : LineDiff::diff(Model::utf16FromUtf8(d.oldText),
+                                                  Model::utf16FromUtf8(d.newText), 40000, 0.05,
+                                                  false)) {
+        d.added += (int64_t)h.newLines;
+        d.removed += (int64_t)h.oldLines;
+    }
+}
+
 ToolContent contentFrom(const Json &item) {
     ToolContent c;
     const std::string type = item["type"].asString();
@@ -89,6 +112,7 @@ ToolContent contentFrom(const Json &item) {
         c.diff.hasOld = item["oldText"].isString();
         c.diff.oldText = item["oldText"].asString();
         c.diff.newText = item["newText"].asString();
+        countLines(c.diff);
     } else if (type == "terminal") {
         c.type = ToolContent::Type::Terminal;
         c.terminalId = item["terminalId"].asString();
@@ -216,6 +240,7 @@ bool Conversation::apply(const Json &update) {
     } else if (kind == "plan") {
         // The whole plan every time.
         plan_.clear();
+        planTurn_ = turn_;
         for (const Json &e : update["entries"].elements())
             plan_.push_back({e["content"].asString(), e["priority"].asString(),
                              e["status"].asString()});
@@ -276,6 +301,7 @@ void Conversation::addChunk(Entry::Type type, const Json &update) {
         entries_.push_back(std::move(e));
         into = &entries_.back();
     }
+    into->version = version_ + 1;
     const std::string kindOfBlock = block["type"].asString();
     if (type == Entry::Type::User &&
         (kindOfBlock == "resource" || kindOfBlock == "resource_link")) {
@@ -311,6 +337,7 @@ void Conversation::applyToolCall(const Json &u, bool announced) {
         t = &tools_[found->second];
         ++t->updates;
     }
+    t->version = version_ + 1;
     // Every field sent replaces the one held; those not sent stay.
     if (u.has("title")) t->title = u["title"].asString();
     if (u.has("name")) t->name = u["name"].asString();
@@ -363,6 +390,7 @@ void Conversation::addPrompt(const Json &blocks) {
         else if (type == "resource") e.attachments.push_back(b["resource"]["uri"].asString());
         else if (type == "resource_link") e.attachments.push_back(b["uri"].asString());
     }
+    e.version = version_ + 1;
     entries_.push_back(std::move(e));
     running_ = true;
     stopReason_.clear();
@@ -384,6 +412,7 @@ void Conversation::clearHistory() {
     tools_.clear();
     toolIndex_.clear();
     plan_.clear();
+    planTurn_ = 0;
     turn_ = 0;
     ++version_;
 }

@@ -743,6 +743,17 @@ static char kMarkdownMermaidKey;
 // and nothing is waited for, so the page state of a preview (what it
 // waits for, its width) is left as it was.
 - (NSAttributedString *)markdownFragmentFor:(NSString *)content width:(CGFloat)width {
+    const std::vector<MdRun> runs = MarkdownParser::parse(content.UTF8String ? content.UTF8String : "");
+    return [self markdownFragmentForRuns:runs from:0 to:runs.size() width:width];
+}
+
+// The same for runs [from, to) the caller has parsed: what the conversation
+// pane draws, a piece of a message at a time, once Acp::messageRuns has
+// taken out what an agent's text may not do.
+- (NSAttributedString *)markdownFragmentForRuns:(const std::vector<MdRun> &)runs
+                                           from:(size_t)from
+                                             to:(size_t)to
+                                          width:(CGFloat)width {
     const CGFloat pageWidth = _markdownPageWidth;
     NSMutableSet *webImages = _awaitedWebImages, *math = _awaitedMath;
     NSMutableArray *mathWanted = _mathWanted;
@@ -754,8 +765,7 @@ static char kMarkdownMermaidKey;
     _awaitedMath = [NSMutableSet set];
     _mathWanted = [NSMutableArray array];
     _mathOn = NO;
-    std::vector<MdRun> runs = MarkdownParser::parse(content.UTF8String ? content.UTF8String : "");
-    NSMutableAttributedString *out = [self markdownRuns:runs from:0 to:runs.size() anchors:nil];
+    NSMutableAttributedString *out = [self markdownRuns:runs from:from to:to anchors:nil];
     _markdownPageWidth = pageWidth;
     _awaitedWebImages = webImages;
     _awaitedMath = math;

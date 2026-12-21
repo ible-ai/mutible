@@ -89,11 +89,11 @@ static NSArray<NSTextBlock *> *OutputBlocks(void) {
     return @[IndentBlock(EntryIndent()), box];
 }
 
-// The preview's Markdown page made to sit among the entries: its fonts
-// scaled from the preview's 15 points (and zoom) to `size`, and every
+// The preview's Markdown page made to sit among the entries (and in the
+// conversation pane): its fonts scaled from the preview's 15 points (and zoom) to `size`, and every
 // paragraph moved `indent` right (by a text block around its own, so
 // quotes and code boxes move whole; a table stays as wide as the page).
-static NSAttributedString *FitMarkdown(NSAttributedString *page, CGFloat indent, CGFloat size) {
+NSAttributedString *MCFitMarkdown(NSAttributedString *page, CGFloat indent, CGFloat size) {
     NSMutableAttributedString *s = [page mutableCopy];
     const NSRange all = NSMakeRange(0, s.length);
     const CGFloat k = size / (15 * MAX(0.25, MCZoomScale()));
@@ -707,7 +707,7 @@ static std::string OutputKey(const AgentEvidence::Command &c) {
     if (_final.length && self.markdown) {
         if (!_finalPage || ![_finalPageText isEqualToString:_final]) {
             NSAttributedString *page = self.markdown(_final, width);
-            _finalPage = page ? FitMarkdown(page, 0, MCPanelPoints(kPanel, 13)) : nil;
+            _finalPage = page ? MCFitMarkdown(page, 0, MCPanelPoints(kPanel, 13)) : nil;
             _finalPageText = _final;
             _mdWidth = _commandsView.textContainer.size.width;
         }
@@ -1176,7 +1176,7 @@ static NSString *MarkdownOf(MCEvEntry *e) {
         if ([_mdCacheText[@(i)] isEqualToString:md] && _mdCache[@(i)]) continue;
         NSAttributedString *page = self.markdown(md, width);
         if (!page) continue;
-        _mdCache[@(i)] = FitMarkdown(page, EntryIndent(), MCPanelPoints(kPanel, 13));
+        _mdCache[@(i)] = MCFitMarkdown(page, EntryIndent(), MCPanelPoints(kPanel, 13));
         _mdCacheText[@(i)] = md;
         built = YES;
     }

@@ -19,6 +19,9 @@
     // after the pane, takes the slot over it (conversationShown), and the
     // pane comes back when the browser goes.
     BOOL _conversationWanted;
+    // The comparisons finished edits opened, by their call's row and file.
+    // Held weakly: each lives as long as its tab.
+    NSMapTable<NSString *, MCComparison *> *_conversationChanges;
     // A look at the asked edit's file is on its way (askedFilesMayHaveChanged).
     BOOL _askLookScheduled;
 }

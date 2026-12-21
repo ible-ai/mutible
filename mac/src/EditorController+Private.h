@@ -47,6 +47,7 @@
 #import "AgentNotes.h"
 #import "CompareView.h"
 #import "ConversationAsk.h"
+#import "ConversationTranscript.h"
 #import "FileViewers.h"
 #include "TabSessions.h"
 #include "Backups.h"
@@ -1233,7 +1234,7 @@ extern NSUInteger MCDiskFromHostNotices;
 
 // EditorController+Conversation.mm: the Antigravity Conversation pane, in
 // the browser's place (the side slot).
-@interface EditorController (ConversationPrivate) <MCConversationAskHost>
+@interface EditorController (ConversationPrivate) <MCConversationAskHost, MCConversationTranscriptHost>
 - (BOOL)conversationPaneMade;
 // On show in the side slot (wanted, and no browser shown over it).
 - (BOOL)conversationShown;
@@ -1485,6 +1486,10 @@ extern NSUInteger MCDiskFromHostNotices;
                                     anchors:(NSMutableArray<NSArray *> *)anchors;
 - (NSAttributedString *)markdownNoteForRuns:(const std::vector<MdRun> &)runs;
 - (NSAttributedString *)markdownFragmentFor:(NSString *)content width:(CGFloat)width;
+- (NSAttributedString *)markdownFragmentForRuns:(const std::vector<MdRun> &)runs
+                                           from:(size_t)from
+                                             to:(size_t)to
+                                          width:(CGFloat)width;
 - (void)keepPlaceIn:(NSTextView *)tv scroll:(NSScrollView *)scroll
      whileRendering:(void (^)(void))render;
 - (BOOL)showsMarkdownPage;
