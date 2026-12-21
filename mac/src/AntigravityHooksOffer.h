@@ -11,7 +11,8 @@
 // ~/.gemini/config/hooks.json, and writes only on a second yes, through the
 // core (a backup first, every hook of the user's kept), then says where it
 // wrote. The question says what agy cannot report: it has no event while it
-// waits for permission, so that wait shows no dot.
+// waits at its own prompt to run a tool, so that wait shows no dot (its
+// ask_permission tool, agy 1.6's way of asking for more, does show one).
 // This is the one place mutible writes under ~/.gemini, and only after
 // those two presses.
 #import <Cocoa/Cocoa.h>

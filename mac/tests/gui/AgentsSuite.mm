@@ -6,7 +6,11 @@
 // forecast under the panel's heading (A13): from a fixture transcript and
 // status line log, then the status line log turned on over an existing
 // status line and undone, in a scratch CLAUDE_CONFIG_DIR, and the
-// `mutible statusline` wrapper itself logging and chaining.
+// `mutible statusline` wrapper itself logging and chaining. Then the same
+// heading with agent.command naming a stand-in agy: agy 1.6.1's `usage
+// --json` shown as what is left of the weekly limit, agy asked no more
+// than once however often the panel reloads, its failure said, and Claude
+// Code's forecast back when the harness is.
 //
 // The world is scratch: a git repository with a worktree where Claude Code
 // would make one, and a transcripts folder and a temp root built from
@@ -24,6 +28,7 @@
 #import "Harness.h"
 #import "EditorController.h"
 #import "AgentModel.h"
+#import "AntigravityUsageModel.h"
 #import "AgentPages.h"
 #import "AgentWindow.h"
 #import "AppSettings.h"
@@ -1322,6 +1327,86 @@ MC_GUI_SUITE(agents) {
         MCSetEnv("MUTIBLE_USAGE_DIR", nullptr);
         [NSFileManager.defaultManager removeItemAtPath:[gProjects stringByAppendingPathComponent:@"-elsewhere-usage"]
                                                  error:nil];
+    });
+    // ------------------------------------------- Antigravity's plan usage
+    // agent.command names a stand-in agy that prints agy 1.6.1's own
+    // `usage --json` (tests/fixtures/antigravity/usage/weekly.json).
+    __block NSString *agyUsageDir = nil, *agyUsageSettingsWere = nil;
+    __block BOOL agyUsageRead = NO;
+    __block NSInteger agyRuns = 0;
+    NSString *(^agyRunsText)(void) = ^NSString * {
+        return [NSString stringWithContentsOfFile:[agyUsageDir stringByAppendingPathComponent:@"runs.txt"]
+                                         encoding:NSUTF8StringEncoding error:nil] ?: @"";
+    };
+    MCGuiStep(@"the harness is a stand-in agy that answers `usage --json`", ^{
+        agyUsageDir = [MCGuiScratch() stringByAppendingPathComponent:@"agents-agy-usage"];
+        NSString *fixture = [MCGuiBuildDir().stringByDeletingLastPathComponent
+            stringByAppendingPathComponent:@"tests/fixtures/antigravity/usage/weekly.json"];
+        NSString *agy = [agyUsageDir stringByAppendingPathComponent:@"agy"];
+        MCGuiWriteFile(agy, [NSString stringWithFormat:
+            @"#!/bin/sh\nprintf '%%s\\n' \"$@\" > '%@/args.txt'\necho run >> '%@/runs.txt'\n"
+             "cat '%@'\n", agyUsageDir, agyUsageDir, fixture]);
+        chmod(agy.fileSystemRepresentation, 0755);
+        agyUsageSettingsWere = [NSString stringWithContentsOfFile:NSProcessInfo.processInfo.environment[@"MUTIBLE_SETTINGS"]
+                                                         encoding:NSUTF8StringEncoding error:nil] ?: @"lsp.enabled = false\n";
+        MCGuiSetSettings([agyUsageSettingsWere stringByAppendingFormat:@"\nagent.command = %@\n", agy]);
+        GCHECK([AppSettings shared].settings.agentKind() == AgentHarness::Kind::Antigravity);
+        [Panel(c) reload];
+        [[MCAntigravityUsageModel shared] refreshThen:^{ agyUsageRead = YES; }];
+    });
+    MCGuiWait(@"agy's usage is read", 20, ^BOOL { return agyUsageRead; });
+    MCGuiStep(@"PLAN USAGE shows what agy says is left, agy's description as the tip, no action", ^{
+        [Panel(c) reload];
+        MCUsageView *u = Panel(c).usageView;
+        NSString *text = u.forecastText;
+        MCGuiNote(@"agy usage: %@ (tip: %@)", text, u.fitText);
+        GCHECK(!u.hidden && u.superview == Panel(c));
+        // "; it resets in ..." until the fixture's reset time (2026-12-27) passes.
+        GCHECK([text hasPrefix:@"Gemini Models: 92% of the weekly limit left"]);
+        GCHECK(![text containsString:@"Burn rate"]);
+        GCHECK([u.fitText hasPrefix:@"Within each group, models share a weekly limit."]);
+        GCHECK(u.actionButton.hidden);
+        NSString *args = [NSString stringWithContentsOfFile:[agyUsageDir stringByAppendingPathComponent:@"args.txt"]
+                                                   encoding:NSUTF8StringEncoding error:nil];
+        GCHECK_EQ_STR(args, @"usage\n--json\n");
+        MCGuiSnapshot(Panel(c), @"agents-agy-usage");
+        agyRuns = [MCAntigravityUsageModel shared].runs;
+        // The panel asks on every reload; agy is asked at most once a minute.
+        for (int i = 0; i < 5; i++) {
+            [Panel(c) reload];
+            [u refresh];
+        }
+    });
+    // A negative check: give a run that should not have started time to show.
+    MCGuiPause(1.0);
+    MCGuiStep(@"five reloads ran agy no more", ^{
+        MCGuiNote(@"runs: %ld, stand-in: %@", (long)[MCAntigravityUsageModel shared].runs,
+                  [agyRunsText() stringByReplacingOccurrencesOfString:@"\n" withString:@" "]);
+        GCHECK([MCAntigravityUsageModel shared].runs == agyRuns);
+        GCHECK((NSInteger)[agyRunsText() componentsSeparatedByString:@"run\n"].count - 1 == agyRuns);
+        // Next, agy fails.
+        NSString *agy = [agyUsageDir stringByAppendingPathComponent:@"agy"];
+        MCGuiWriteFile(agy, @"#!/bin/sh\necho 'Error: authentication required' >&2\nexit 1\n");
+        chmod(agy.fileSystemRepresentation, 0755);
+        agyUsageRead = NO;
+        [[MCAntigravityUsageModel shared] refreshThen:^{ agyUsageRead = YES; }];
+    });
+    MCGuiWait(@"agy's failure is read", 20, ^BOOL { return agyUsageRead; });
+    MCGuiStep(@"the panel says why agy's usage could not be read", ^{
+        [Panel(c) reload];
+        NSString *text = Panel(c).usageView.forecastText;
+        MCGuiNote(@"agy failure: %@", text);
+        GCHECK_EQ_STR(text, @"Antigravity's usage could not be read: agy exited with status 1 "
+                             "(Error: authentication required).");
+        // Back to Claude Code: its forecast and its action again.
+        MCGuiSetSettings(agyUsageSettingsWere);
+        [Panel(c) reload];
+        [Panel(c).usageView refresh];
+        GCHECK([AppSettings shared].settings.agentKind() == AgentHarness::Kind::ClaudeCode);
+        GCHECK(!Panel(c).usageView.actionButton.hidden);
+        GCHECK(![Panel(c).usageView.forecastText containsString:@"Antigravity"]);
+        GCHECK(![Panel(c).usageView.forecastText containsString:@"Gemini"]);
+        [NSFileManager.defaultManager removeItemAtPath:agyUsageDir error:nil];
     });
     MCGuiStep(@"the tree again", ^{
         [c toggleAgents:nil];

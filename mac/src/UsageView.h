@@ -11,6 +11,12 @@
 // (ClaudeUsage::describe), and posts MCUsageModelDidChangeNotification on
 // the main thread. The Agents panel asks it to refresh when it reloads (its
 // model's changes and its 30 s timer).
+//
+// While agent.harness is Antigravity the view shows agy's own figures
+// instead (MCAntigravityUsageModel, AntigravityUsageModel.h: what `agy
+// usage --json` says is left of each limit, asked at most once a minute),
+// agy's description of its limits as the tooltip, and no action: agy has
+// no status line to log.
 #import <Cocoa/Cocoa.h>
 
 extern NSString *const MCUsageModelDidChangeNotification;

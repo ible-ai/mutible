@@ -11953,6 +11953,7 @@ static void testMultiCaretOccurrences() {
 #include "attention_tests.inc"
 #include "antigravity_hooks_tests.inc"
 #include "antigravity_sessions_tests.inc"
+#include "antigravity_usage_tests.inc"
 #include "usage_tests.inc"
 #include "ignore_tests.inc"
 #include "page_check_tests.inc"
@@ -12212,6 +12213,7 @@ int main() {
     testAttentionBoard();
     testAntigravityHooks();
     testAntigravitySessions();
+    testAntigravityUsage();
     testIdeLink();
     testIdeLinkSettings();
     testMermaidDiagram();

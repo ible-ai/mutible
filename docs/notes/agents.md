@@ -170,11 +170,11 @@ found through that list.
 - **Core** `AgentHarness.{h,cpp}` (`harness:*`, no I/O, no dependencies:
   Settings.cpp and ClaudeHooks.cpp call it, so every port's list has it):
   `info(kind)` (name, program, install hint, and the capability flags
-  `ideLink`, `hooks`, `transcripts`, `planUsage`, `inlineReadOnly`, all
-  false for Antigravity until the change that brings each),
-  `inlineShellLine`/`inlineFlags`, `inlinePrompt` (Antigravity's asks it
-  to change nothing), `inlineNote` (the bar's line saying it is not
-  read-only), `withFirstPrompt` (`claude '<p>'`, `agy -i '<p>'`),
+  `ideLink`, `hooks`, `transcripts`, `planUsage`, `inlineReadOnly`; only
+  `ideLink` is false for Antigravity since agy 1.6),
+  `inlineShellLine`/`inlineFlags`/`inlineSettings` (agy's deny rules,
+  below), `inlinePrompt` (Antigravity's asks it to change nothing),
+  `inlineNote` ("" for both since agy 1.6), `withFirstPrompt` (`claude '<p>'`, `agy -i '<p>'`),
   `continueCommand`, `startsAgent`/`isAgentProgramPath` (ClaudeHooks'
   two forward here), `transcriptRoot`. `AgentTask::startCommand` and
   `ChangeRequest::{startCommand,cloneThenStartCommand,resumeCommand}` take
@@ -225,34 +225,42 @@ found through that list.
   recorded shapes. **Not yet seen**: a command that ran (its output's
   shape), a write_to_file or multi-file edit, an ERROR result, a
   subagent.
-- **The inline agent with agy**: `exec agy --output-format stream-json
-  --sandbox -p "$(cat)"` (the prompt is -p's value; MCAgentRun still
-  writes it to stdin, and the shell reads it into the argument; at most
-  about 120 KB, well under ARG_MAX). **Not read-only**: agy has no
-  per-run tool list or read-only mode. `--mode` takes accept-edits and plan
-  (plan is an instruction prefix, not enforced, and may stop for a plan's
-  approval); permission rules (`deny: write_file(*), command(*)`) live only
-  in `~/.gemini/antigravity-cli/settings.json`, for every session, which
-  mutible never writes; headless soft-denies a tool that needs approval,
-  but in `auto` mode (agy's default where available) workspace edits need
-  none. So the prompt asks it to change nothing, `--sandbox` contains its
-  commands, and the bar's working line says "Antigravity has no read-only
-  mode: it is asked not to change files, but nothing stops it." **The
-  note stays until a run shows more** (checked 2026-12-20 against the two
-  recorded runs): -p refused an unsandboxed run_command it could not ask
-  about, but that run had no --sandbox (the bar passes it, and a
-  sandboxed command may need no permission), and its edit went through
-  under --mode accept-edits; no run has yet tried an edit with no --mode,
-  as the bar's does, and an allow rule in agy's settings.json would let
-  either through anyway. Never
-  `--dangerously-skip-permissions`.
+- **The inline agent with agy** (since agy 1.6, 2026-12-20): `exec agy
+  --output-format stream-json --sandbox --settings '<json>' -p "$(cat)"`
+  (the prompt is -p's value; MCAgentRun still writes it to stdin, and the
+  shell reads it into the argument; at most about 120 KB, well under
+  ARG_MAX). **Held to reading** by `--settings` (agy 1.6: "Settings for
+  this session only, never saved: a JSON object of settings.json keys"):
+  `{"permissions":{"deny":["write_file(*)","command(*)","mcp(*)"]}}`
+  (`AgentHarness::inlineSettings`), then the user's own deny and ask
+  rules copied from ~/.gemini/antigravity-cli/settings.json (read only;
+  `$MUTIBLE_ANTIGRAVITY_DIR` in the checks), since whether agy adds a
+  --settings list to the user's or puts it in their place is not
+  documented, and either way none of theirs is lost (their allow rules
+  are not carried). **Checked against agy 1.6.1** in a scratch folder:
+  with no --settings, `--sandbox -p "Run the shell command: echo '# two'
+  >> a.py"` changed a.py (so the bar's 1.1.22 line was not read-only in
+  1.6.1); with the rules, that command and an edit_file under `--mode
+  accept-edits` were refused ("Permission denied for write_file(...).
+  Matches user-configured deny rule."), and a read went through
+  (`tests/fixtures/antigravity/stream/denyrule.jsonl`: the refused edit's
+  step is state ERROR and the result a SUCCESS whose response says so).
+  So `inlineReadOnly` is true and the bar's "nothing stops it" note is
+  gone, but `inlinePrompt` still asks agy to change nothing, since its
+  write tools are refused, not hidden, and it would otherwise try one and
+  answer with the refusal. Never `--dangerously-skip-permissions`, never
+  `--mode`. --settings is in agy's changelog by 1.5.8 and absent from
+  1.1.22's --help; an agy without it refuses the flag and the bar's run
+  fails (not tried; the docs say agy 1.6 or later). The three runs printed
+  nothing on stderr, so `mcp(*)` is a rule agy takes.
 - **Terminals**: tasks, Request a Change and Cmd+Return type `agy -i
   '<prompt>'` (or `-i "$(cat <file>)"`); a restart resumes with `agy
   --continue`. `TerminalView runsAntigravity` (the typed program, or the
   foreground binary named agy) is where Insert @-Mention types; no IDE
   link, so else the clipboard.
 - **What hides**: View > Claude Code IDE Link (hidden while the harness has
-  no link, on each settings change) and the Agents panel's plan usage. The
+  no link, on each settings change). The Agents panel's plan usage shows
+  agy's own figures ("Antigravity's plan usage", below). The
   Agents panel's hooks line offers agy's hook while the harness is
   Antigravity (below). The Agents panel lists agy's sessions beside
   Claude Code's ("Antigravity's sessions in the Agents panel", below). The
@@ -261,13 +269,25 @@ found through that list.
 - Trap: agy refuses a bare argument ("Prompts are read only from
   -p/--print, -i/--prompt-interactive, or stdin"), so a task's first
   prompt goes after `-i`, and `-p` takes the prompt as its value; nothing
-  in agy 1.1.22 makes one run read-only.
+  in agy 1.1.22 made one run read-only (1.6's `--settings` does).
+- **Flags checked against agy 1.6.1's --help** (2026-12-20): `-p`/`--print`,
+  `-i`/`--prompt-interactive`, `--output-format stream-json`, `--sandbox`,
+  `--mode accept-edits|auto|plan`, `--continue` are as 1.1.22 had them, and
+  the stream-json shape is unchanged (a read-only 1.6.1 run matched
+  read.jsonl; read_file's output no longer has `<line>:` prefixes, which
+  the parser never read). New and not used: `--print-timeout` (the bar
+  has its own stop), `--effort`, `--input-format stream-json` (one turn
+  per stdin line; the bar runs one turn), `agy agentview`, `--hub`,
+  `--remote-agent`.
 - **Linux**: InlineAgentBar picks the kind by agent.command's program
   (no agent.harness there yet); written without a GTK build here.
 - Checked by `harness:*` (including `harness:shell`: the task's line and
-  the bar's line through /bin/sh with printf standing in for agy), and the
-  GUI steps in `agent_panel` (a stand-in agy streams the fixture: the
-  arguments, the note, the tool step, the edit kept; its error),
+  the bar's line through /bin/sh with printf standing in for agy, the
+  --settings JSON one word with a user's rule holding a quote;
+  `harness:inline-settings`), and the GUI steps in `agent_panel` (a
+  stand-in agy streams the fixture: the arguments with --settings and the
+  scratch HOME's deny rule carried in, its allow rule not, no note, the
+  tool step, the edit kept; its error),
   `agent_task` (a stand-in agy gets `-i` and the prompt; the bar names
   Antigravity) and `idelink` (the item hidden; the mention typed into a
   stand-in agy's prompt, then the clipboard). Those GUI steps were compiled
@@ -276,7 +296,7 @@ found through that list.
 ## The waiting dots with Antigravity (Mac, 2026-12-20)
 
 - **What agy's hooks are** (antigravity.google/docs/hooks, its "Antigravity
-  CLI" tab; read from the docs, no real agy session was run):
+  CLI" tab, then agy 1.6.1's embedded docs and a live run, below):
   `~/.gemini/config/hooks.json` for every workspace, or a workspace's
   `.agents/hooks.json` (mutible writes only the first; hooks in
   `~/.gemini/antigravity-cli/settings.json` are not loaded). The file maps
@@ -331,14 +351,61 @@ found through that list.
   HOME's hooks file beside a user's hook, Stop, PreInvocation and
   ask_question marking tab 2 through the built CLI, another tool's
   PostToolUse and a model call keeping the question, the undo from the
-  menu giving the user's file back). Those GUI steps were compiled in this
-  change, not run. **Only a real agy session can confirm**: the file's
-  shape as agy loads it (`/hooks` in its TUI lists what it loaded), that
-  PreToolUse for ask_question fires before agy waits for the answer, the
-  stdin field names, that a subagent's events carry another
-  conversationId, and that `{}` on stdout is taken quietly.
-- Trap: agy has no hook event for a permission prompt, and Stop carries no
-  reply, so with agy a session at a permission prompt shows no dot and a
+  menu giving the user's file back; since agy 1.6.1, the three matcher
+  groups, transcript_full.jsonl handed over as transcript.jsonl, and
+  ask_permission marking the tab until its own PostToolUse). The file's
+  shape, the stdin field names and `{}` were confirmed by the live run
+  above. **Still only a real agy session can confirm**: that the user's
+  ~/.gemini/config/hooks.json is loaded (the docs say so), that
+  PreToolUse for ask_question and ask_permission fires before agy waits
+  for the answer, and that a subagent's events carry another
+  conversationId.
+- **agy 1.6.1** (2026-12-20): the hook mechanism is unchanged for the
+  user's file. Evidence (`strings` on the binary): the hooks guide still
+  says hooks.json lives in a "customization root"; the JSON configs guide
+  names the roots `.agents/` in a project "or `~/.gemini/config/`
+  globally"; the customization prompt lists Skills, Rules, Plugins and
+  "MCP Servers (`mcp_config.json`) and Hooks (`hooks.json`)" in each root;
+  the changelog since 1.1.22 keeps saying "user and workspace hooks.json"
+  and drops neither. What 1.6 added is **Agent Plugins**:
+  `plugins/<name>/hooks.json` inside a root (or installed with `agy plugin
+  install`), whose handlers may run only a bare program name or a ./ path
+  inside the plugin ("hooks.json of plugin %s: %s handler %d has command
+  %q, which is not a bare name or a ./ path in the plugin, and is
+  skipped"), plus a portable Agent Plugins spec ($schema; SessionStart,
+  PreToolUse, PostToolUse, Stop, UserPromptSubmit). That rule is the
+  plugins' alone, so mutible keeps writing the user's file and no plugin
+  is installed. **Live** (agy 1.6.1, scratch folder, a workspace
+  `.agents/hooks.json` with one named hook on every event running an
+  absolute path, `--sandbox -p`, read-only prompt): every event fired
+  (SessionStart, PreInvocation, PreToolUse and PostToolUse of read_file,
+  PostInvocation, Stop), `{}` on stdout was taken quietly (exit 0, no
+  stderr), and `--log-file` said "loaded 0 named hooks from 0 hooks.json
+  file(s)", then "loaded 1 named hooks from 1 hooks.json file(s)" (the
+  user's pass, then the workspace's). stdin, as sent: artifactDirectoryPath,
+  conversationId, rootConversationId (equal at the top level), cwd,
+  hookEventName, lastUserInput, modelName, transcriptPath (**now
+  `.../logs/transcript_full.jsonl`**; transcript.jsonl is still written
+  beside it, and `mutibleTranscript` maps the one to the other before
+  notify), workspacePaths; PreInvocation adds invocationNum and
+  initialNumSteps, the tool events stepIdx and toolCall {args, id, name},
+  PostToolUse error and result, Stop continuationActive, error,
+  executionNum, fullyIdle, terminationReason. **New tools that wait for
+  the user**: init.tools now lists `ask_permission` ("ask for permission
+  after a failure due to insufficient permissions") and
+  `ask_custom_permission`; the hook has a matcher group each beside
+  ask_question's (a group each, not `a|b`: the docs' alternation example
+  is written `run_command\|view_file`, which in Go's regexp is a literal
+  bar), and their PreToolUse is "Antigravity asks for permission".
+  `installed()` wants all three groups, so a 1.6.36 hook is offered again
+  and merged in its place. Not testable here: the user's own file being
+  read (writing ~/.gemini is not allowed); the owner can put the hook in
+  with Install Antigravity Hooks… and run `agy --log-file /tmp/agy.log -p
+  hi` in a folder with no .agents: the log should say "loaded 1 named
+  hooks from 1 hooks.json file(s)" before the workspace is attached, and a
+  terminal's tab should go green when the turn ends.
+- Trap: agy has no hook event for its own prompt before a tool runs, and
+  Stop carries no reply, so with agy a session at a permission prompt shows no dot and a
   turn that ends by asking in prose shows done; say so wherever the dots
   are offered for it.
 
@@ -439,6 +506,42 @@ found through that list.
 - Trap: agy's tool arguments in transcript.jsonl are JSON inside JSON
   strings; read one without the second decode and a path keeps its
   quotes, and a file never matches.
+
+## Antigravity's plan usage (Mac, 2026-12-20)
+
+- **Source**: `agy usage --json` (agy 1.5.22 added `agy usage`, the same
+  as `agy -p "/usage"`; 1.6.1's output is
+  `tests/fixtures/antigravity/usage/weekly.json`): one line, `status`,
+  `response` (a tab-separated table), `command.data {description, groups
+  [{name, description, buckets [{id, name, description, window,
+  remaining_fraction, reset_time}]}]}`. The changelog adds what the
+  parser also takes: `remaining_amount` for a counted bucket, both left
+  out when agy has no figure, no reset time, groups with no buckets (a
+  shared-pool Workspace plan). It took about 2.5 s and leaves no process
+  behind (its pipes close).
+- **Core** `AntigravityUsage.{h,cpp}` (`agyusage:*`): `parse` (the last
+  JSON line, so a warning before it is harmless; a status that is not
+  SUCCESS or no data is an error in agy's words), `describe` ("Gemini
+  Models: 92% of the weekly limit left; it resets in 6 d 18 h.", a count,
+  no figure, none left, under 1%, a group's description when it has no
+  buckets), `shellLine` (`exec '<agent.command's program>' usage --json`,
+  through `AgentHarness::programPathOf`, which keeps the path
+  `programOf` strips), `failureLine`, `kMinInterval` (60 s).
+- **Mac** `AntigravityUsageModel.{h,mm}`: one per app; `/bin/zsh -l -c`
+  the shell line on its own queue with the inline agent's PATH, both
+  pipes drained, stopped after 30 s; at most once a minute and never two
+  at once however often `refresh` is called (the Agents panel calls it on
+  every reload, its model's changes and its 30 s timer; Claude Code's
+  forecast reads at most every 5 s, so agy is never asked more often);
+  posts MCUsageModelDidChangeNotification. `MCUsageView` shows its lines
+  while agent.harness is Antigravity (agy's description as the tooltip,
+  no "Log plan usage" action, its height without it), Claude Code's
+  forecast otherwise, switching on the next refresh.
+- Checked by `agyusage:*` and the `agents` suite's plan usage steps (a
+  stand-in agy named by agent.command prints the fixture: the line, the
+  tip, no action, `usage --json` as its arguments; five reloads run it no
+  more; its failure's line; Claude Code's forecast and action back).
+  **Only the owner can see** the real panel with a signed-in agy.
 
 ## The Claude Code IDE link (Mac, agent.ide-link)
 

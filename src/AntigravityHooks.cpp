@@ -11,6 +11,26 @@
 namespace AntigravityHooks {
 
 const char *const kAskingTool = "ask_question";
+
+const std::vector<std::string> &askingTools() {
+    static const std::vector<std::string> t = {"ask_question", "ask_permission",
+                                               "ask_custom_permission"};
+    return t;
+}
+
+bool isAskingTool(const std::string &tool) {
+    for (const std::string &t : askingTools())
+        if (t == tool) return true;
+    return false;
+}
+
+std::string mutibleTranscript(const std::string &path) {
+    static const std::string full = "/.system_generated/logs/transcript_full.jsonl";
+    if (path.size() < full.size() || path.compare(path.size() - full.size(), full.size(), full) != 0)
+        return path;
+    return path.substr(0, path.size() - full.size()) + "/.system_generated/logs/transcript.jsonl";
+}
+
 const char *const kHookReply = "{}\n";
 const char *const kCommand = "mutible notify --from-agy-hook";
 const char *const kHookName = "mutible-waiting-dots";
@@ -50,6 +70,9 @@ Decision decide(const HookInput &in) {
             d.action = Action::Waiting;
             d.message = in.question.empty() ? std::string("Antigravity has a question for you")
                                             : in.question;
+        } else if (isAskingTool(in.tool)) {
+            d.action = Action::Waiting;
+            d.message = "Antigravity asks for permission";
         }
     } else if (e == "PostToolUse") {
         d.action = Action::Clear;
@@ -79,7 +102,7 @@ bool notifyArgsFromHook(const std::string &stdinText, const char *terminalVar,
     if (!in.tool.empty() && (in.event == "PreToolUse" || in.event == "PostToolUse"))
         args.set("tool", in.tool);
     if (!in.conversationId.empty()) args.set("session_id", in.conversationId);
-    if (!in.transcriptPath.empty()) args.set("transcript_path", in.transcriptPath);
+    if (!in.transcriptPath.empty()) args.set("transcript_path", mutibleTranscript(in.transcriptPath));
     if (!in.cwd.empty()) args.set("cwd", in.cwd);
     return true;
 }
@@ -109,13 +132,17 @@ bool isToolEvent(const std::string &event) {
 Json eventList(const std::string &command, const std::string &event) {
     Json list = Json::array();
     if (isToolEvent(event)) {
-        // Every other tool call runs no hook: only the question needs one.
-        Json hooks = Json::array();
-        hooks.push(handler(command));
-        Json group = Json::object();
-        group.set("matcher", kAskingTool);
-        group.set("hooks", hooks);
-        list.push(group);
+        // Every other tool call runs no hook: only the tools that wait for
+        // the user need one. A group each, so the matcher is a plain name
+        // whatever agy's regex makes of "|".
+        for (const std::string &tool : askingTools()) {
+            Json hooks = Json::array();
+            hooks.push(handler(command));
+            Json group = Json::object();
+            group.set("matcher", tool);
+            group.set("hooks", hooks);
+            list.push(group);
+        }
     } else {
         list.push(handler(command));
     }
@@ -132,6 +159,25 @@ bool listRunsOurs(const Json &list) {
             if (isOurCommand(inner[k]["command"].asString())) return true;
     }
     return false;
+}
+
+// Does this event's list run our command where it should: for a tool
+// event, a group for each asking tool (a hook from before agy 1.6 had
+// ask_question's alone, and is brought up to date); else anywhere.
+bool listCoversOurs(const Json &list, const std::string &event) {
+    if (!isToolEvent(event)) return listRunsOurs(list);
+    for (const std::string &tool : askingTools()) {
+        bool found = false;
+        for (size_t i = 0; i < list.size() && !found; i++) {
+            const Json &group = list[i];
+            if (group["matcher"].asString() != tool) continue;
+            const Json &inner = group["hooks"];
+            for (size_t k = 0; k < inner.size() && !found; k++)
+                found = isOurCommand(inner[k]["command"].asString());
+        }
+        if (!found) return false;
+    }
+    return true;
 }
 
 bool blank(const std::string &text) {
@@ -197,7 +243,7 @@ ClaudeHooks::MergeResult merge(const std::string &text, const std::string &comma
     // Turned off by the user: theirs to turn on again.
     if (had && old["enabled"].isBool() && !old["enabled"].asBool()) return r;
     for (const std::string &ev : events())
-        if (!had || !old[ev].isArray() || !listRunsOurs(old[ev])) r.added.push_back(ev);
+        if (!had || !old[ev].isArray() || !listCoversOurs(old[ev], ev)) r.added.push_back(ev);
     r.changed = !r.added.empty();
     if (!r.changed) return r;
     const Json ours = configuration(command)[kHookName];

@@ -60,6 +60,15 @@ static void testAntigravityHooks() {
         CHECK(d.action == Action::Waiting && d.message == "Antigravity has a question for you");
         CHECK(decideFor("PreToolUse", "\"toolCall\": {\"name\": \"run_command\"}").action ==
               Action::None);
+        // agy 1.6's tools for asking for more permission wait for the user
+        // too.
+        for (const char *tool : {"ask_permission", "ask_custom_permission"}) {
+            d = decideFor("PreToolUse", std::string("\"toolCall\": {\"name\": \"") + tool +
+                                            "\", \"args\": {}}");
+            CHECK(d.action == Action::Waiting && d.message == "Antigravity asks for permission");
+        }
+        CHECK(askingTools().size() == 3 && askingTools()[0] == kAskingTool &&
+              isAskingTool("ask_permission") && !isAskingTool("run_command"));
         CHECK(decideFor("PostToolUse", "\"toolCall\": {\"name\": \"ask_question\"}").action ==
               Action::Clear);
         CHECK(decideFor("PreInvocation", "\"invocationNum\": 0").action == Action::Clear);
@@ -99,6 +108,35 @@ static void testAntigravityHooks() {
                                  "4", "321", args, pid));
         CHECK(args["state"].asString() == "waiting" && args["tool"].asString() == "ask_question" &&
               args["message"].asString() == "A or B?");
+        // agy 1.6.1 hands its hooks transcript_full.jsonl; mutible reads
+        // transcript.jsonl beside it.
+        CHECK(args["transcript_path"].asString() ==
+              "/h/.gemini/antigravity-cli/brain/c-1/.system_generated/logs/transcript.jsonl");
+        CHECK(mutibleTranscript("/b/c/.system_generated/logs/transcript_full.jsonl") ==
+              "/b/c/.system_generated/logs/transcript.jsonl");
+        CHECK(mutibleTranscript("/b/c/.system_generated/logs/transcript.jsonl") ==
+              "/b/c/.system_generated/logs/transcript.jsonl");
+        CHECK(mutibleTranscript("") == "" && mutibleTranscript("x") == "x");
+        // As agy 1.6.1 sent it (recorded 2026-12-20, paths made neutral):
+        // the fields the parser reads are all there.
+        CHECK(notifyArgsFromHook(
+            "{\"artifactDirectoryPath\": \"/h/.gemini/antigravity-cli/brain/7bd4\", "
+            "\"continuationActive\": false, \"conversationId\": \"7bd4\", \"cwd\": \"/w\", "
+            "\"error\": \"\", \"executionNum\": 0, \"fullyIdle\": true, \"hookEventName\": \"Stop\", "
+            "\"lastUserInput\": \"Read a.py\", \"modelName\": \"gemini-helium-high\", "
+            "\"rootConversationId\": \"7bd4\", \"terminationReason\": \"NO_TOOL_CALL\", "
+            "\"transcriptPath\": \"/h/.gemini/antigravity-cli/brain/7bd4/.system_generated/logs/"
+            "transcript_full.jsonl\", \"workspacePaths\": [\"/w\"]}",
+            "4", "321", args, pid));
+        CHECK(args["state"].asString() == "done" && args["session_id"].asString() == "7bd4" &&
+              args["transcript_path"].asString() ==
+                  "/h/.gemini/antigravity-cli/brain/7bd4/.system_generated/logs/transcript.jsonl");
+        CHECK(notifyArgsFromHook(agyHookInput("PreToolUse",
+                                              "\"toolCall\": {\"name\": \"ask_permission\", "
+                                              "\"args\": {}}"),
+                                 "4", "321", args, pid));
+        CHECK(args["state"].asString() == "waiting" && args["tool"].asString() == "ask_permission" &&
+              args["message"].asString() == "Antigravity asks for permission");
         // The request is one the app takes.
         std::string err;
         CHECK(ControlChannel::validateArgs(*ControlChannel::findCommand("notify"), args, err));
@@ -126,6 +164,11 @@ static void testAntigravityHooks() {
         CHECK(ours["PreToolUse"][0]["matcher"].asString() == "ask_question" &&
               ours["PreToolUse"][0]["hooks"][0]["command"].asString() == kCommand);
         CHECK(ours["PostToolUse"][0]["matcher"].asString() == "ask_question");
+        // A group for each tool that waits for the user, a plain name each.
+        CHECK(ours["PreToolUse"].size() == 3 && ours["PostToolUse"].size() == 3);
+        CHECK(ours["PreToolUse"][1]["matcher"].asString() == "ask_permission" &&
+              ours["PreToolUse"][2]["matcher"].asString() == "ask_custom_permission" &&
+              ours["PostToolUse"][2]["hooks"][0]["command"].asString() == kCommand);
         CHECK(installed(r.text) && !installed(""));
         CHECK(r.text.find("\n  \"mutible-waiting-dots\": {") != std::string::npos);   // two spaces
         // The user's hooks stay as they were, in their order, ours after.
@@ -162,6 +205,25 @@ static void testAntigravityHooks() {
         CHECK(isOurCommand(path) && isOurCommand(kCommand) && !isOurCommand("mutible notify --from-hook") &&
               !isOurCommand("./scripts/lint.sh"));
         CHECK(installed(merge("", path).text));
+        // mutible 1.6.36's hook (ask_question's group alone, under the
+        // launcher's path) is brought up to date in its place: the tool
+        // events gain the permission tools' groups.
+        Json oldHook = configuration(path)[kHookName];
+        for (const char *ev : {"PreToolUse", "PostToolUse"}) {
+            Json one = Json::array();
+            one.push(oldHook[ev][0]);
+            oldHook.set(ev, one);
+        }
+        Json old = Json::object();
+        old.set(kHookName, oldHook);
+        old.set("after", Json::object());
+        const std::string oldText = ControlChannel::prettyJson(old);
+        CHECK(!installed(oldText));
+        r = merge(oldText, path);
+        CHECK(r.ok && r.changed && r.added.size() == 2 && r.added[0] == "PreToolUse" &&
+              r.added[1] == "PostToolUse" && Json::parse(r.text, j));
+        CHECK(j.items()[0].first == kHookName && j.items()[1].first == "after" &&
+              j[kHookName]["PreToolUse"].size() == 3 && installed(r.text));
         // Turned off by the user: theirs, so installed and left alone.
         const std::string off = "{\"mutible-waiting-dots\": {\"enabled\": false}}";
         r = merge(off, kCommand);

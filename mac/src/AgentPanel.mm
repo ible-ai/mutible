@@ -1,5 +1,6 @@
 // AgentPanel.mm — see AgentPanel.h.
 #import "AgentPanel.h"
+#import "AgentModel.h"   // defaultAntigravityDir
 #import "Environment.h"
 #import "AppSettings.h"
 #import "ChangePanel.h"   // MCRemoveStalePromptFiles
@@ -124,7 +125,18 @@ static NSString *MCAgentName(void) {
     task.executableURL = [NSURL fileURLWithPath:@"/bin/zsh"];
     // A login shell, so the PATH the user's .zprofile sets finds the agent;
     // exec, so the task is the agent itself and stopping it stops it.
-    task.arguments = @[@"-l", @"-c", NS(AgentHarness::inlineShellLine(kind, command))];
+    // agy's run is held to reading by deny rules for this run alone; the
+    // user's own deny and ask rules from its settings.json are kept in them
+    // (AgentHarness::inlineSettings). Read only.
+    std::string agySettings;
+    if (kind == AgentHarness::Kind::Antigravity) {
+        NSString *file = [[MCAgentModel defaultAntigravityDir]
+            stringByAppendingPathComponent:@"settings.json"];
+        NSString *text = [NSString stringWithContentsOfFile:file encoding:NSUTF8StringEncoding
+                                                      error:nil];
+        if (text) agySettings = Std(text);
+    }
+    task.arguments = @[@"-l", @"-c", NS(AgentHarness::inlineShellLine(kind, command, agySettings))];
     BOOL isDir = NO;
     if (!folder.length || ![[NSFileManager defaultManager] fileExistsAtPath:folder
                                                                 isDirectory:&isDir] || !isDir)

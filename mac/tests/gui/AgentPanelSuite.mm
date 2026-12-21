@@ -15,13 +15,17 @@
 // SEARCH part found in two places changes nothing and says so; an answer
 // and a reported error from the stream. Then the same bar with a stand-in
 // `agy` (Antigravity, AgentHarness.h; tests/fixtures/antigravity/stream):
-// it is run as `agy --output-format stream-json --sandbox -p <prompt>`, the
-// prompt asking it to change nothing, the bar says it is not read-only, and
-// the stream's text, tool step and edit show as they come, the edit waiting
+// it is run as `agy --output-format stream-json --sandbox --settings <deny
+// rules> -p <prompt>` (agy 1.6: every write, command and MCP tool denied
+// for the run, the deny rule of the user's own in the scratch HOME's agy
+// settings.json carried in, its allow rule not), the prompt asking it to
+// change nothing, the bar with no note that it is not read-only, and the
+// stream's text, tool step and edit show as they come, the edit waiting
 // as Claude Code's does; its error result's message is shown, and a run
 // whose command agy refused (tests/fixtures/antigravity/stream/denied.jsonl,
 // recorded from agy 1.1.22) says so.
 #import "Harness.h"
+#import "AgentModel.h"   // defaultAntigravityDir
 #import "AgentPanel.h"
 #import "EditorController.h"
 
@@ -453,7 +457,21 @@ MC_GUI_SUITE(agent_panel) {
         [Agent(s.c) send:request];
         GCHECK(Agent(s.c).bar.mode == MCAgentBarWorking);
     };
+    // agy's settings.json in the scratch HOME, with a rule of each kind.
+    NSString *agySettingsDir = [MCAgentModel defaultAntigravityDir];
+    __block BOOL agySettingsMade = NO, geminiMade = NO;
     MCGuiStep(@"agent.command names a stand-in agy that streams an edit", ^{
+        // Never the real ~/.gemini: only a scratch HOME's, and only when it
+        // has no agy folder of its own.
+        GCHECK([agySettingsDir hasPrefix:MCGuiScratch()]);
+        NSFileManager *fm = NSFileManager.defaultManager;
+        if ([agySettingsDir hasPrefix:MCGuiScratch()] && ![fm fileExistsAtPath:agySettingsDir]) {
+            geminiMade = ![fm fileExistsAtPath:agySettingsDir.stringByDeletingLastPathComponent];
+            agySettingsMade = YES;
+            MCGuiWriteFile([agySettingsDir stringByAppendingPathComponent:@"settings.json"],
+                           @"{\"permissions\": {\"deny\": [\"read_file(.env)\"], \"allow\": [\"command(ls)\"]}}\n");
+        }
+        GCHECK(agySettingsMade);
         WriteAgy(agy, AgyGatedStream(AgyFixture(@"edit.jsonl"), agyDir));
         MCGuiSetSettings([NSString stringWithFormat:@"lsp.enabled = false\nagent.command = %@\n", agy]);
         GCHECK([s.c showFile:file]);
@@ -461,14 +479,14 @@ MC_GUI_SUITE(agent_panel) {
         Text(s.c).selectedRange = NSMakeRange([original rangeOfString:@"return"].location, 0);
         askAgy(@"triple it");
     });
-    MCGuiWait(@"agy's tool step in the bar, and the note that it is not read-only", 20, ^BOOL {
+    MCGuiWait(@"agy's tool step in the bar", 20, ^BOOL {
         return !note() || [Agent(s.c).bar.message hasPrefix:@"Reading util.py…"];
     });
     MCGuiStep(@"the stand-in agy goes on past its gate: tool", ^{
         NSString *m = Agent(s.c).bar.message;
         MCGuiNote(@"agy, at the tool step: %@", m);
         GCHECK([m hasPrefix:@"Reading util.py…"]);
-        GCHECK([m containsString:@"Antigravity has no read-only mode"]);
+        GCHECK(![m containsString:@"no read-only mode"]);   // held to reading (agy 1.6)
         GCHECK([m containsString:@"I'll look at the helper first."]);
         Gate(agyDir, @"tool");
     });
@@ -481,7 +499,11 @@ MC_GUI_SUITE(agent_panel) {
         MCGuiNote(@"messages while working: %@", [s.seen componentsJoinedByString:@" | "]);
         NSString *args = [NSString stringWithContentsOfFile:[agyDir stringByAppendingPathComponent:@"args.txt"]
                                                    encoding:NSUTF8StringEncoding error:nil];
-        GCHECK([args hasPrefix:@"--output-format\nstream-json\n--sandbox\n-p\nYou are the inline agent of mutible"]);
+        MCGuiNote(@"agy's arguments: %@", [args substringToIndex:MIN(args.length, (NSUInteger)260)]);
+        GCHECK([args hasPrefix:@"--output-format\nstream-json\n--sandbox\n--settings\n"
+                               "{\"permissions\":{\"deny\":[\"write_file(*)\",\"command(*)\",\"mcp(*)\","
+                               "\"read_file(.env)\"]}}\n-p\nYou are the inline agent of mutible"]);
+        GCHECK(![args containsString:@"command(ls)"] && ![args containsString:@"--mode"]);
         GCHECK([args containsString:@"triple it"]);
         GCHECK([args containsString:@"create, edit and delete no file"]);
         GCHECK(![args containsString:@"--tools"]);
@@ -524,6 +546,11 @@ MC_GUI_SUITE(agent_panel) {
         GCHECK_EQ_STR(agent.bar.message, @"Antigravity gave no answer: it was not allowed to run a "
                                          @"command, which it cannot ask about when the bar runs it.");
         [agent close];
+        if (agySettingsMade)
+            GCHECK([NSFileManager.defaultManager removeItemAtPath:agySettingsDir error:nil]);
+        if (geminiMade)
+            [NSFileManager.defaultManager removeItemAtPath:agySettingsDir.stringByDeletingLastPathComponent
+                                                     error:nil];
         MCGuiSetSettings([NSString stringWithFormat:@"lsp.enabled = false\nagent.command = %@\n", script]);
         GCHECK([s.c showFile:file2]);
     });
