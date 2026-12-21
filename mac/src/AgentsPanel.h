@@ -21,7 +21,7 @@
 // Evidence, on a file what the session changed in it.
 #import <Cocoa/Cocoa.h>
 
-@class MCAgentModel;
+@class MCAgentModel, MCAgentWork;
 @class MCUsageView;
 
 @interface MCAgentsPanel : NSView
@@ -34,6 +34,10 @@
 @property(nonatomic, copy) void (^onShowFileChanges)(NSString *path, NSString *transcript,
                                                      NSString *sessionName);
 @property(nonatomic, copy) void (^onOpenFolderInNewWindow)(NSString *path);
+// Open in Conversation (EditorController+Conversation.mm), and whether the
+// session is one the pane's harness could open.
+@property(nonatomic, copy) BOOL (^canOpenInConversation)(MCAgentWork *session);
+@property(nonatomic, copy) void (^onOpenInConversation)(MCAgentWork *session);
 // Compare with Main on a worktree (MCAgentWindow compareWorktreeAt:).
 @property(nonatomic, copy) void (^onCompareWorktree)(NSString *path);
 @property(nonatomic, copy) void (^onTab)(void);

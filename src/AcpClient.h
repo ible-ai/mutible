@@ -158,6 +158,7 @@ struct Event {
     // Failed: the agent's error code (ACP's -32000 is "authentication
     // required"); 0 for a failure of the client's own making.
     int64_t code = 0;
+    int64_t request = 0;       // which request of ours it answers (lastRequest()); 0 for none
 };
 
 struct Received {
@@ -192,6 +193,9 @@ public:
     // "cancelled" to each permission request of the session still waiting
     // (the schema asks for both). Nothing when no turn runs.
     std::vector<std::string> cancel(const std::string &sessionId);
+    // The mode asked for is on once this is answered, unless the agent said
+    // meanwhile that another is, and that one does not ask first (modeAsks):
+    // of two that may be on, the one to be careful of is shown.
     std::string setMode(const std::string &sessionId, const std::string &modeId);
     // The unstable session/set_model (agy's `models`).
     std::string setModel(const std::string &sessionId, const std::string &modelId);
@@ -219,6 +223,7 @@ public:
     const Permission *permission(const Json &requestId) const;
     const std::vector<SessionSummary> &listed() const { return listed_; }
     const std::string &listCursor() const { return listCursor_; }   // nextCursor, "" at the end
+    int64_t lastRequest() const { return nextId_ - 1; }   // the last request's id
     size_t waiting() const { return pending_.size(); }               // requests not yet answered
     int malformed() const { return malformed_; }      // lines that were not JSON-RPC
     int unmatched() const { return unmatched_; }      // answers to no request of ours
@@ -226,6 +231,7 @@ public:
 private:
     struct Pending {
         std::string method, sessionId, detail;   // detail: the mode, model or option set
+        std::string reported;   // set_mode: the mode the agent said was on meanwhile
     };
     std::string name_, version_;
     int64_t nextId_ = 1;

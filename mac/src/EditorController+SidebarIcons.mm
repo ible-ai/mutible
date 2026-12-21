@@ -74,6 +74,9 @@ static NSString *MCTipWithKey(NSString *name, NSString *commandId) {
     if (att.waitingCount > 0)
         for (TerminalView *t in [self controlTerminals])
             if ([att markForTerminal:t] == MCAttentionWaiting) { waiting = YES; break; }
+    if ([self conversationNumber] &&
+        [att markForPane:[self conversationNumber]] == MCAttentionWaiting)
+        waiting = YES;
     [self.sidebarHost.iconBar setDot:waiting forPanel:MCSidebarPanelAgents];
 }
 

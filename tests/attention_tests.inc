@@ -728,6 +728,38 @@ static void testAttentionBoard() {
         CHECK(b.nextWaiting({}, 2) == 0);
     }
 
+    GROUP("attention:panes");
+    {
+        Board b;
+        const int p = kFirstPane + 1;
+        CHECK(isPane(p) && !isPane(7) && !b.pane(7, Mark::Waiting, "", {}, 1));
+        const Attention::Session s{"s1", "", "/w"};
+        CHECK(!b.pane(p, Mark::None, "", s, 1) && b.paneFor("s1") == p && b.paneFor("") == 0);
+        CHECK(b.terminalFor("s1", "") == 0);        // no terminal to go to
+        CHECK(b.pane(p, Mark::Waiting, "ls", s, 2) && b.message(p) == "ls" && b.waitingCount() == 1);
+        CHECK(!b.pane(p, Mark::Waiting, "ls", s, 3));   // the same again
+        CHECK(!b.seen(p) && b.mark(p) == Mark::Waiting);   // looking does not answer
+        CHECK(b.pane(p, Mark::Waiting, "make", s, 3));  // the next request
+        CHECK(b.pane(p, Mark::None, "", s, 4) && b.waitingCount() == 0);
+        CHECK(b.pane(p, Mark::Done, "", s, 5) && b.mark(p) == Mark::Done);
+        CHECK(b.seen(p) && b.mark(p) == Mark::None && !b.seen(p));
+        CHECK(!b.pane(p, Mark::Done, "", s, 6) && b.mark(p) == Mark::None);   // seen stays seen
+        b.pane(p, Mark::None, "", s, 7);
+        CHECK(b.pane(p, Mark::Done, "", s, 8));         // another turn
+        // The same session waiting in a terminal, by its hook: once.
+        b.pane(p, Mark::Waiting, "", s, 9);
+        b.apply(3, Action::Waiting, "", s, 9);
+        CHECK(b.waitingCount() == 1 && b.terminalFor("s1", "") == 3 && b.paneFor("s1") == p);
+        b.apply(3, Action::Done, "", s, 10);
+        CHECK(b.waitingCount() == 1);
+        CHECK(b.nextWaiting({3, p}, 3) == p);
+        // Another conversation in the pane.
+        b.pane(p, Mark::None, "", {"s2", "", "/w"}, 11);
+        CHECK(b.paneFor("s1") == 0 && b.paneFor("s2") == p);
+        b.pane(p, Mark::Waiting, "", {"s2", "", "/w"}, 12);
+        CHECK(b.waitingCount() == 1 && b.forget(p) && b.waitingCount() == 0);
+    }
+
     GROUP("attention:session-roots");
     {
         std::vector<std::string> m{"/r/src/a.mm", "/r/.claude/worktrees/agent-1/src/a.mm",

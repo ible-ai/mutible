@@ -91,6 +91,14 @@ static NSString *Resolved(NSString *path) {
             [weakSelf showChangesToFile:path transcript:transcript name:name];
         };
         _panel.onOpenFolderInNewWindow = ^(NSString *path) { [weakSelf openFolderInNewWindow:path]; };
+        _panel.canOpenInConversation = ^BOOL(MCAgentWork *session) {
+            MCAgentWindow *s = weakSelf;
+            return s && [s->_host canOpenInConversation:session];
+        };
+        _panel.onOpenInConversation = ^(MCAgentWork *session) {
+            MCAgentWindow *s = weakSelf;
+            [s->_host openInConversation:session];
+        };
         _panel.onCompareWorktree = ^(NSString *path) { [weakSelf compareWorktreeAt:path]; };
         _panel.onTab = ^{
             MCAgentWindow *s = weakSelf;

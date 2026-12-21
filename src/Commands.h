@@ -49,14 +49,17 @@ namespace Commands {
 // anywhere else. NotTree is everywhere but the file tree, so Shift+Cmd+N
 // can be New Folder in the tree and New Window anywhere else.
 // Request is the Antigravity Conversation pane, or the comparison it opened,
-// while a permission request waits for the user there; the same places with
-// none waiting are "none of the others", so Cmd+Return and Cmd+Backspace
-// answer a request and nothing else.
-enum class When { Any, Editor, Terminal, Tree, Page, NotPage, NotPageOrTerminal, NotTree, Request };
+// while a permission request waits for the user there, so Cmd+Return and
+// Cmd+Backspace answer a request and nothing else. Conversation is that
+// pane whether one waits or not (the request's comparison only while it
+// does), so Cmd+. stops the agent there and is Quick Fix in the editor.
+enum class When {
+    Any, Editor, Terminal, Tree, Page, NotPage, NotPageOrTerminal, NotTree, Request, Conversation
+};
 // "anywhere", "the editor", "the terminal", "the file tree", "a web page or
 // a PDF", "anywhere but a web page or a PDF", "anywhere but a web page, a
 // PDF, or the terminal", "anywhere but the file tree", "the conversation
-// pane while a request waits"
+// pane while a request waits", "the conversation pane"
 const char* whenName(When w);
 // Can one key press be meant for both? Any meets everything, NotPage
 // everything but Page, NotPageOrTerminal everything but Page and Terminal,

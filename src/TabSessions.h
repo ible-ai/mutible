@@ -98,6 +98,16 @@ struct BrowserTab {
     bool archived = false;
 };
 
+// The conversation pane of a window (AcpPane.h): the session it had, so
+// that it is gone back to, and whether the pane showed. A pane shown with no
+// session had said nothing yet and comes back empty.
+struct Conversation {
+    std::string id, title;
+    std::string cwd;           // the session's folder, "" for the window's
+    bool shown = false;
+    bool empty() const { return id.empty() && !shown; }
+};
+
 // One folder's tabs, in tab order, with the one on show and the preview tab
 // (EditorTabs.h), -1 for none, and when it was last written (Unix seconds).
 struct Session {
@@ -130,6 +140,12 @@ struct Session {
     // shown last, which a mutible from before shows instead.
     std::vector<PageTab> pages;
     int activePage = -1;
+    Conversation conversation;
+    // Whether there is nothing in it worth keeping.
+    bool empty() const {
+        return tabs.empty() && pages.empty() && browser.empty() && treeFocus.empty() &&
+               conversation.empty();
+    }
 };
 
 // Every folder's, by its resolved path.
@@ -150,7 +166,7 @@ Sessions decode(const std::string &text);
 Session merged(const Session &mine, const std::vector<Session> &others);
 
 // `s` as the folder's session, written at `now`; a session with no tab
-// (and no page, browser tab or tree focus) removes the folder. Past `max` folders, those written longest ago go.
+// (and no page, browser tab, tree focus or conversation) removes the folder. Past `max` folders, those written longest ago go.
 void put(Sessions &all, const std::string &key, Session s, double now,
          size_t max = kMaxFolders);
 

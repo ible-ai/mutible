@@ -52,6 +52,8 @@ extern NSNotificationName const MCKeymapDidChangeNotification;
 // Whether a permission request of the agent waits for the user where the
 // keyboard is (Commands::When::Request).
 - (BOOL)askHasKeyboardAt:(NSResponder *)responder;
+// Whether the conversation pane has the keyboard (Commands::When::Conversation).
+- (BOOL)viewIsInConversation:(NSView *)view;
 @end
 
 @interface MCKeymap : NSObject

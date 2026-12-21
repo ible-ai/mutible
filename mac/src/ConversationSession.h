@@ -45,6 +45,26 @@ NS_ASSUME_NONNULL_BEGIN
 // (Acp::Pane::answer). NO, and nothing sent, when it is not the one waiting
 // any more. `reason`, with a denial, is the next prompt.
 - (BOOL)answer:(uint64_t)ask option:(const std::string &)optionId reason:(NSString *)reason;
+// ---- which conversation (Acp::Pane's rules, AcpPane.h)
+// The one the window had open, before anything starts; the agent starts
+// with wake, or with a prompt.
+- (void)restore:(const Acp::SavedSession &)saved;
+- (void)wake;
+// Both stop what the conversation on show does: ask first when the model's
+// switchWarning says something. They start the agent when none runs.
+- (void)newConversation;
+// The folder of new conversations and of listPast: the window's now.
+@property(nonatomic, copy) NSString *folder;
+- (void)open:(const Acp::SavedSession &)saved;
+// The folder's past conversations: the model's `past` says how it went.
+- (void)listPast;
+
+// ---- the mode and the other pickers
+- (void)pick:(const std::string &)pickerId value:(const std::string &)value;
+// Shift+Tab: the next mode, asked for a moment after the last press, so the
+// ones gone past are not turned on.
+- (BOOL)cycleMode;
+
 // Stops the running turn (session/cancel), or takes back a waiting prompt.
 - (void)cancel;
 // The window is closing: the agent is stopped and nothing more is said.

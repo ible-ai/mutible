@@ -109,6 +109,8 @@ NSArray<NSDictionary *> *ReadLog(NSString *path) {
 void AcpRenderingSteps(NSString *dir, NSString *live, NSString *command);
 // The files, lines and pictures that go with a message (AcpContext.mm).
 void AcpContextSteps(NSString *dir, NSString *live, NSString *command);
+// AcpSessions.mm: modes, past conversations, restarts and the dots.
+void AcpSessionSteps(NSString *dir, NSString *live, NSString *command);
 
 // The permission requests of the conversation pane (ConversationAsk.h), in a
 // window of their own, the stand-in asking what `Ask` writes for it.
@@ -857,9 +859,11 @@ MC_GUI_SUITE(acp) {
         // the header's menu.
         GCHECK(pane.agentButton.hidden && !pane.menuButton.hidden);
         NSMenu *menu = [pane agentMenu];
-        GCHECK(menu.numberOfItems == 1);
-        GCHECK_EQ_STR(menu.itemArray[0].title, @"Stop Antigravity");
-        [menu performActionForItemAtIndex:0];
+        GCHECK(menu.numberOfItems == 4);
+        GCHECK_EQ_STR(menu.itemArray[0].title, @"New Conversation");
+        GCHECK_EQ_STR(menu.itemArray[1].title, @"Open Past Conversation…");
+        GCHECK_EQ_STR(menu.itemArray.lastObject.title, @"Stop Antigravity");
+        [menu performActionForItemAtIndex:menu.numberOfItems - 1];
     });
     // The pane draws at most every 80 ms: wait for what it shows.
     MCGuiWait(@"the agent stops", 15, ^BOOL {
@@ -870,7 +874,7 @@ MC_GUI_SUITE(acp) {
         GCHECK_EQ_STR(pane.statusLabel.stringValue, @"Antigravity stopped. Send a message to start it again.");
         GCHECK(kill(firstPid, 0) != 0);
         GCHECK_EQ_STR(pane.agentButton.title, @"Start");
-        GCHECK(pane.menuButton.hidden);
+        GCHECK(!pane.menuButton.hidden && [pane agentMenu].numberOfItems == 2);
         GCHECK([Shown() containsString:@"Hello from the stand-in."]);
         // The key with the keyboard in the pane hides it; again, it shows.
         [pane focusComposer];
@@ -878,7 +882,8 @@ MC_GUI_SUITE(acp) {
         GCHECK(pane.hidden && ![w conversationShown]);
         GCHECK(MCGuiPressKey(w.window, 34, kCtrlCmd));
         GCHECK(!pane.hidden && w.window.firstResponder == pane.composer);
-        // A message starts it again, below what was said.
+        // A message starts it again, and the conversation goes on in the
+        // new process, below what was said.
         pane.composer.string = @"again";
         [pane sendPressed:nil];
     });
@@ -937,6 +942,7 @@ MC_GUI_SUITE(acp) {
     AcpPermissionSteps(dir, live);
     AcpRenderingSteps(dir, live, liveAgent);
     AcpContextSteps(dir, live, liveAgent);
+    AcpSessionSteps(dir, live, liveAgent);
 
     MCGuiStep(@"cleared away", ^{
         [[NSFileManager defaultManager] removeItemAtPath:dir error:nil];

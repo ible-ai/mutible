@@ -8,6 +8,7 @@
 #import "EditorPage.h"
 #import "AgentTaskBar.h"
 
+@class MCAgentWork;
 @class MCAgentModel, MCAgentsPanel, MCAgentTaskSession, MCAgentWorktree, MCComparison, MCPickerPopup, MCTermLink,
     TerminalView;
 
@@ -23,6 +24,9 @@
 - (TerminalView *)newTerminalForAgentIn:(NSString *)dir beside:(BOOL)beside;
 - (void)showStatusNote:(NSString *)note;
 - (void)focusEditor:(id)sender;
+// Open in Conversation, for a session of the harness its pane talks to.
+- (BOOL)canOpenInConversation:(MCAgentWork *)session;
+- (void)openInConversation:(MCAgentWork *)session;
 - (void)agentWorktreesChanged;                        // the tree's labels again
 // A window over SSH: its worktrees would be this Mac's at the host's
 // paths, so Compare with Main is refused there with a note.

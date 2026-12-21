@@ -9,7 +9,8 @@
 //   - Terminal > Next Waiting Terminal (Ctrl+Cmd+W), which brings the next
 //     one forward, its window, its tab and the keyboard.
 // Typing in a terminal clears its mark, and a closed terminal is forgotten
-// (Terminal.h's notifications). Which Claude Code session runs in which
+// (Terminal.h's notifications). A window's conversation pane is on the board
+// too, counted by the badge and gone to by Next Waiting. Which Claude Code session runs in which
 // terminal is kept too (R7.4), for the Agents panel's Show Terminal and for
 // the session's own roots when a path in the output is clicked.
 #import <Cocoa/Cocoa.h>
@@ -29,6 +30,17 @@ typedef NS_ENUM(NSInteger, MCAttentionMark) {
 
 @interface MCTerminalAttention : NSObject
 + (instancetype)shared;
+
+// ---- the conversation panes (ConversationPane.h), which say their own
+// state, by a number each window's pane takes once.
+- (NSInteger)takePaneNumber;
+- (void)pane:(NSInteger)pane is:(MCAttentionMark)mark message:(NSString *)message
+     session:(NSString *)sessionId cwd:(NSString *)cwd;
+- (void)paneSeen:(NSInteger)pane;     // the user looks at it: a done mark goes
+- (void)paneClosed:(NSInteger)pane;
+- (MCAttentionMark)markForPane:(NSInteger)pane;
+// The pane a session is open in, 0 for none.
+- (NSInteger)paneForSession:(NSString *)sessionId;
 
 // A `notify` request's arguments (ControlProtocol.h's table: terminal,
 // state, message, event, session_id, transcript_path, cwd, tool) for
@@ -59,6 +71,6 @@ TerminalView *MCNextWaitingTerminal(void);
 // Brings `terminal` forward: its window, its tab (the dock shown if hidden)
 // and the keyboard. NO when no window has it.
 BOOL MCRevealTerminal(TerminalView *terminal);
-// Ctrl+Cmd+W: MCRevealTerminal(MCNextWaitingTerminal()), or a beep and a
-// status note when nothing is waiting.
+// Ctrl+Cmd+W: the next one waiting, a terminal or a window's conversation
+// pane, or a beep and a status note when nothing is.
 void MCJumpToNextWaitingTerminal(void);

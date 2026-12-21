@@ -794,9 +794,8 @@ decided). PR 2 is the bare pane:
 - **The setting** `agent.conversation-sandbox` (off by default; the
   owner's decision 9): `--sandbox` after `acp` (AgentHarness::
   acpSandboxArguments).
-- **Not yet** (later PRs): Cmd+Period, modes and models, past sessions, the
-  dots from the client, the idle stop, Cmd+W closing the pane, the
-  pane's own width.
+- **Not built**: the idle stop, and the pane's own width (it shares the
+  browser's `browserFraction`).
 - Checked by `acp-pane:*` and the `acp` suite (a window of its own: the
   item and key, the item under Claude Code, the key opening the pane in
   the browser's place with the composer focused, the stand-in
@@ -977,6 +976,69 @@ decided). PR 2 is the bare pane:
   keeps them together, so what is copied holds no joiners.
 - **Trap**: a text view that takes no pictures leaves Edit > Paste off
   for one, so `validateUserInterfaceItem:` answers for it.
+
+### Its modes and past conversations (PR 6 of the plan, 2026-12-21)
+
+- **Core** `AcpModes.{h,cpp}` (`acp-modes:*`): `pickersOf` makes the row
+  under the box from what the session offers, the mode first (from
+  `modes`; the "mode" option agy also sends is the same thing and is left
+  out), then each select of `configOptions`. The `models` list is unstable
+  and not used. `modeAsks` says whether a mode always asks: only ids known
+  to (default, normal, ask, plan, manual, read-only) whose words do not
+  say otherwise, so a mode nobody knows stands out.
+- **The mode on show is the agent's**, never the one asked for: a pick
+  reads "Default → Plan" until the agent has answered, and stands out if
+  either does not ask. Shift+Tab waits 0.35 s before it sends
+  (`cycleMode`, `sendPicks`), so the modes passed on the way to Plan are
+  never turned on. A prompt sent meanwhile waits for the picks, and is
+  "Not sent." when one is refused.
+- **The mode remembered** (the owner's decision 8) is per harness, in the
+  defaults (`conversationMode.<name>`), written only by a pick the agent
+  took. It is set after session/new and before the first prompt; one no
+  longer offered is left alone, so the agent's default holds. The agent's
+  own change is said in the conversation and not remembered. A session
+  opened again keeps the mode the agent gives it.
+- **Going to another conversation** (`newConversation`, `openPast`):
+  `switchWarning` says what would be lost (a turn, a message not sent, a
+  waiting request) and the Mac asks. The turn is then cancelled, the new
+  session/new or session/load goes to the same process, and prompts wait
+  for it. Updates of the session left are dropped. session/close is not
+  sent: agy names the ability, but no recording has it, so what it does to
+  the saved session is not known.
+- **Open Past Conversation…** is session/list for the window's folder in
+  the palette (`MCPalettePick`). None, a failure, and an agent without the
+  ability are said in the palette's empty line. A session another window
+  has goes to that window.
+- **After a restart** `TabSessions::Conversation` (id, title, folder,
+  shown) is in the folder's session and in each window's record. The pane
+  comes back with the title and no agent: an agent is a process a window,
+  about a second and its memory each, and most windows brought back are
+  not talked to. The box getting the keyboard, or a message, starts it
+  (`wake`). It opens the session with session/load, which replays the
+  rows; session/resume is for the agent stopped or ended while the pane
+  still has them. A session refused is a new one with a notice.
+- **One window a conversation**: a second window on the folder leaves it
+  to the one that has it (`WindowWithSession`), since two processes would
+  write one session. Open in Conversation is off while a session is
+  running in a terminal for the same reason.
+- **The dots**: the pane is a place of its own on `Attention::Board`
+  (numbers from `kFirstPane`), told by `conversationChanged` from
+  `Pane::news`. The agent's process is given no `MUTIBLE_TERMINAL_ID`,
+  `MUTIBLE_PID`, or `MUTIBLE_NONCE` (a mutible started in a mutible's
+  terminal has them), so an installed hook in it finds no tab and says
+  nothing. A session that is in both (a hook's terminal and the pane)
+  counts once, and its Agents row takes the pane's.
+- **Command+W** hides the pane, as it closes the browser with its last
+  tab, and the agent goes on; it never reaches an editor tab.
+- Checked by `acp-modes:*`, `acp-sessions:*`, `attention:panes`, the `acp`
+  suite's `AcpSessionSteps` (`AcpSessions.mm`), and Open in Conversation
+  in `agents`.
+- **Trap**: agy answers session/set_mode with `{}` and says the mode in an
+  update after it, and it may have changed the mode itself meanwhile: an
+  answer must not hide a mode that does not ask.
+- **Trap**: the first tab a window shows writes the folder's session again,
+  so whatever is brought back after `restoreSession` must be read before
+  it (`recallConversationFromSession`), or it is saved as gone.
 
 ## The Claude Code IDE link (Mac, agent.ide-link)
 
@@ -1353,6 +1415,8 @@ text is in place in its section.
 - The Antigravity Conversation pane: Trap: a scroll view given a background loses its own layer's border when AppKit next displays it, so the box's border is a view over it.
 - The Antigravity Conversation pane: Trap: TextKit breaks a line between an attachment and the word after it; the layout manager's delegate keeps a chip's icon with its name.
 - The Antigravity Conversation pane: Trap: a text view that takes no pictures leaves Edit > Paste off for one, so `validateUserInterfaceItem:` answers for it.
+- The Antigravity Conversation pane: Trap: agy answers session/set_mode with `{}` and says the mode in an update after it; an answer must not hide a mode that does not ask.
+- The Antigravity Conversation pane: Trap: the first tab a window shows writes the folder's session again, so whatever is brought back after `restoreSession` must be read before it.
 - The waiting dots with Antigravity: Trap: agy has no hook event for a permission prompt, and Stop carries no reply, so with agy a session at a permission prompt shows no dot and a turn that ends by asking in prose shows done; say so wherever the dots are offered for it.
 - The plan usage forecast (Mac, A13, 2026-11-18): Trap: the status line runs every few seconds, so `mutible statusline` is handled before the command line's parse and reads no more than the last 512 bytes of its log.
 - The agent workspace (Mac): Trap: two attributed strings with text blocks never compare equal unless they hold the same `NSTextBlock` objects, so compare the data a part was made from, not its text.

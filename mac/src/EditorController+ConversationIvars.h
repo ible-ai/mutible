@@ -5,6 +5,8 @@
 #pragma once
 #import "EditorController+Private.h"
 
+#include "TabSessions.h"
+
 @class MCConversationSession, MCConversationPane, MCConversationAsk, MCConversationContext;
 
 @interface EditorController () {
@@ -26,5 +28,11 @@
     NSMapTable<NSString *, MCComparison *> *_conversationChanges;
     // A look at the asked edit's file is on its way (askedFilesMayHaveChanged).
     BOOL _askLookScheduled;
+    // The conversation as the window's session keeps it: what was brought
+    // back until the pane is made, then what was last saved.
+    TabSessions::Conversation _conversationRecord;
+    BOOL _conversationRecalled;      // read, and not put back yet
+    NSInteger _conversationNumber;   // on the attention board (TerminalAttention.h); 0 until made
+    BOOL _pastWanted;                // Open Past Conversation… waits for the agent's list
 }
 @end

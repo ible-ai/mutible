@@ -50,14 +50,18 @@ static NSString *KeyOf(id item) {
     return @"";
 }
 
-// A session's state: its terminal's mark when the hooks gave one (the tab's
-// dot), else what its transcript says (AgentView::rowState).
+// A session's state: its conversation pane's, or its terminal's mark when
+// the hooks gave one (the tab's dot), else what its transcript says (AgentView::rowState).
 static AgentView::RowState StateOf(MCAgentWork *s, NSDate *now) {
     int mark = 0;
     if (s.depth == 0) {
         MCTerminalAttention *att = [MCTerminalAttention shared];
-        TerminalView *term = [att terminalForSession:s.sessionId transcript:s.transcript];
-        const MCAttentionMark m = term ? [att markForTerminal:term] : MCAttentionNone;
+        // A conversation pane says its own state, before any hook's.
+        const NSInteger pane = [att paneForSession:s.sessionId];
+        TerminalView *term = pane ? nil : [att terminalForSession:s.sessionId transcript:s.transcript];
+        const MCAttentionMark m = pane   ? [att markForPane:pane]
+                                  : term ? [att markForTerminal:term]
+                                         : MCAttentionNone;
         mark = m == MCAttentionWaiting ? 1 : m == MCAttentionDone ? 2 : 0;
     }
     return AgentView::rowState([s runningAt:now], mark, (int)s.depth);
@@ -739,6 +743,19 @@ static NSString *TaskDetailOf(MCAgentTask *t, NSDate *now) {
         __weak TerminalView *weakTerm = term;
         if (term)
             [self item:@"Show Terminal" in:m run:^{ MCRevealTerminal(weakTerm); }];
+        // A session of the harness the pane talks to. One that is busy
+        // elsewhere (a terminal) would be written by two at once.
+        if (s.depth == 0 && s.sessionId.length && self.canOpenInConversation &&
+            self.canOpenInConversation(s)) {
+            const BOOL here = [[MCTerminalAttention shared] paneForSession:s.sessionId] != 0;
+            NSMenuItem *open = [self item:here ? @"Show Conversation" : @"Open in Conversation" in:m
+                                      run:^{
+                MCAgentsPanel *p = weakSelf;
+                if (p.onOpenInConversation) p.onOpenInConversation(s);
+            }];
+            open.enabled = here || ![s runningAt:[NSDate date]];
+            if (!open.enabled) open.toolTip = @"It is at work elsewhere, or was in the last two minutes.";
+        }
         if (s.worktreePath.length && [fm fileExistsAtPath:s.worktreePath])
             [self item:@"Compare with Main…" in:m run:^{
                 MCAgentsPanel *p = weakSelf;

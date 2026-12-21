@@ -16,7 +16,7 @@ Everything received goes to <log>, one JSON object a line; a line that is
 not the method the recording expects is logged with "mismatch".
 
 --live answers as an agent would, for the conversation pane's checks, in
-the shapes agy 1.6.1 sent: initialize, then session/new (refused with ACP's
+the shapes agy 1.6.1 sent: initialize, then a session (refused with ACP's
 auth_required -32000 under --auth-fails), then for each prompt by its words:
   "stream": a chunk "Hello", then, once <dir>/go exists (the suite has seen
             the first chunk), a read tool call that completes, the rest of
@@ -45,7 +45,22 @@ and plays its steps in order, then end_turn. Each step is
 when not), and <dir>/commands.json the availableCommands it says once its
 session is made.
 
-It writes its pid to <dir>/pid, logs what it gets to <dir>/live.jsonl, and
+Its sessions are "live-1", "live-2" and on, each kept with what was said in
+it in <dir>/sessions.json, so another process of it can go back to one:
+session/load replays it as agy does (the prompts, the messages and finished
+calls, then the answer) and session/resume does not; one not in the file is
+refused. session/list answers a folder's, those that had a prompt.
+<dir>/setup.json, when there, is {"modes": ..., "configOptions": ...}, what
+a session's answer offers besides its id; session/set_mode answers {} and
+says the mode after it (agy's order), a session gone back to is in its
+default mode again, and session/set_config_option answers the whole list.
+<dir>/sessioncaps.json, when there, is its sessionCapabilities (agy's list,
+load and resume when not).
+<dir>/refuse.json, {"method": "message"}, has requests refused, and while
+<dir>/hold exists, holding a method's name, that method is not answered.
+
+It writes its pid to <dir>/pid, the names of the MUTIBLE_* variables it was
+given to <dir>/env.txt, logs what it gets to <dir>/live.jsonl, and
 exits when its stdin closes (or on SIGTERM, as any process does).
 """
 import json
@@ -57,10 +72,49 @@ import time
 def live(folder, auth_fails):
     with open(os.path.join(folder, "pid"), "w") as f:
         f.write(str(os.getpid()))
+    with open(os.path.join(folder, "env.txt"), "w") as f:
+        f.write(" ".join(sorted(k for k in os.environ if k.startswith("MUTIBLE_"))))
     log = open(os.path.join(folder, "live.jsonl"), "a", encoding="utf-8")
     go = os.path.join(folder, "go")
     out = sys.stdout
-    sid = "live-1"
+    sid = ""
+    store = os.path.join(folder, "sessions.json")
+    default_mode = mode = ""
+
+    def told(name, other):
+        path = os.path.join(folder, name)
+        if not os.path.exists(path):
+            return other
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+
+    def sessions():
+        return told("sessions.json", {})
+
+    def keep(change):
+        """The session as the file has it, changed."""
+        all_of = sessions()
+        s = all_of.setdefault(sid, {"cwd": "", "title": "", "history": []})
+        change(s)
+        s["updatedAt"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        with open(store + ".new", "w", encoding="utf-8") as f:
+            json.dump(all_of, f)
+        os.replace(store + ".new", store)
+
+    def setup():
+        """What a session's answer offers, in the mode it is in."""
+        r = {"sessionId": sid}
+        r.update(told("setup.json", {}))
+        if "modes" in r:
+            r["modes"]["currentModeId"] = mode or r["modes"]["currentModeId"]
+        for o in r.get("configOptions", []):
+            if o["id"] in chosen:
+                o["currentValue"] = chosen[o["id"]]
+            if o["id"] == "mode" and mode:
+                o["currentValue"] = mode
+        return r
+
+    chosen = {}      # option id -> the value set
 
     def send(msg):
         msg = dict(msg)
@@ -69,6 +123,10 @@ def live(folder, auth_fails):
         out.flush()
 
     def update(u):
+        if u["sessionUpdate"] in ("agent_message_chunk", "tool_call"):
+            keep(lambda s: s["history"].append(u))
+        if u["sessionUpdate"] == "session_info_update":
+            keep(lambda s: s.update(title=u.get("title", "")))
         send({"method": "session/update", "params": {"sessionId": sid, "update": u}})
 
     def chunk(text):
@@ -115,13 +173,6 @@ def live(folder, auth_fails):
                                         "text": text.replace("%d", str(i)) if "many" in s else text}})
         return result
 
-    def told(name, other):
-        path = os.path.join(folder, name)
-        if not os.path.exists(path):
-            return other
-        with open(path, encoding="utf-8") as f:
-            return json.load(f)
-
     asked = {}       # request id -> its tool call, waiting for an answer
     asks = 0
     asking = None    # the id of the prompt that asked, and whether any was denied
@@ -138,22 +189,62 @@ def live(folder, auth_fails):
         log.flush()
         method = msg.get("method")
         mid = msg.get("id")
+        hold = os.path.join(folder, "hold")
+        for _ in range(3000):
+            if not os.path.exists(hold) or open(hold).read().strip() != method:
+                break
+            time.sleep(0.01)
+        refused = told("refuse.json", {})
+        if method in refused:
+            send({"id": mid, "error": {"code": -32603, "message": refused[method]}})
+            continue
         if method == "initialize":
             send({"id": mid, "result": {
                 "protocolVersion": 1,
                 "agentCapabilities": {"loadSession": True,
-                                      "promptCapabilities": told("caps.json", {"embeddedContext": True})},
+                                      "promptCapabilities": told("caps.json", {"embeddedContext": True}),
+                                      "sessionCapabilities": told("sessioncaps.json", {
+                                          "list": {}, "load": {}, "resume": {}})},
                 "agentInfo": {"name": "Stand-in ACP Server", "version": "0.1"},
                 "authMethods": [{"id": "oauth-personal", "name": "Log in with Google"}]}})
+        elif auth_fails:
+            send({"id": mid, "error": {"code": -32000, "message": "Authentication required"}})
         elif method == "session/new":
-            if auth_fails:
-                send({"id": mid, "error": {"code": -32000, "message": "Authentication required"}})
-            else:
-                send({"id": mid, "result": {"sessionId": sid}})
-                commands = told("commands.json", [])
-                if commands:
-                    update({"sessionUpdate": "available_commands_update", "availableCommands": commands})
+            made = len(sessions()) + 1
+            sid, mode, chosen = "live-%d" % made, default_mode, {}
+            keep(lambda s: s.update(cwd=msg["params"]["cwd"]))
+            send({"id": mid, "result": setup()})
+            commands = told("commands.json", [])
+            if commands:
+                update({"sessionUpdate": "available_commands_update", "availableCommands": commands})
+        elif method in ("session/load", "session/resume"):
+            wanted = msg["params"]["sessionId"]
+            if wanted not in sessions():
+                send({"id": mid, "error": {"code": -32603, "message": "session not found"}})
+                continue
+            sid, mode, chosen = wanted, default_mode, {}
+            if method == "session/load":
+                for u in sessions()[sid]["history"]:
+                    send({"method": "session/update", "params": {"sessionId": sid, "update": u}})
+            send({"id": mid, "result": setup()})
+        elif method == "session/list":
+            cwd = msg["params"].get("cwd")
+            send({"id": mid, "result": {"sessions": [
+                {"sessionId": k, "cwd": s["cwd"], "title": s["title"], "updatedAt": s["updatedAt"]}
+                for k, s in sessions().items() if s["history"] and cwd in (None, s["cwd"])]}})
+        elif method == "session/set_mode":
+            mode = msg["params"]["modeId"]
+            send({"id": mid, "result": {}})
+            update({"sessionUpdate": "current_mode_update", "currentModeId": mode})
+            update({"sessionUpdate": "config_option_update", "configOptions": setup().get("configOptions", [])})
+        elif method == "session/set_config_option":
+            chosen[msg["params"]["configId"]] = msg["params"]["value"]
+            send({"id": mid, "result": {"configOptions": setup().get("configOptions", [])}})
         elif method == "session/prompt":
+            sid = msg["params"]["sessionId"]
+            keep(lambda s: s["history"].append({"sessionUpdate": "user_message_chunk", "content": {
+                "type": "text", "text": " ".join(b["text"] for b in msg["params"]["prompt"]
+                                                 if b["type"] == "text")}}))
             text = " ".join(b["text"] for b in msg["params"]["prompt"] if b["type"] == "text")
             script = os.path.join(folder, "play.json")
             if os.path.exists(script):

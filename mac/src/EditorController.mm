@@ -167,6 +167,7 @@ MC_TAB_PROPERTY(BOOL, diffIsCommit, setDiffIsCommit)
     [self checkExternalChange];
     if (self.gitPanelVisible) [self.gitPanel refresh];
     [_agents windowBecameKey];
+    [self conversationLookedAt];
     [self askedFilesMayHaveChanged];
 }
 // Another window or another app (editor.auto-save = focus-change).
@@ -227,7 +228,7 @@ MC_TAB_PROPERTY(BOOL, diffIsCommit, setDiffIsCommit)
     if (item.action == @selector(closeFocused:)) {
         static NSString *const titles[] = {@"Close Window", @"Close Terminal",
                                            @"Close Browser", @"Close Tab",
-                                           @"Close Problems"};
+                                           @"Close Problems", @"Hide Conversation"};
         item.title = titles[[self focusedCloseTarget]];
         return YES;
     }
@@ -268,6 +269,10 @@ MC_TAB_PROPERTY(BOOL, diffIsCommit, setDiffIsCommit)
     }
     if (item.action == @selector(allowAgentRequest:) || item.action == @selector(denyAgentRequest:))
         return [self validateAskCommand:item];
+    if (item.action == @selector(stopAgentTurn:))
+        return [self conversationHasKeyboard] || [self askHasKeyboardAt:self.window.firstResponder];
+    if (item.action == @selector(newConversation:) || item.action == @selector(openPastConversation:))
+        return MCConversationAvailable();
     if (item.action == @selector(toggleFindMatchCase:)) {
         item.state = _editorFind.matchCase ? NSControlStateValueOn : NSControlStateValueOff;
         return YES;

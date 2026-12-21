@@ -12222,6 +12222,7 @@ int main() {
     testAntigravityReview();
     testAcp();
     testAcpPane();
+    testAcpPaneSessions();
     testAcpAsk();
     testAcpRows();
     testAcpContext();

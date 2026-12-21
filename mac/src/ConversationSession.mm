@@ -2,6 +2,7 @@
 #import "ConversationSession.h"
 #import "AcpProcess.h"
 #import "AppSettings.h"
+#import "TreeDetails.h"   // MCAppDefaults
 
 #include "AgentHarness.h"
 #include "Settings.h"
@@ -21,6 +22,16 @@ static NSMutableSet<MCAcpProcess *> *EndingProcesses(void) {
     return set;
 }
 
+// The last mode the user picked, for every window's next conversation, by
+// harness: another one's modes have other names.
+static NSString *ModeKey(void) {
+    const AgentHarness::Kind kind = [AppSettings shared].settings.agentKind();
+    return [@"conversationMode." stringByAppendingString:CSNS(AgentHarness::info(kind).name)];
+}
+
+// How long after a Shift+Tab the mode it came to is asked for.
+static const NSTimeInterval kCycleSettles = 0.35;
+
 @implementation MCConversationSession {
     NSString *_folder;
     std::unique_ptr<Acp::Pane> _pane;
@@ -37,6 +48,12 @@ static NSMutableSet<MCAcpProcess *> *EndingProcesses(void) {
             [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"";
         _pane = std::make_unique<Acp::Pane>(_folder.UTF8String ?: "", version.UTF8String ?: "");
         _launchLine = @"";
+        _pane->setModeMemory(
+            [] {
+                NSString *m = [MCAppDefaults() stringForKey:ModeKey()];
+                return std::string(m.UTF8String ?: "");
+            },
+            [](const std::string &mode) { [MCAppDefaults() setObject:CSNS(mode) forKey:ModeKey()]; });
     }
     return self;
 }
@@ -108,7 +125,79 @@ static NSMutableSet<MCAcpProcess *> *EndingProcesses(void) {
     if (!p || p != _process) return;
     _process = nil;
     _pane->exited(status, tail.UTF8String ?: "");
+    // A conversation asked for while the last process was ending.
+    [self startIfNeeded];
     [self changed];
+}
+
+- (void)startIfNeeded {
+    if (_pane->needsProcess()) [self start];
+}
+
+// What the pane gave to write, a process for it, and a drawing.
+- (void)went:(const std::vector<std::string> &)lines {
+    [self send:lines];
+    [self startIfNeeded];
+    [self changed];
+}
+
+- (void)restore:(const Acp::SavedSession &)saved {
+    _pane->restore(saved);
+    [self changed];
+}
+
+- (void)wake {
+    if (_closed || _process || _pane->state() != Acp::Pane::State::Idle) return;
+    _pane->wake();
+    [self went:{}];
+}
+
+- (NSString *)folder { return _folder; }
+- (void)setFolder:(NSString *)folder {
+    if (!folder.length || [folder isEqualToString:_folder]) return;
+    _folder = [folder copy];
+    _pane->setFolder(_folder.UTF8String ?: "");
+}
+
+- (void)newConversation {
+    if (_closed) return;
+    std::vector<std::string> lines;
+    _pane->newConversation(lines);
+    [self went:lines];
+}
+
+- (void)open:(const Acp::SavedSession &)saved {
+    if (_closed) return;
+    std::vector<std::string> lines;
+    _pane->openPast(saved, lines);
+    [self went:lines];
+}
+
+- (void)listPast {
+    if (_closed) return;
+    std::vector<std::string> lines;
+    _pane->listPast(lines);
+    [self went:lines];
+}
+
+- (void)pick:(const std::string &)pickerId value:(const std::string &)value {
+    if (_closed) return;
+    std::vector<std::string> lines;
+    _pane->pick(pickerId, value, lines);
+    [self went:lines];
+}
+
+- (BOOL)cycleMode {
+    if (_closed || !_pane->cycleMode()) return NO;
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(sendPicks) object:nil];
+    [self performSelector:@selector(sendPicks) withObject:nil afterDelay:kCycleSettles
+                  inModes:@[NSRunLoopCommonModes]];
+    [self changed];
+    return YES;
+}
+
+- (void)sendPicks {
+    if (!_closed) [self went:_pane->sendPicks()];
 }
 
 - (void)stopProcess {
@@ -138,9 +227,7 @@ static NSMutableSet<MCAcpProcess *> *EndingProcesses(void) {
     if (_closed) return NO;
     std::vector<std::string> lines;
     if (!_pane->submit(text.UTF8String ?: "", chips, lines)) return NO;
-    [self send:lines];
-    if (_pane->needsProcess()) [self start];
-    [self changed];
+    [self went:lines];
     return YES;
 }
 
@@ -162,6 +249,7 @@ static NSMutableSet<MCAcpProcess *> *EndingProcesses(void) {
 - (void)close {
     if (_closed) return;
     _closed = YES;
+    [NSObject cancelPreviousPerformRequestsWithTarget:self];
     self.onChange = nil;
     MCAcpProcess *p = _process;
     _process = nil;

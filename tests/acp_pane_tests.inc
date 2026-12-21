@@ -356,8 +356,11 @@ static void testAcpPane() {
             p.receive("{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"sessionId\":\"s2\"}}");
         CHECK(out.size() == 1 && out[0].find("second") != std::string::npos);
         rows = p.rows();
-        CHECK(rows.size() == 4 && rows[0].text == "first" && rows[3].text == "second" &&
-              rows[3].kind == PaneRow::Kind::User && !rows[3].pending);
+        // This agent can go back to nothing, which is said.
+        CHECK(rows.size() == 5 && rows[0].text == "first" && rows[4].text == "second" &&
+              rows[4].kind == PaneRow::Kind::User && !rows[4].pending &&
+              rows[3].text == "Antigravity cannot go back to the conversation above, so this is a "
+                              "new one.");
         CHECK(p.sessionId() == "s2" && p.state() == S::Running);
         // The user stops it mid-turn: no failure, "Stopped." in place.
         p.stopping();
@@ -405,5 +408,618 @@ static void testAcpPane() {
         std::vector<SettingsError> errs;
         parseSettings("agent.conversation-sandbox = maybe\n", &errs);
         CHECK(errs.size() == 1);
+    }
+}
+
+// Modes, the other pickers, past conversations and restarts (the sessions
+// step). The stand-in's lines are agy's shapes; the recordings are replayed
+// where agy was recorded doing the same.
+namespace {
+
+struct Talk {   // a pane and what it wrote, answered by hand
+    Acp::Pane pane{"/work"};
+    std::vector<Json> wrote;
+    std::string remembered;
+    std::vector<std::string> kept;     // what was written to the memory, in order
+    void take(const std::vector<std::string> &lines) {
+        for (const std::string &l : lines) {
+            Json j;
+            Json::parse(l, j);
+            wrote.push_back(j);
+        }
+    }
+    Talk() {
+        pane.setModeMemory([this] { return remembered; },
+                           [this](const std::string &m) { kept.push_back(remembered = m); });
+    }
+    // The last request of that method, null when none.
+    Json last(const std::string &method) const {
+        for (size_t i = wrote.size(); i-- > 0;)
+            if (wrote[i]["method"].asString() == method) return wrote[i];
+        return Json();
+    }
+    size_t count(const std::string &method) const {
+        size_t n = 0;
+        for (const Json &j : wrote) n += j["method"].asString() == method;
+        return n;
+    }
+    void answer(const std::string &method, const Json &result) {
+        take(pane.receive(Json::object({{"jsonrpc", "2.0"},
+                                        {"id", last(method)["id"]},
+                                        {"result", result}})
+                              .dump()));
+    }
+    void refuse(const std::string &method, const std::string &message, int code = -32603) {
+        take(pane.receive(
+            Json::object({{"jsonrpc", "2.0"},
+                          {"id", last(method)["id"]},
+                          {"error", Json::object({{"code", code}, {"message", message}})}})
+                .dump()));
+    }
+    void update(const std::string &sid, Json u) {
+        take(pane.receive(Json::object({{"jsonrpc", "2.0"},
+                                        {"method", "session/update"},
+                                        {"params", Json::object({{"sessionId", sid},
+                                                                 {"update", std::move(u)}})}})
+                              .dump()));
+    }
+    void start(const std::string &caps = "{\"loadSession\":true,\"sessionCapabilities\":"
+                                         "{\"list\":{},\"resume\":{},\"load\":{}}}") {
+        take(pane.started(kPaneAgy));
+        Json c;
+        Json::parse(caps, c);
+        answer("initialize",
+               Json::object({{"protocolVersion", 1}, {"agentCapabilities", c}}));
+    }
+    std::vector<std::string> send;
+    bool say(const std::string &text) {
+        std::vector<std::string> out;
+        const bool ok = pane.submit(text, out);
+        take(out);
+        return ok;
+    }
+    void endTurn(const std::string &why = "end_turn") {
+        answer("session/prompt", Json::object({{"stopReason", why}}));
+    }
+    const Acp::Picker mode() const {
+        for (const Acp::Picker &p : pane.pickers())
+            if (p.isMode) return p;
+        return {};
+    }
+    std::string lastRow() const {
+        const std::vector<Acp::PaneRow> r = pane.rows();
+        return r.empty() ? "" : r.back().text;
+    }
+};
+
+// What session/new answers: agy's own four modes, one of them on.
+Json setupWith(const std::string &sid, const std::string &mode, bool withoutAuto = false) {
+    Json r;
+    for (const Json &row : agyReviewFixture("acp/read-edit.jsonl"))
+        if (row["msg"]["result"]["modes"].isObject()) {
+            r = row["msg"]["result"];
+            break;
+        }
+    Json modes = r["modes"], kept = Json::array();
+    for (const Json &m : modes["availableModes"].elements())
+        if (!withoutAuto || m["id"].asString() != "auto") kept.push(m);
+    modes.set("availableModes", kept);
+    modes.set("currentModeId", mode);
+    r.set("modes", modes);
+    r.set("sessionId", sid);
+    Json options = Json::array();
+    for (Json o : r["configOptions"].elements()) {
+        if (o["category"].asString() == "mode") o.set("currentValue", mode);
+        options.push(o);
+    }
+    r.set("configOptions", options);
+    return r;
+}
+
+}  // namespace
+
+static void testAcpPaneSessions() {
+    using namespace Acp;
+    using S = Pane::State;
+    using L = PastList::State;
+
+    GROUP("acp-modes:asks");
+    {
+        auto asks = [](const char *id, const char *said) {
+            return modeAsks({id, id, said});
+        };
+        // agy's four, in its own words.
+        const Json setup = setupWith("s", "default");
+        std::vector<std::string> loose;
+        for (const Json &m : setup["modes"]["availableModes"].elements())
+            if (!modeAsks({m["id"].asString(), m["name"].asString(), m["description"].asString()}))
+                loose.push_back(m["id"].asString());
+        CHECK((loose == std::vector<std::string>{"accept-edits", "auto"}));
+        // Any other mode is not believed to ask, whatever it says.
+        CHECK(!asks("bypassPermissions", "Asks nothing") && !asks("turbo", "") &&
+              !asks("careful", "Always asks"));
+        CHECK(asks("read-only", "") && asks("Plan", "Reads only"));
+        // A usual name whose words say otherwise.
+        CHECK(!asks("default", "Runs commands without asking") && !asks("ask", "Never ask"));
+    }
+
+    GROUP("acp-modes:pickers");
+    {
+        Conversation c("s", "/work");
+        CHECK(pickersOf(c).empty() && modeOf(c).empty());
+        c.applySetup(setupWith("s", "plan"));
+        std::vector<Picker> p = pickersOf(c);
+        // The option "mode" is not shown a second time, and `models` not at all.
+        CHECK(p.size() == 3);
+        if (p.size() == 3) {
+            CHECK(p[0].isMode && p[0].fromModes && p[0].name == "Mode" &&
+                  p[0].currentName == "Plan" && !p[0].standsOut && p[0].choices.size() == 4);
+            CHECK(p[1].id == "model" && p[1].name == "Model" &&
+                  p[1].currentName == "Gemini Helium" && !p[1].standsOut);
+            CHECK(p[2].id == "thought_level" && p[2].currentName == "High");
+            CHECK(nextValue(p[0], "plan") == "default" && nextValue(p[0], "default") == "accept-edits" &&
+                  nextValue(p[0], "gone") == "default" && nextValue(Picker(), "x").empty());
+        }
+        // An agent with only the option.
+        Json only = Json::object({{"configOptions", setupWith("s", "auto")["configOptions"]}});
+        Conversation d("s", "/work");
+        d.applySetup(only);
+        p = pickersOf(d);
+        CHECK(p.size() == 3 && p[0].isMode && !p[0].fromModes && p[0].id == "mode" &&
+              p[0].currentName == "Auto" && p[0].standsOut && modeOf(d) == "auto");
+        // A mode the agent did not list stands out by its id.
+        Json odd;
+        Json::parse("{\"sessionUpdate\":\"current_mode_update\",\"currentModeId\":\"turbo\"}", odd);
+        c.apply(odd);
+        p = pickersOf(c);
+        CHECK(p[0].currentName == "turbo" && p[0].standsOut);
+        // A list of options alone brings the mode up to date.
+        c.setConfigOptions(only["configOptions"]);
+        CHECK(modeOf(c) == "auto");
+    }
+
+    GROUP("acp-modes:replay-set-mode");
+    {
+        // agy answered set_mode {} and said the mode after, once the next
+        // prompt was written.
+        Client client;
+        client.initialize();
+        const std::vector<Json> rows = agyReviewFixture("acp/ide-mcp-acp.jsonl");
+        std::vector<std::string> modes;
+        int64_t shift = 0;
+        std::string sid;
+        for (const Json &row : rows) {
+            const Json &m = row["msg"];
+            if (row["dir"].asString() == "c2a") {
+                const std::string method = m["method"].asString();
+                if (method == "session/new") client.newSession(m["params"]["cwd"].asString());
+                else if (method == "session/prompt") client.prompt(sid, m["params"]["prompt"]);
+                else if (method == "session/set_mode")
+                    client.setMode(sid, m["params"]["modeId"].asString());
+                if (!method.empty() && m.has("id"))
+                    shift += client.lastRequest() != m["id"].asInt();
+                continue;
+            }
+            client.receive(m.dump());
+            if (sid.empty() && !client.sessionIds().empty()) sid = client.sessionIds()[0];
+            const Conversation *c = client.session(sid);
+            if (c && (modes.empty() || modes.back() != modeOf(*c))) modes.push_back(modeOf(*c));
+        }
+        CHECK(shift == 0);
+        CHECK((modes == std::vector<std::string>{"default", "plan"}));
+    }
+
+    GROUP("acp-modes:pick-and-cycle");
+    {
+        Talk t;
+        CHECK(t.pane.pickers().empty() && !t.pane.cycleMode());
+        t.start();
+        t.answer("session/new", setupWith("s1", "default"));
+        CHECK(t.pane.state() == S::Ready && t.count("session/set_mode") == 0);
+        CHECK(t.mode().currentName == "Default" && !t.mode().standsOut);
+        // Shift+Tab past Accept edits and Auto to Plan turns neither on.
+        CHECK(t.pane.cycleMode() && t.mode().wantedName == "Accept edits" && t.mode().standsOut);
+        CHECK(t.pane.cycleMode() && t.pane.cycleMode());
+        CHECK(t.mode().wantedName == "Plan" && t.mode().currentName == "Default" &&
+              !t.mode().standsOut && t.count("session/set_mode") == 0);
+        t.take(t.pane.sendPicks());
+        CHECK(t.count("session/set_mode") == 1 &&
+              t.last("session/set_mode")["params"]["modeId"].asString() == "plan" &&
+              t.pane.sendPicks().empty());
+        // A prompt meanwhile waits for it.
+        CHECK(t.say("make a plan") && t.count("session/prompt") == 0);
+        CHECK(t.pane.rows().size() == 1 && t.pane.rows()[0].pending);
+        CHECK(t.kept.empty());
+        t.answer("session/set_mode", Json::object());
+        CHECK(t.count("session/prompt") == 1 && t.pane.state() == S::Running);
+        CHECK(t.mode().currentName == "Plan" && t.mode().wantedName.empty());
+        CHECK((t.kept == std::vector<std::string>{"plan"}));
+        // The update that follows says the same and makes no notice.
+        t.update("s1", Json::object({{"sessionUpdate", "current_mode_update"},
+                                     {"currentModeId", "plan"}}));
+        CHECK(t.pane.rows().size() == 1);
+        // The agent's own change is said, loud when it is a mode that does
+        // not ask, and not remembered.
+        t.update("s1", Json::object({{"sessionUpdate", "current_mode_update"},
+                                     {"currentModeId", "auto"}}));
+        CHECK(t.lastRow() == "Antigravity changed the mode to Auto." && t.pane.rows().back().problem);
+        CHECK(t.mode().standsOut && t.kept.size() == 1);
+        t.update("s1", Json::object({{"sessionUpdate", "current_mode_update"},
+                                     {"currentModeId", "default"}}));
+        CHECK(t.lastRow() == "Antigravity changed the mode to Default." &&
+              !t.pane.rows().back().problem);
+        t.endTurn();
+        // Refused: said, the mode as it was, and the prompt that waited for
+        // it is not sent.
+        std::vector<std::string> send;
+        CHECK(!t.pane.pick("mode", "turbo", send) && !t.pane.pick("nothing", "plan", send));
+        CHECK(t.pane.pick("mode", "plan", send));
+        t.take(send);
+        CHECK(t.say("and now this") && t.count("session/prompt") == 1);
+        t.refuse("session/set_mode", "not here");
+        CHECK(t.pane.canSubmit() && t.count("session/prompt") == 1);
+        const std::vector<PaneRow> rows = t.pane.rows();
+        CHECK(rows.size() >= 3 && rows[rows.size() - 3].text ==
+                                      "The mode could not be changed to Plan: not here. It is "
+                                      "still Default." &&
+              rows[rows.size() - 2].text == "and now this" && rows.back().text == "Not sent.");
+        CHECK(t.mode().currentName == "Default" && t.kept.size() == 1);
+        // Picking the mode already on is a choice as well.
+        send.clear();
+        CHECK(t.pane.pick("mode", "default", send) && send.empty());
+        CHECK((t.kept == std::vector<std::string>{"plan", "default"}));
+    }
+
+    GROUP("acp-modes:crossed");
+    {
+        // The agent says a mode that does not ask is on while ours is on its
+        // way, and answers ours without a word: the one to be careful of.
+        Talk t;
+        t.start();
+        t.answer("session/new", setupWith("s1", "default"));
+        std::vector<std::string> send;
+        t.pane.pick("mode", "plan", send);
+        t.take(send);
+        t.update("s1", Json::object({{"sessionUpdate", "current_mode_update"},
+                                     {"currentModeId", "auto"}}));
+        t.answer("session/set_mode", Json::object());
+        CHECK(t.mode().currentName == "Auto" && t.mode().standsOut && t.kept.empty());
+        // The other way round ours is believed.
+        send.clear();
+        t.pane.pick("mode", "accept-edits", send);
+        t.take(send);
+        t.update("s1", Json::object({{"sessionUpdate", "current_mode_update"},
+                                     {"currentModeId", "plan"}}));
+        t.answer("session/set_mode", Json::object());
+        CHECK(t.mode().currentName == "Accept edits" && t.kept.size() == 1);
+    }
+
+    GROUP("acp-modes:options");
+    {
+        Talk t;
+        t.start();
+        t.answer("session/new", setupWith("s1", "default"));
+        std::vector<std::string> send;
+        CHECK(t.pane.pick("thought_level", "low", send) && send.size() == 1);
+        t.take(send);
+        const Json set = t.last("session/set_config_option");
+        CHECK(set["params"]["configId"].asString() == "thought_level" &&
+              set["params"]["value"].asString() == "low");
+        CHECK(t.pane.pickers()[2].wantedName == "Low");
+        // The recorded answer.
+        for (const Json &row : agyReviewFixture("acp/cancel-config-list.jsonl"))
+            if (row["msg"]["id"].asInt() == 3 && row["msg"].has("result"))
+                t.answer("session/set_config_option", row["msg"]["result"]);
+        CHECK(t.pane.pickers()[2].currentName == "Low" && t.pane.pickers()[2].wantedName.empty());
+        CHECK(t.kept.empty() && t.pane.rows().empty());
+        send.clear();
+        t.pane.pick("model", "gemini-4-hydrogen", send);
+        t.take(send);
+        t.refuse("session/set_config_option", "quota");
+        CHECK(t.lastRow() == "Model could not be changed to Gemini Hydrogen: quota.");
+    }
+
+    GROUP("acp-modes:remembered");
+    {
+        // A new conversation starts in the last mode used, before its prompt.
+        Talk t;
+        t.remembered = "auto";
+        CHECK(t.say("hello"));
+        t.start();
+        t.answer("session/new", setupWith("s1", "default"));
+        CHECK(t.last("session/set_mode")["params"]["modeId"].asString() == "auto" &&
+              t.count("session/prompt") == 0 && t.mode().standsOut);
+        t.answer("session/set_mode", Json::object());
+        CHECK(t.count("session/prompt") == 1 && t.mode().currentName == "Auto" && t.kept.empty());
+        // Offered no more: the agent's own, and it says so.
+        Talk u;
+        u.remembered = "auto";
+        CHECK(u.say("hello"));
+        u.start();
+        u.answer("session/new", setupWith("s1", "default", true));
+        CHECK(u.count("session/set_mode") == 0 && u.count("session/prompt") == 1);
+        CHECK(u.pane.rows()[0].text == "Antigravity no longer offers the mode used last, auto. This "
+                                       "conversation starts in Default.");
+        CHECK(u.remembered == "auto");
+        // Refused: the prompt does not go in another mode than the one the
+        // user was in.
+        Talk v;
+        v.remembered = "plan";
+        CHECK(v.say("hello"));
+        v.start();
+        v.answer("session/new", setupWith("s1", "default"));
+        v.refuse("session/set_mode", "no");
+        CHECK(v.count("session/prompt") == 0 && v.lastRow() == "Not sent.");
+        // An agent without modes is asked for none.
+        Talk w;
+        w.remembered = "plan";
+        w.start();
+        w.answer("session/new", Json::object({{"sessionId", "s1"}}));
+        CHECK(w.count("session/set_mode") == 0 && w.pane.rows().empty() && w.pane.pickers().empty());
+        // A past conversation keeps the agent's.
+        Talk x;
+        x.remembered = "auto";
+        x.pane.restore({"old", "Old", ""});
+        x.pane.wake();
+        x.start();
+        x.answer("session/load", setupWith("old", "default"));
+        CHECK(x.count("session/set_mode") == 0 && x.mode().currentName == "Default");
+    }
+
+    GROUP("acp-sessions:replay-load");
+    {
+        // agy's own replay, by a window that had this conversation open.
+        const std::vector<Json> rows = agyReviewFixture("acp/load-resume.jsonl");
+        const std::string id = "f5838d05-5af6-48fd-a670-e3bb4b0f2794";
+        Pane p("/private/tmp/agy-probe/work");
+        p.restore({id, "Run Shell Command Ls", ""});
+        CHECK(!p.needsProcess() && p.title() == "Run Shell Command Ls" && p.saved().id == id);
+        CHECK(p.status() == "Click in the box, or send a message, to open this conversation again." &&
+              !p.statusIsProblem());
+        p.wake();
+        CHECK(p.needsProcess() && p.status().empty());
+        std::vector<std::string> out = p.started(kPaneAgy);
+        CHECK(!p.needsProcess());
+        out = p.receive(rows[1]["msg"].dump());
+        CHECK(out.size() == 1);
+        Json asked;
+        Json::parse(out.empty() ? "null" : out[0], asked);
+        CHECK(asked == rows[2]["msg"]);   // word for word what the probe sent
+        CHECK(p.status() == "Opening “Run Shell Command Ls”…" && p.switching());
+        for (size_t k = 3; k < 7; ++k) p.receive(rows[k]["msg"].dump());
+        CHECK(p.rows().empty());          // the replay shows once it is whole
+        p.receive(rows[7]["msg"].dump());
+        CHECK(p.state() == S::Ready && p.status().empty() && !p.switching());
+        CHECK(p.rows().size() == 4 && p.title() == "Run Shell Command Ls" && p.saved().id == id);
+        CHECK(paneRowsText(p).find("you: Run the shell command ls") == 0);
+        CHECK(p.news() == PaneNews::None);
+        // The process ends and the next prompt goes on with session/resume,
+        // the rows as they were.
+        p.exited(1, "");
+        std::vector<std::string> send;
+        CHECK(p.submit("more", send) && p.needsProcess());
+        p.started(kPaneAgy);
+        CHECK(p.title() == "Run Shell Command Ls");
+        out = p.receive(rows[1]["msg"].dump());
+        Json::parse(out.empty() ? "null" : out[0], asked);
+        CHECK(asked["method"].asString() == "session/resume" && asked["params"] == rows[8]["msg"]["params"]);
+        Json ok = rows[9]["msg"];
+        ok.set("id", asked["id"]);
+        out = p.receive(ok.dump());
+        CHECK(out.size() == 1 && out[0].find("session/prompt") != std::string::npos);
+        CHECK(p.rows().size() == 6);      // four, "ended", and the prompt
+        p.receive(rows[10]["msg"].dump());
+        CHECK(p.title() == "Run Shell Command Ls" && p.state() == S::Running);
+    }
+
+    GROUP("acp-sessions:list");
+    {
+        Talk t;
+        t.start();
+        t.answer("session/new", setupWith("s1", "default"));
+        std::vector<std::string> send;
+        t.pane.listPast(send);
+        t.take(send);
+        CHECK(t.pane.past().state == L::Loading &&
+              t.last("session/list")["params"]["cwd"].asString() == "/work");
+        // agy's recorded answer, then a second page with an older one, the
+        // same one again and this pane's own, which has had no prompt.
+        Json page;
+        for (const Json &row : agyReviewFixture("acp/cancel-config-list.jsonl"))
+            if (row["msg"]["result"].has("sessions")) page = row["msg"]["result"];
+        page.set("nextCursor", "p2");
+        t.answer("session/list", page);
+        CHECK(t.pane.past().state == L::Loading &&
+              t.last("session/list")["params"]["cursor"].asString() == "p2");
+        Json two;
+        Json::parse("{\"sessions\":[{\"sessionId\":\"old\",\"cwd\":\"/work\",\"updatedAt\":"
+                    "\"2026-12-01T00:00:00Z\"},{\"sessionId\":\"new\",\"cwd\":\"/work\",\"title\":"
+                    "\"N\",\"updatedAt\":\"2026-12-22T00:00:00Z\"},{\"sessionId\":\"s1\"},"
+                    "{\"sessionId\":\"old\"}]}",
+                    two);
+        t.answer("session/list", two);
+        const PastList &l = t.pane.past();
+        CHECK(l.state == L::Ready && l.sessions.size() == 3);
+        if (l.sessions.size() == 3)
+            CHECK(l.sessions[0].sessionId == "new" && l.sessions[1].title == "Run Shell Command Ls" &&
+                  l.sessions[2].sessionId == "old");
+        // None, a failure, and an agent without the ability.
+        send.clear();
+        t.pane.listPast(send);
+        t.take(send);
+        t.answer("session/list", Json::object({{"sessions", Json::array()}}));
+        CHECK(l.state == L::Ready && l.sessions.empty() &&
+              l.message == "No past conversations in this folder.");
+        send.clear();
+        t.pane.listPast(send);
+        t.take(send);
+        t.refuse("session/list", "database is locked");
+        CHECK(l.state == L::Failed &&
+              l.message == "Antigravity could not list its conversations: database is locked.");
+        CHECK(t.pane.rows().empty());   // said in the list, not in the conversation
+        Talk u;
+        u.pane.listPast(send = {});
+        CHECK(send.empty() && u.pane.needsProcess() && u.pane.past().state == L::Loading);
+        u.start("{\"loadSession\":true}");
+        CHECK(u.count("session/list") == 0 && u.pane.past().state == L::Unsupported &&
+              u.pane.past().message == "Antigravity does not offer its past conversations.");
+        // Asked before the agent runs, it is listed as soon as it does; and
+        // an agent that cannot start says so there.
+        Talk v;
+        v.pane.listPast(send = {});
+        v.start();
+        CHECK(v.count("session/list") == 1);
+        Talk w;
+        w.pane.listPast(send = {});
+        w.take(w.pane.started(kPaneAgy));
+        w.pane.exited(127, "zsh:1: command not found: agy");
+        CHECK(w.pane.past().state == L::Failed &&
+              w.pane.past().message.find("agy is not installed") == 0 && !w.pane.needsProcess());
+    }
+
+    GROUP("acp-sessions:switch");
+    {
+        Talk t;
+        t.start();
+        t.answer("session/new", setupWith("s1", "default"));
+        CHECK(t.pane.saved().empty());   // nothing said in it yet
+        std::vector<std::string> send;
+        t.pane.newConversation(send);
+        CHECK(send.empty());             // it is a new one
+        CHECK(t.say("one") && t.pane.saved().id == "s1");
+        CHECK(t.pane.news() == PaneNews::Working);
+        CHECK(t.pane.switchWarning() == "Antigravity is still working in this conversation. Leaving "
+                                        "it stops the turn.");
+        const uint64_t key = t.pane.items()[0].key;
+        t.pane.openPast({"s1", "", ""}, send);
+        CHECK(send.empty());             // on show already
+        t.pane.openPast({"old", "Old One", "/work/tree"}, send);
+        t.take(send);
+        CHECK(t.count("session/cancel") == 1 &&
+              t.last("session/load")["params"]["cwd"].asString() == "/work/tree");
+        // The old one stays until the other is here.
+        CHECK(t.pane.title().empty() && t.pane.rows().size() == 1 && t.pane.switching() &&
+              t.pane.status() == "Opening “Old One”…" && t.pane.saved().id == "old");
+        t.endTurn("cancelled");
+        CHECK(t.lastRow() == "Stopped." && t.pane.news() == PaneNews::None);
+        CHECK(t.say("to the old one") && t.count("session/prompt") == 1);
+        t.update("old", Json::object({{"sessionUpdate", "user_message_chunk"},
+                                      {"content", textBlock("long ago")}}));
+        t.answer("session/load", setupWith("old", "default"));
+        CHECK(t.last("session/prompt")["params"]["sessionId"].asString() == "old" &&
+              t.count("session/prompt") == 2);
+        CHECK(t.pane.title() == "Old One" && t.pane.folder() == "/work/tree" &&
+              t.pane.rows().size() == 2 && t.pane.rows()[0].text == "long ago");
+        CHECK(t.pane.items()[0].key != key);
+        t.endTurn();
+        CHECK(t.pane.news() == PaneNews::Done && t.pane.switchWarning().empty());
+        // One that is gone: said, and nothing else changes.
+        send.clear();
+        t.pane.openPast({"gone", "Gone", ""}, send);
+        t.take(send);
+        t.refuse("session/load", "session not found");
+        CHECK(t.lastRow() == "“Gone” could not be opened: session not found." &&
+              t.pane.title() == "Old One" && t.pane.canSubmit() && !t.pane.switching());
+        // An answer to a request since replaced by another is not taken.
+        send.clear();
+        t.pane.openPast({"a", "A", ""}, send);
+        t.take(send);
+        const Json late = t.last("session/load");
+        send.clear();
+        t.pane.newConversation(send);
+        t.take(send);
+        CHECK(t.pane.status() == "Starting a new conversation…");
+        t.take(t.pane.receive(
+            Json::object({{"jsonrpc", "2.0"}, {"id", late["id"]}, {"result", Json::object()}}).dump()));
+        CHECK(t.pane.title() == "Old One");
+        t.answer("session/new", setupWith("s2", "default"));
+        CHECK(t.pane.sessionId() == "s2" && t.pane.rows().empty() && t.pane.title().empty() &&
+              t.pane.folder() == "/work");
+        // An agent that can do neither says so.
+        Talk u;
+        u.start("{}");
+        u.answer("session/new", setupWith("s1", "default"));
+        send.clear();
+        u.pane.openPast({"old", "Old", ""}, send);
+        CHECK(send.empty() && u.lastRow() == "Antigravity cannot open its past conversations.");
+        // Only resume: opened, and it says what is missing.
+        Talk r;
+        r.start("{\"sessionCapabilities\":{\"resume\":{}}}");
+        r.answer("session/new", setupWith("s1", "default"));
+        send.clear();
+        r.pane.openPast({"old", "Old", ""}, send);
+        r.take(send);
+        r.answer("session/resume", setupWith("old", "default"));
+        CHECK(r.pane.title() == "Old" && r.lastRow().find("does not send the earlier") !=
+                                             std::string::npos);
+    }
+
+    GROUP("acp-sessions:restart");
+    {
+        // Gone when the window comes back: said, and a new conversation; the
+        // prompt that was for the old one is not sent into it.
+        Talk t;
+        t.remembered = "plan";
+        t.pane.restore({"gone", "Gone", ""});
+        CHECK(t.say("go on") && t.pane.needsProcess());
+        t.start();
+        t.refuse("session/load", "session not found");
+        CHECK(t.count("session/new") == 1);
+        t.answer("session/new", setupWith("s1", "default"));
+        CHECK(t.pane.state() == S::Ready || t.count("session/set_mode") == 1);
+        t.answer("session/set_mode", Json::object());
+        CHECK(t.count("session/prompt") == 0 && t.pane.canSubmit() && t.pane.saved().empty());
+        const std::vector<PaneRow> rows = t.pane.rows();
+        CHECK(rows.size() == 3 && rows[0].text == "go on" && rows[1].text == "Not sent." &&
+              rows[2].text == "“Gone” could not be opened: session not found. This is a new "
+                              "conversation.");
+        // Not signed in: it is kept for the next try.
+        Talk u;
+        u.pane.restore({"old", "Old", ""});
+        u.pane.wake();
+        u.start();
+        u.refuse("session/load", "Authentication required", -32000);
+        CHECK(u.pane.state() == S::NotSignedIn && u.count("session/new") == 0 &&
+              u.pane.saved().id == "old");
+        u.pane.stopping();
+        u.pane.exited(143, "");
+        u.say("again");
+        u.start();
+        CHECK(u.count("session/load") == 2);
+        // A mode the user picked is on again after a crash; the agent's own
+        // change is not brought back.
+        Talk v;
+        v.start();
+        v.answer("session/new", setupWith("s1", "default"));
+        std::vector<std::string> send;
+        v.pane.pick("mode", "accept-edits", send);
+        v.take(send);
+        v.answer("session/set_mode", Json::object());
+        v.say("one");
+        v.endTurn();
+        v.pane.exited(1, "");
+        CHECK(v.pane.pickers().empty());
+        v.say("two");
+        v.start();
+        v.answer("session/resume", setupWith("s1", "default"));
+        CHECK(v.count("session/set_mode") == 2 && v.count("session/prompt") == 1);
+        v.answer("session/set_mode", Json::object());
+        CHECK(v.mode().currentName == "Accept edits" && v.count("session/prompt") == 2);
+        v.update("s1", Json::object({{"sessionUpdate", "current_mode_update"},
+                                     {"currentModeId", "auto"}}));
+        v.pane.exited(1, "");
+        CHECK(v.pane.news() == PaneNews::Done);
+        v.say("three");
+        v.start();
+        v.answer("session/resume", setupWith("s1", "default"));
+        CHECK(v.count("session/set_mode") == 2 && v.mode().currentName == "Default");
+        // New Conversation with nothing running starts one, the old rows gone.
+        v.pane.stopping();
+        v.pane.exited(143, "");
+        send.clear();
+        v.pane.newConversation(send);
+        CHECK(v.pane.rows().empty() && v.pane.needsProcess() && v.pane.saved().empty());
+        v.start();
+        CHECK(v.count("session/new") == 2);
     }
 }

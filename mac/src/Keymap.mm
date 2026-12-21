@@ -166,6 +166,9 @@ Commands::When WhereIs(NSResponder *fr) {
         if ([d respondsToSelector:@selector(askHasKeyboardAt:)] &&
             [(id<MCKeymapLanguage>)d askHasKeyboardAt:fr])
             return Commands::When::Request;
+        if ([d respondsToSelector:@selector(viewIsInConversation:)] &&
+            [(id<MCKeymapLanguage>)d viewIsInConversation:(NSView *)fr])
+            return Commands::When::Conversation;
     }
     // A web page in the browser pane (or its toolbar), or a PDF.
     if (MCPageViewForResponder(fr)) return Commands::When::Page;
@@ -174,10 +177,10 @@ Commands::When WhereIs(NSResponder *fr) {
 
 // Keys that run only where they apply, from the key monitor, and never sit
 // on a menu item (which would run them from every pane): the file tree's,
-// a page's, and a permission request's.
+// a page's, a permission request's and the conversation pane's.
 bool KeysOffMenu(const Commands::Command *c) {
     return c && (c->when == Commands::When::Tree || c->when == Commands::When::Page ||
-                 c->when == Commands::When::Request);
+                 c->when == Commands::When::Request || c->when == Commands::When::Conversation);
 }
 
 // The language of the file the editor shows, for commands scoped to one

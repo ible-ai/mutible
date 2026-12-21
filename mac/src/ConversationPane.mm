@@ -4,6 +4,7 @@
 #import "ConversationAskBar.h"
 #import "ConversationChips.h"
 #import "ConversationContext.h"
+#import "ConversationModes.h"
 #import "ConversationPicker.h"
 #import "ConversationPlan.h"
 #import "ConversationSession.h"
@@ -73,6 +74,12 @@ static NSArray<NSPasteboardType> *TakenTypes(void) {
 - (BOOL)performDragOperation:(id<NSDraggingInfo>)info {
     return [self.pane performDragOperation:info] || [super performDragOperation:info];
 }
+- (BOOL)becomeFirstResponder {
+    const BOOL took = [super becomeFirstResponder];
+    // A conversation from before a restart, wanted now.
+    if (took) [self.pane.session wake];
+    return took;
+}
 - (BOOL)resignFirstResponder {
     const BOOL gone = [super resignFirstResponder];
     if (gone) [self.pane.context composerLeft];
@@ -106,6 +113,7 @@ static NSArray<NSPasteboardType> *TakenTypes(void) {
     NSScrollView *_scroll, *_box;
     MCConversationTranscript *_transcript;
     MCConversationPlanView *_plan;
+    MCConversationModesView *_modes;
     MCContextMeterView *_meter;
     MCComposerView *_composer;
     NSColor *_text, *_background, *_field;
@@ -174,6 +182,12 @@ static NSScrollView *MakeScroll(NSView *doc) {
     _meter.hidden = YES;
     _plan = [[MCConversationPlanView alloc] initWithFrame:NSZeroRect];
     _plan.hidden = YES;
+    _modes = [[MCConversationModesView alloc] initWithFrame:NSZeroRect];
+    __weak MCConversationPane *weakSelf = self;
+    _modes.onPick = ^(const std::string &picker, const std::string &value) {
+        [weakSelf.session pick:picker value:value];
+        [weakSelf redraw];
+    };
     _composerLine = [NSView new];
     _composerLine.wantsLayer = YES;
 
@@ -195,7 +209,7 @@ static NSScrollView *MakeScroll(NSView *doc) {
     _edge.layer.cornerRadius = 5;
 
     for (NSView *v in @[_name, _title, _meter, _agentButton, _menuButton, _headLine, _status, _scroll, _plan,
-                        _composerLine, _box, _edge, _send])
+                        _composerLine, _box, _edge, _send, _modes])
         [self addSubview:v];
     [self registerForDraggedTypes:TakenTypes()];
     [self applyFonts];
@@ -206,6 +220,7 @@ static NSScrollView *MakeScroll(NSView *doc) {
 - (NSTextView *)composer { return _composer; }
 - (MCConversationTranscript *)transcript { return _transcript; }
 - (MCConversationPlanView *)planView { return _plan; }
+- (MCConversationModesView *)modesView { return _modes; }
 - (MCContextMeterView *)meterView { return _meter; }
 - (void)setSession:(MCConversationSession *)session {
     _session = session;
@@ -293,6 +308,7 @@ static NSScrollView *MakeScroll(NSView *doc) {
     [_transcript setTextColorOfRows:text];
     [_plan setTextColor:text];
     [_meter setTextColor:text];
+    [_modes setTextColor:text];
     _menuButton.contentTintColor = muted;
     [_context setBackground:background text:text];
     [_askBar setBackground:background text:text field:field];
@@ -332,8 +348,7 @@ static NSScrollView *MakeScroll(NSView *doc) {
     // One button says Stop, the turn's: stopping the agent is in the menu.
     _agentButton.hidden = running;
     _agentButton.toolTip = [@"Start " stringByAppendingString:agentName];
-    _menuButton.hidden = !running;
-    _menuButton.toolTip = [agentName stringByAppendingString:@" is running"];
+    _menuButton.toolTip = @"New Conversation, Open Past Conversation…";
     _menuButton.accessibilityLabel = [agentName stringByAppendingString:@" menu"];
     const BOOL turn = m.turnRunning() || !m.canSubmit();
     _send.title = turn ? @"Stop" : @"Send";
@@ -352,6 +367,7 @@ static NSScrollView *MakeScroll(NSView *doc) {
                                             : [(_text ?: NSColor.textColor) colorWithAlphaComponent:0.6];
     _status.hidden = status.length == 0;
     [_meter showMeter:m.contextMeter()];
+    [_modes showPickers:m.pickers()];
     const Acp::PlanSummary plan = m.planSummary();
     if (plan.shown) [_plan showPlan:m.plan() summary:plan];
     _planShown = plan.shown;
@@ -392,13 +408,13 @@ static NSScrollView *MakeScroll(NSView *doc) {
     // Header: the name, the title, the agent's Start, or its menu.
     [_agentButton sizeToFit];
     const NSSize ab = _agentButton.frame.size;
-    _agentButton.frame = NSMakeRect(W - 8 - ab.width, round((kHeaderH - ab.height) / 2), ab.width,
-                                    ab.height);
     _menuButton.frame = NSMakeRect(W - 6 - kHeaderH, 0, kHeaderH, kHeaderH);
+    _agentButton.frame = NSMakeRect(NSMinX(_menuButton.frame) - 2 - ab.width,
+                                    round((kHeaderH - ab.height) / 2), ab.width, ab.height);
     [_name sizeToFit];
     const CGFloat nw = ceil(NSWidth(_name.frame)), nh = ceil(NSHeight(_name.frame));
     _name.frame = NSMakeRect(10, round((kHeaderH - nh) / 2), nw, nh);
-    CGFloat right = _menuButton.hidden ? NSMinX(_agentButton.frame) - 8 : NSMinX(_menuButton.frame) - 2;
+    CGFloat right = _agentButton.hidden ? NSMinX(_menuButton.frame) - 2 : NSMinX(_agentButton.frame) - 8;
     if (!_meter.hidden) {
         const NSSize ms = _meter.fittingSize;
         _meter.frame = NSMakeRect(right - ms.width, 0, ms.width, kHeaderH);
@@ -418,12 +434,17 @@ static NSScrollView *MakeScroll(NSView *doc) {
         _status.frame = NSMakeRect(10, y + 6, sw, sh);
         y += sh + 10;
     }
-    // The composer at the foot, or the request's bar in its place.
+    // The pickers at the very foot, so the mode shows whatever is over them.
+    const CGFloat modesH = [_modes heightForWidth:MAX(40, W - 20)];
+    const CGFloat foundation = modesH > 0 ? H - 6 - modesH : H - 4;
+    _modes.hidden = modesH <= 0;
+    _modes.frame = NSMakeRect(10, foundation, MAX(40, W - 20), modesH);
+    // The composer over them, or the request's bar in its place.
     _plan.hidden = !_planShown || _asking;
     if (_asking) {
         const CGFloat barW = MAX(40, W - 20);
         const CGFloat barH = [_askBar heightForWidth:barW most:MAX(MIN(H - y - 14, 220), (H - y) * 0.6)];
-        const CGFloat barY = MAX(y + 4, H - 10 - barH);
+        const CGFloat barY = MAX(y + 4, foundation - 6 - barH);
         _askBar.frame = NSMakeRect(10, barY, barW, barH);
         _composerLine.frame = NSMakeRect(0, barY - 10, W, 1);
         _scroll.frame = NSMakeRect(0, y, W, MAX(0, barY - 10 - y));
@@ -432,8 +453,8 @@ static NSScrollView *MakeScroll(NSView *doc) {
     [_send sizeToFit];
     const NSSize sb = _send.frame.size;
     const CGFloat boxW = MAX(40, W - 20 - sb.width - 8);
-    const CGFloat boxH = MIN([self composerHeightForWidth:boxW], MAX(24, (H - y) / 2));
-    const CGFloat boxY = H - 10 - boxH;
+    const CGFloat boxH = MIN([self composerHeightForWidth:boxW], MAX(24, (foundation - y) / 2));
+    const CGFloat boxY = foundation - 6 - boxH;
     _box.frame = _edge.frame = NSMakeRect(10, boxY, boxW, boxH);
     _send.frame = NSMakeRect(W - 10 - sb.width, boxY + boxH - sb.height - 1, sb.width, sb.height);
     // The chips over the box, and the list of "@" or "/" over them.
@@ -500,9 +521,14 @@ static NSScrollView *MakeScroll(NSView *doc) {
     [self redraw];
 }
 
-// The header's menu, there while the agent runs.
+// The header's menu. New and Open Past are the window's commands.
 - (NSMenu *)agentMenu {
     NSMenu *m = [NSMenu new];
+    [m addItemWithTitle:@"New Conversation" action:@selector(newConversation:) keyEquivalent:@""];
+    [m addItemWithTitle:@"Open Past Conversation…" action:@selector(openPastConversation:)
+          keyEquivalent:@""];
+    if (!self.session.processRunning) return m;
+    [m addItem:[NSMenuItem separatorItem]];
     const std::string name = self.session ? self.session.model.agent().name : "";
     NSMenuItem *stop = [m addItemWithTitle:[@"Stop " stringByAppendingString:name.empty() ? @"Antigravity"
                                                                                           : CPNS(name)]
@@ -574,8 +600,8 @@ static NSScrollView *MakeScroll(NSView *doc) {
     _edge.layer.borderColor = [CPHex(kAccent) colorWithAlphaComponent:_dropping ? 1 : 0.6].CGColor;
 }
 
-// Return sends, Shift or Option+Return adds a line, Esc clears the box
-// (never stops the agent).
+// Return sends, Shift or Option+Return adds a line, Shift+Tab goes to the
+// next mode, Esc clears the box (never stops the agent).
 - (BOOL)textView:(NSTextView *)tv doCommandBySelector:(SEL)sel {
     if (tv != _composer) return NO;
     // The list of "@" or "/" has Up, Down, Return, Tab and Esc while it is
@@ -597,7 +623,16 @@ static NSScrollView *MakeScroll(NSView *doc) {
         [tv insertText:@"\n" replacementRange:tv.selectedRange];
         return YES;
     }
+    if (sel == @selector(insertBacktab:)) {
+        if (![self.session cycleMode]) NSBeep();
+        [self redraw];
+        return YES;
+    }
     if (sel == @selector(cancelOperation:)) {
+        // AppKit makes this of Command+. too, which is the turn's Stop.
+        if (NSApp.currentEvent.type == NSEventTypeKeyDown &&
+            (NSApp.currentEvent.modifierFlags & NSEventModifierFlagCommand))
+            return YES;
         if (tv.string.length) {
             [tv setSelectedRange:NSMakeRange(0, tv.string.length)];
             [tv insertText:@"" replacementRange:tv.selectedRange];
@@ -611,10 +646,12 @@ static NSScrollView *MakeScroll(NSView *doc) {
 
 // The menu item's title and whether it is on: the pane needs a harness with
 // an ACP server (Antigravity); with Claude Code it says so and is off.
+BOOL MCConversationAvailable(void) {
+    return !AgentHarness::acpArguments([AppSettings shared].settings.agentKind()).empty();
+}
+
 BOOL MCConversationValidateMenuItem(NSMenuItem *item) {
-    const Settings &s = [AppSettings shared].settings;
-    const AgentHarness::Kind kind = s.agentKind();
-    const BOOL available = !AgentHarness::acpArguments(kind).empty();
+    const BOOL available = MCConversationAvailable();
     item.title = available ? @"Antigravity Conversation"
                            : @"Antigravity Conversation (needs agent.harness = antigravity)";
     return available;

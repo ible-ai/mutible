@@ -165,7 +165,8 @@ found through that list.
   as clean; `attributesOfItemAtPath:` did not follow links.
 - **Keys**: Ctrl+Tab / Ctrl+Shift+Tab, Shift+Cmd+] / [, Shift+Cmd+1..9 and
   Ctrl+1..9 (macOS takes Shift+Cmd+3, 4, 5). Cmd+W (`closeFocused:`) closes the
-  tab, or the terminal, the browser's tab (the browser with its last) or
+  tab, or the terminal, the browser's tab (the browser with its last), the
+  Antigravity Conversation pane (hidden; its agent goes on) or
   Problems list with the keyboard; a repeat
   (`isARepeat`) is ignored, so a held Cmd+W closes one thing. Shift+Cmd+W
   closes the window. Cmd+N New File (with no window, opens one), Shift+Cmd+N
@@ -274,7 +275,9 @@ found through that list.
   or `$MUTIBLE_SESSIONS_FILE`; the GTK port's format, by resolved folder,
   50 folders) reopens its tabs and its browser pane (each tab's
   `interactionState` as base64, `archived` for NSKeyedArchiver's form,
-  `browserShown`, `browserFraction`), else a read-only empty editor. Every
+  `browserShown`, `browserFraction`) and its Antigravity conversation
+  (`conversation`: the session's id, title and folder, and whether the pane
+  showed; read before the tabs are, whose first one saves the session), else a read-only empty editor. Every
   read and write runs on one serial queue: a save is handed over at once
   and written in that turn over the file as it is then (another
   mutible's folders stay); a read waits for the writes queued before it;
