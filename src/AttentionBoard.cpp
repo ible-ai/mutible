@@ -71,6 +71,36 @@ bool Board::typed(int terminal) {
     return true;
 }
 
+bool Board::pane(int id, Mark state, const std::string &message, const Session &session,
+                 double now) {
+    if (!isPane(id)) return false;
+    Entry &e = entries_[id];
+    if (e.session.sessionId != session.sessionId) e.sessionTime = now;
+    e.session = session;
+    const Mark oldMark = e.mark;
+    const std::string oldMessage = e.message;
+    if (state != e.said) {
+        e.mark = e.said = state;
+        e.markTime = now;
+    }
+    e.message = e.mark == Mark::Waiting ? message : "";
+    return e.mark != oldMark || e.message != oldMessage;
+}
+
+bool Board::seen(int id) {
+    auto it = entries_.find(id);
+    if (it == entries_.end() || it->second.mark != Mark::Done) return false;
+    it->second.mark = Mark::None;
+    return true;
+}
+
+int Board::paneFor(const std::string &sessionId) const {
+    if (sessionId.empty()) return 0;
+    for (const auto &kv : entries_)
+        if (isPane(kv.first) && kv.second.session.sessionId == sessionId) return kv.first;
+    return 0;
+}
+
 bool Board::forget(int terminal) {
     auto it = entries_.find(terminal);
     if (it == entries_.end()) return false;
@@ -105,6 +135,7 @@ int Board::terminalFor(const std::string &sessionId, const std::string &transcri
     // By id first; the transcript only when no terminal names the id.
     for (int pass = 0; pass < 2 && !best; pass++) {
         for (const auto &kv : entries_) {
+            if (isPane(kv.first)) continue;
             const Session &s = kv.second.session;
             bool match = pass == 0 ? !sessionId.empty() && s.sessionId == sessionId
                                    : !transcript.empty() && s.transcriptPath == transcript;
@@ -119,7 +150,12 @@ int Board::terminalFor(const std::string &sessionId, const std::string &transcri
 
 int Board::waitingCount() const {
     int n = 0;
-    for (const auto &kv : entries_) n += kv.second.mark == Mark::Waiting;
+    for (const auto &kv : entries_) {
+        if (kv.second.mark != Mark::Waiting) continue;
+        // The same session waiting in a terminal is counted there.
+        const int also = isPane(kv.first) ? terminalFor(kv.second.session.sessionId, "") : 0;
+        n += !also || mark(also) != Mark::Waiting;
+    }
     return n;
 }
 

@@ -269,7 +269,7 @@ bool Conversation::apply(const Json &update) {
     } else if (kind == "current_mode_update") {
         currentMode_ = update["currentModeId"].asString();
     } else if (kind == "config_option_update") {
-        configOptions_ = configOptionsFrom(update["configOptions"]);
+        takeOptions(update["configOptions"]);
     } else if (kind == "session_info_update") {
         // Each field present replaces; a null title clears it.
         if (update.has("title")) title_ = update["title"].asString();
@@ -386,8 +386,7 @@ void Conversation::applySetup(const Json &result) {
         models_ = choicesFrom(models["availableModels"], "modelId");
         currentModel_ = models["currentModelId"].asString();
     }
-    if (result["configOptions"].isArray())
-        configOptions_ = configOptionsFrom(result["configOptions"]);
+    if (result["configOptions"].isArray()) takeOptions(result["configOptions"]);
     ++version_;
 }
 
@@ -439,8 +438,19 @@ void Conversation::setCurrentModel(const std::string &id) {
 }
 
 void Conversation::setConfigOptions(const Json &options) {
-    configOptions_ = configOptionsFrom(options);
+    takeOptions(options);
     ++version_;
+}
+
+// The whole list each time. An agent that offers its modes both ways (agy)
+// says which is on in both, and this may be the only word of a change.
+void Conversation::takeOptions(const Json &options) {
+    configOptions_ = configOptionsFrom(options);
+    for (const ConfigOption &o : configOptions_) {
+        if (o.category != "mode") continue;
+        for (const Choice &m : modes_)
+            if (m.id == o.current) currentMode_ = o.current;
+    }
 }
 
 }  // namespace Acp

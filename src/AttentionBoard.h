@@ -7,6 +7,10 @@
 // Terminals are the control channel's ids (`mutible state`). A mark stays
 // until a later event clears it, the user types in that terminal, or the
 // terminal closes (forget).
+//
+// A conversation pane (AcpPane.h) is on the board too, under a number past
+// every terminal's (kFirstPane), and says its state itself, with no hook. A
+// session that a terminal's hook reports as well is counted once.
 #pragma once
 #include "ClaudeHooks.h"
 #include <map>
@@ -25,8 +29,13 @@ struct Session {
     bool empty() const { return sessionId.empty() && transcriptPath.empty(); }
 };
 
+// The first number of a conversation pane.
+constexpr int kFirstPane = 1 << 30;
+inline bool isPane(int id) { return id >= kFirstPane; }
+
 struct Entry {
     Mark mark = Mark::None;
+    Mark said = Mark::None;     // a pane: what it said last, seen since or not
     std::string message;    // a waiting terminal's Notification message
     Session session;        // the last one a notify named
     double sessionTime = 0; // when it was named
@@ -58,6 +67,15 @@ public:
                const std::string &tool);
     // The user typed in the terminal: its mark goes. True when there was one.
     bool typed(int terminal);
+    // A conversation pane's state, said again on every change of it: a mark
+    // is made when the state becomes another, so one the user has seen
+    // stays gone. True when what is shown changed.
+    bool pane(int id, Mark state, const std::string &message, const Session &session, double now);
+    // The user looked at the pane: a done mark goes, a waiting one stays
+    // until the request is answered. True when there was one.
+    bool seen(int id);
+    // The pane a session is open in; 0 for none.
+    int paneFor(const std::string &sessionId) const;
     // The terminal closed: everything about it goes. True when it had a mark.
     bool forget(int terminal);
 
@@ -69,7 +87,8 @@ public:
     double sessionTime(int terminal) const;
     // The terminal a session runs in, by its id, else by its transcript (a
     // subagent's transcript names its parent's session): the one that named
-    // it last when several did (a session resumed elsewhere). 0 for none.
+    // it last when several did (a session resumed elsewhere). 0 for none;
+    // never a pane.
     int terminalFor(const std::string &sessionId, const std::string &transcriptPath) const;
 
     int waitingCount() const;

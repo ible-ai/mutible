@@ -27,7 +27,9 @@
 // session and a Cmd+I run; the database made from its SQL), and a window
 // on its folder lists them, opens their Evidence and drops a task's
 // "starting" row for the session that stands for it; the setting put back
-// to ~/.gemini empties the list, and set again fills it. The tree is
+// to ~/.gemini empties the list, and set again fills it; Open in
+// Conversation on a row opens that session in the Antigravity Conversation
+// pane, whose agent is the acp suite's stand-in. The tree is
 // removed after; the real ~/.gemini is never read or written.
 #import "Harness.h"
 #import "EditorController.h"
@@ -40,13 +42,18 @@
 #import "AgentsPanel.h"
 #import "CompareView.h"
 #import "ControlServer.h"
+#import "ConversationPane.h"
+#import "ConversationSession.h"
+#import "ConversationTranscript.h"
 #import "GitPanel.h"
+#import "EditorController+Private.h"
 #import "Lsp.h"
 #import "LspPicker.h"
 #import "Terminal.h"
 #import "TerminalPanel.h"
 #import "StatusLineOffer.h"
 #import "UsageView.h"
+#include "AcpPane.h"
 #include <sqlite3.h>
 #include <string>
 #include <sys/stat.h>
@@ -68,7 +75,7 @@ NSString *gBase, *gProj, *gReal, *gProjects, *gTmp, *gSessDir, *gWorktree, *gWor
 NSString *const kSid = @"1e1f578c-45c6-4cb5-92e5-84e11a306454";
 NSString *const kAgent = @"a1ad4e3e0a7ec7fd2";
 
-NSString *Json(id obj) {
+NSString *JsonLine(id obj) {
     NSData *d = [NSJSONSerialization dataWithJSONObject:obj options:0 error:nil];
     return [[NSString alloc] initWithData:d encoding:NSUTF8StringEncoding];
 }
@@ -87,26 +94,26 @@ NSMutableDictionary *Head(NSString *type, NSString *sid, NSTimeInterval ago) {
 NSString *Prompt(NSString *sid, NSTimeInterval ago, NSString *text) {
     NSMutableDictionary *d = Head(@"user", sid, ago);
     d[@"message"] = @{@"role": @"user", @"content": text};
-    return Json(d);
+    return JsonLine(d);
 }
 NSString *Use(NSString *sid, NSTimeInterval ago, NSString *ident, NSString *name, NSDictionary *input) {
     NSMutableDictionary *d = Head(@"assistant", sid, ago);
     d[@"message"] = @{@"id": [@"msg_" stringByAppendingString:ident], @"role": @"assistant",
                       @"content": @[@{@"type": @"tool_use", @"id": ident, @"name": name, @"input": input}]};
-    return Json(d);
+    return JsonLine(d);
 }
 NSString *Result(NSString *sid, NSTimeInterval ago, NSString *ident, NSString *content, BOOL error) {
     NSMutableDictionary *d = Head(@"user", sid, ago);
     d[@"message"] = @{@"role": @"user",
                       @"content": @[@{@"tool_use_id": ident, @"type": @"tool_result",
                                       @"content": content, @"is_error": @(error)}]};
-    return Json(d);
+    return JsonLine(d);
 }
 NSString *Reply(NSString *sid, NSTimeInterval ago, NSString *ident, NSString *text) {
     NSMutableDictionary *d = Head(@"assistant", sid, ago);
     d[@"message"] = @{@"id": ident, @"role": @"assistant",
                       @"content": @[@{@"type": @"text", @"text": text}]};
-    return Json(d);
+    return JsonLine(d);
 }
 
 void Append(NSString *path, NSString *lines) {
@@ -270,7 +277,7 @@ void BuildWorld() {
                                                            @"content": @"compiled 12 files\nwarning: unused x",
                                                            @"is_error": @NO}]};
     built[@"toolUseResult"] = @{@"stdout": @"compiled 12 files", @"stderr": @"warning: unused x"};
-    [k appendFormat:@"%@\n", Json(built)];
+    [k appendFormat:@"%@\n", JsonLine(built)];
     [k appendFormat:@"%@\n", Use(kinds, 592, @"k4", @"Bash", @{@"command": @"false", @"description": @"Fail"})];
     [k appendFormat:@"%@\n", Result(kinds, 591, @"k4", @"Exit code 1\nit broke", YES)];
     [k appendFormat:@"%@\n", Use(kinds, 590, @"k5", @"Agent", @{@"description": @"Look for slow paths",
@@ -279,7 +286,7 @@ void BuildWorld() {
     spawned[@"message"] = @{@"role": @"user", @"content": @[@{@"tool_use_id": @"k5", @"type": @"tool_result",
                                                              @"content": @"Found two"}]};
     spawned[@"toolUseResult"] = @{@"agentId": @"abc123"};
-    [k appendFormat:@"%@\n", Json(spawned)];
+    [k appendFormat:@"%@\n", JsonLine(spawned)];
     [k appendFormat:@"%@\n", Use(kinds, 588, @"k6", @"SendMessage",
                                  @{@"to": @"abc123", @"summary": @"More", @"message": @"Look at **draw** too"})];
     NSMutableDictionary *peer = Head(@"user", kinds, 587);
@@ -288,17 +295,17 @@ void BuildWorld() {
     peer[@"message"] = @{@"role": @"user", @"content": @"Another Claude session sent a message:\n"
                          @"<cross-session-message from=\"bridge:session_X\" from-name=\"Linux port\">\n"
                          @"Bookmarks are **merged**.\n</cross-session-message>"};
-    [k appendFormat:@"%@\n", Json(peer)];
+    [k appendFormat:@"%@\n", JsonLine(peer)];
     NSMutableDictionary *note = Head(@"user", kinds, 586);
     note[@"origin"] = @{@"kind": @"task-notification"};
     note[@"message"] = @{@"role": @"user", @"content": @"<task-notification>\n<status>completed</status>\n"
                          @"<summary>Background command \"Wait for CI\" completed (exit code 0)</summary>\n"
                          @"</task-notification>"};
-    [k appendFormat:@"%@\n", Json(note)];
+    [k appendFormat:@"%@\n", JsonLine(note)];
     NSMutableDictionary *hook = Head(@"attachment", kinds, 585);
     hook[@"attachment"] = @{@"type": @"hook_non_blocking_error", @"hookName": @"PostToolUse:Edit",
                             @"stderr": @"lint failed\n", @"stdout": @"", @"exitCode": @1};
-    [k appendFormat:@"%@\n", Json(hook)];
+    [k appendFormat:@"%@\n", JsonLine(hook)];
     [k appendFormat:@"%@\n", Reply(kinds, 584, @"mk2", @"Done: tabs are *faster*.")];
     MCGuiWriteFile([gBase stringByAppendingPathComponent:@"kinds/sess-kinds.jsonl"], k);
 
@@ -1212,7 +1219,7 @@ MC_GUI_SUITE(agents) {
                                               @"model": @"claude-opus-5-5", @"role": @"assistant",
                                               @"content": @[@{@"type": @"text", @"text": @"ok"}],
                                               @"usage": @{@"input_tokens": @250000, @"output_tokens": @0}}};
-            [lines appendFormat:@"%@\n", Json(d)];
+            [lines appendFormat:@"%@\n", JsonLine(d)];
         }
         [lines writeToFile:[dir stringByAppendingPathComponent:@"usage-session.jsonl"] atomically:YES
                   encoding:NSUTF8StringEncoding error:nil];
@@ -1592,6 +1599,45 @@ MC_GUI_SUITE(agents) {
     MCGuiWait(@"they are listed again", 10, ^BOOL {
         return RowWith(Panel(a), @"Change a.py to print hello") >= 0 &&
                RowWith(Panel(a), @"Read a.py and say what it prints") >= 0;
+    });
+    // Open in Conversation, for the harness's own sessions only: the
+    // stand-in agent of the acp suite (fake_acp.py) goes back to it.
+    __block NSString *talk = nil;
+    MCGuiStep(@"Open in Conversation on its row, when the harness is Antigravity", ^{
+        NSMenu *m = [Panel(a) menuForRow:RowWith(Panel(a), @"Read a.py")];
+        GCHECK(m.numberOfItems > 0 && [m itemWithTitle:@"Open in Conversation"] == nil);
+        talk = Real([gBase stringByAppendingPathComponent:@"agy-talk"]);
+        NSString *agent = [gBase stringByAppendingPathComponent:@"corp-agent-talk"];
+        MCGuiWriteFile([talk stringByAppendingPathComponent:@"sessions.json"], [NSString stringWithFormat:
+            @"{\"a3d5fea4-a1b2-47fb-bb05-8e56cb205ab5\": {\"cwd\": \"%@\", \"title\": \"\", "
+            @"\"updatedAt\": \"\", \"history\": [{\"sessionUpdate\": \"user_message_chunk\", "
+            @"\"content\": {\"type\": \"text\", \"text\": \"Read a.py, as before\"}}]}}", agyProj]);
+        MCGuiWriteFile(agent, [NSString stringWithFormat:@"#!/bin/sh\nexec python3 '%@' --live '%@'\n",
+            [MCGuiBuildDir().stringByDeletingLastPathComponent
+                stringByAppendingPathComponent:@"mac/tests/gui/fake_acp.py"], talk]);
+        chmod(agent.fileSystemRepresentation, 0755);
+        MCGuiSetSettings([agyHomeSettings stringByAppendingFormat:
+            @"\nagent.harness = antigravity\nagent.command = %@\n", agent]);
+        MCGuiSetKeyWindow(a.window);
+        m = [Panel(a) menuForRow:RowWith(Panel(a), @"Read a.py")];
+        NSMenuItem *open = [m itemWithTitle:@"Open in Conversation"];
+        GCHECK(open != nil && open.enabled);
+        if (open) [m performActionForItemAtIndex:[m indexOfItem:open]];
+        GCHECK(a.conversationPane && !a.conversationPane.hidden);
+    });
+    MCGuiWait(@"the session is on show in the pane", 30, ^BOOL {
+        return [a.conversationPane.transcript.string containsString:@"Read a.py, as before"];
+    });
+    MCGuiStep(@"that session, under its row's name; the row then goes to it", ^{
+        GCHECK_EQ_STR(@(a.conversationSession.model.sessionId().c_str()),
+                      @"a3d5fea4-a1b2-47fb-bb05-8e56cb205ab5");
+        GCHECK([a.conversationPane.titleLabel.stringValue hasPrefix:@"Read a.py"]);
+        NSMenu *m = [Panel(a) menuForRow:RowWith(Panel(a), @"Read a.py")];
+        NSMenuItem *show = [m itemWithTitle:@"Show Conversation"];
+        GCHECK(show != nil && show.enabled);
+        [a hideConversationPane];
+        if (show) [m performActionForItemAtIndex:[m indexOfItem:show]];
+        GCHECK(!a.conversationPane.hidden && a.conversationSession.processRunning);
     });
     MCGuiStep(@"its window closes, the setting goes back and the scratch tree goes", ^{
         [a.window close];

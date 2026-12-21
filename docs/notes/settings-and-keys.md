@@ -259,7 +259,10 @@ found through that list.
   way, and has no item at all: `WhereIs` asks the window's delegate
   (`askHasKeyboardAt:`, MCKeymapLanguage) whether a request waits and the
   conversation pane or its comparison has the keyboard, and never says so
-  for a text field but the reason's.
+  for a text field but the reason's. A `Conversation` command (Cmd+., Stop
+  the Agent's Turn) is off the menus too: it applies while the pane or a
+  request's comparison has the keyboard, request or not
+  (`viewIsInConversation:`, asked after `askHasKeyboardAt:`), and Cmd+. is Quick Fix's elsewhere.
   The grid's prompt line edits (Cmd+Left/Right/Delete, Option+Left/Right) and
   the tree's Space and Esc (Quick Look) are `Fixed` rows: typing keys, or
   keys the view sends on to the shell. A plain Control key goes to the terminal grid while it has the keyboard

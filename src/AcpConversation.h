@@ -219,6 +219,7 @@ private:
 
     void addChunk(Entry::Type type, const Json &update);
     void applyToolCall(const Json &update, bool announced);
+    void takeOptions(const Json &options);
     void ignore(const std::string &kind);
 };
 

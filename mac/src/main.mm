@@ -988,6 +988,8 @@ static BOOL MCWindowTabAction(SEL a) {
         return [self keyWindowIsEditor] && [self current].canToggleSidePreview;
     if (item.action == @selector(toggleConversation:))
         return MCConversationValidateMenuItem(item) && [self currentForPane] != nil;
+    if (item.action == @selector(newConversation:) || item.action == @selector(openPastConversation:))
+        return MCConversationAvailable() && [self currentForPane] != nil;
     if (MCEditorOnlyAction(item.action)) return [self keyWindowIsEditor];
     if (item.action == @selector(toggleTreeColumn:)) {
         item.state = MCTreeColumnShown((MCTreeColumns)item.tag) ? NSControlStateValueOn
@@ -1072,6 +1074,8 @@ static BOOL MCWindowTabAction(SEL a) {
 }
 - (void)openBrowserTab:(id)sender  { [[self currentForPane] openBrowserTab:sender]; }
 - (void)toggleConversation:(id)sender { [[self currentForPane] toggleConversation:sender]; }
+- (void)newConversation:(id)sender { [[self currentForPane] newConversation:sender]; }
+- (void)openPastConversation:(id)sender { [[self currentForPane] openPastConversation:sender]; }
 - (void)toggleSidebarVisibility:(id)sender   { [[self currentForPane] toggleSidebarVisibility:sender]; }
 - (void)toggleSourceControl:(id)sender { [[self currentForPane] toggleSourceControl:sender]; }
 - (void)gitReviewChanges:(id)sender { [[self current] gitReviewChanges:sender]; }
@@ -1849,6 +1853,10 @@ static void BuildMenu(void) {
     conversation.keyEquivalentModifierMask =
         NSEventModifierFlagCommand | NSEventModifierFlagControl;
     [viewMenu addItem:conversation];
+    [viewMenu addItemWithTitle:@"New Conversation" action:@selector(newConversation:)
+                 keyEquivalent:@""];
+    [viewMenu addItemWithTitle:@"Open Past Conversation…" action:@selector(openPastConversation:)
+                 keyEquivalent:@""];
     // Shift+Cmd+M as in VS Code: every problem the language servers report,
     // above the terminal.
     NSMenuItem *problems =

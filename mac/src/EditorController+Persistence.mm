@@ -110,6 +110,7 @@ static std::vector<std::string> MCTreeFocusList(NSArray<NSString *> *folders) {
         if (t.preview) session.preview = (int)session.tabs.size();   // comes back as one
         session.tabs.push_back(tab);
     }
+    session.conversation = [self conversationRecord];   // another window's when it has none
     NSString *key = [self sessionKey];
     // Windows open on the same folder share its session: this window's
     // files first, then the other windows' not already there, so whichever
@@ -133,6 +134,7 @@ static std::vector<std::string> MCTreeFocusList(NSArray<NSString *> *folders) {
             tab.path = Utf8String(f);
             if (have.insert(tab.path).second) session.tabs.push_back(tab);
         }
+        if (session.conversation.id.empty()) session.conversation = [other conversationRecord];
     }
     // The browser panel: its tabs, whether it showed, and its share.
     if (NSDictionary *browser = [self browserSessionState]) {
@@ -186,6 +188,18 @@ static std::vector<std::string> MCTreeFocusList(NSArray<NSString *> *folders) {
         [self showRightArea];
     }
     [self relayoutRightArea];
+}
+
+// The conversation pane's record: the window's own for a window brought
+// back, else the folder's. Read before restoreSession, whose first tab
+// shown writes the folder's session again.
+- (void)recallConversationFromSession {
+    if (![self sessionsEnabled]) return;
+    TabSessions::Window w;
+    TabSessions::Session s;
+    if ([self restoringWindow:&w]) s = w.tabs;
+    else if (self.sessionIsRemote || self.hasNoFolder || ![self storedSession:&s]) return;
+    [self recallConversation:s.conversation];
 }
 
 // Open the tabs this folder had last time; only the one on show is read
@@ -592,6 +606,7 @@ static void MCWriteOpenWindows(const std::vector<TabSessions::Window> &list) {
         }
         s.tabs.push_back(tab);
     }
+    s.conversation = [self conversationRecord];
     NSDictionary *groups = [self editorGroupsSessionState];
     NSArray *lists = groups[@"groups"], *active = groups[@"active"];
     if ([lists isKindOfClass:NSArray.class] && lists.count == 2 && active.count == 2) {

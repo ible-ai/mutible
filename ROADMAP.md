@@ -73,9 +73,16 @@ says what each built and what is left.
   transcript, now read, could give the reply); and the shapes no recorded
   session has shown yet (a command that ran, write_to_file, several calls
   in one step, a subagent), to check against a session that has them.
-  Worth a look: `agy
-  acp` (the Agent Client Protocol, in versions after 1.1.22) for the inline
-  agent, which might give a read-only run that print mode does not.
+  The Antigravity Conversation pane (option A, `agy acp`, 1.6.1) is done on
+  the Mac, 2026-12-21: replies, permission requests with the edit in a
+  comparison, context, modes and models, past conversations, coming back
+  after a restart, and the dots from the client. Left there: agy calling
+  mutible's own tools (decided: not yet), New Agent Task and Request a
+  Change in the pane (they stay in the terminal until the pane has been
+  used for a while), stopping an agent that has long been idle, the pane's
+  own width, and the Linux app, whose core is shared. Worth a look: the
+  same protocol for the inline agent, which might give a read-only run
+  that print mode does not.
 
 - **One text storage per tab** (M). The window has one text view and swaps
   each tab's text into it, so a switch colors and lays out the file again.

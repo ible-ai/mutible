@@ -1,6 +1,8 @@
 // AcpClient.cpp — see AcpClient.h.
 #include "AcpClient.h"
 
+#include "AcpModes.h"
+
 #include <cctype>
 #include <cstddef>
 
@@ -399,7 +401,12 @@ Received Client::receive(const std::string &line) {
                 out.ignored = true;
                 return out;
             }
-            if (sessionFor(sid).apply(msg["params"]["update"]))
+            const Json &update = msg["params"]["update"];
+            if (update["sessionUpdate"].asString() == "current_mode_update")
+                for (auto &kv : pending_)
+                    if (kv.second.method == "session/set_mode" && kv.second.sessionId == sid)
+                        kv.second.reported = update["currentModeId"].asString();
+            if (sessionFor(sid).apply(update))
                 out.events.push_back({Event::Type::Updated, sid, "", "", Json()});
             else
                 out.ignored = true;
@@ -443,6 +450,14 @@ void Client::answered(const Json &msg, Received &out) {
         return;
     }
     const Pending p = it->second;
+    // Every event of an answer says which request it was.
+    struct Stamp {
+        Received &out;
+        int64_t request;
+        ~Stamp() {
+            for (Event &e : out.events) e.request = request;
+        }
+    } stamp{out, it->first};
     pending_.erase(it);
     const Json &result = msg["result"];
     if (msg.has("error")) {
@@ -528,7 +543,12 @@ void Client::answered(const Json &msg, Received &out) {
     } else {
         auto s = sessions_.find(p.sessionId);
         if (s != sessions_.end()) {
-            if (p.method == "session/set_mode") s->second->setCurrentMode(p.detail);
+            if (p.method == "session/set_mode") {
+                bool careful = false;
+                for (const Choice &m : s->second->modes())
+                    if (m.id == p.reported) careful = !modeAsks(m);
+                s->second->setCurrentMode(careful ? p.reported : p.detail);
+            }
             else if (p.method == "session/set_model") s->second->setCurrentModel(p.detail);
             else if (p.method == "session/set_config_option" &&
                      result["configOptions"].isArray())

@@ -177,6 +177,14 @@ Json encodeSession(const Session &s) {
         e.set("pages", pages);
         if (s.activePage >= 0) e.set("activePage", s.activePage);
     }
+    if (!s.conversation.empty()) {
+        Json c = Json::object();
+        if (!s.conversation.id.empty()) c.set("id", s.conversation.id);
+        if (!s.conversation.title.empty()) c.set("title", s.conversation.title);
+        if (!s.conversation.cwd.empty()) c.set("cwd", s.conversation.cwd);
+        c.set("shown", s.conversation.shown);
+        e.set("conversation", c);
+    }
     return e;
 }
 
@@ -253,6 +261,13 @@ bool decodeSession(const Json &e, Session *out) {
         const int ap = readIndex(e["activePage"], keptPage.size());
         s.activePage = ap >= 0 ? keptPage[(size_t)ap] : -1;
     }
+    const Json &c = e["conversation"];
+    if (c.isObject()) {
+        s.conversation.id = c["id"].asString();
+        s.conversation.title = c["title"].asString();
+        s.conversation.cwd = c["cwd"].asString();
+        s.conversation.shown = c["shown"].asBool(false);
+    }
     *out = s;
     return true;
 }
@@ -272,7 +287,7 @@ Sessions decode(const std::string &text) {
     for (const auto &kv : root.items()) {
         Session s;
         if (kv.first.empty() || kv.first == kWindowsKey || !decodeSession(kv.second, &s)) continue;
-        if (s.tabs.empty() && s.pages.empty() && s.browser.empty() && s.treeFocus.empty()) continue;
+        if (s.empty()) continue;
         out[kv.first] = s;
     }
     return out;
@@ -302,7 +317,7 @@ Session merged(const Session &mine, const std::vector<Session> &others) {
 
 void put(Sessions &all, const std::string &key, Session s, double now, size_t max) {
     if (key.empty() || key == kWindowsKey) return;
-    if (s.tabs.empty() && s.pages.empty() && s.browser.empty() && s.treeFocus.empty()) {
+    if (s.empty()) {
         all.erase(key);
         return;
     }

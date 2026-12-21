@@ -1,6 +1,7 @@
 // AcpPane.cpp — see AcpPane.h.
 #include "AcpPane.h"
 
+#include <algorithm>
 #include <cctype>
 
 namespace Acp {
@@ -44,6 +45,20 @@ std::string lastLine(const std::string &text) {
 // ACP's error code for "authentication required" (the schema's
 // AUTH_REQUIRED).
 constexpr int64_t kAuthRequired = -32000;
+
+// session/list answers in pages; this many conversations are plenty.
+constexpr int kListPages = 10;
+constexpr size_t kListMost = 500;
+
+std::string quoted(const std::string &title) {
+    return title.empty() ? "The conversation" : "“" + title + "”";
+}
+
+// "...: why." without a second period.
+std::string because(const std::string &why) {
+    if (why.empty()) return ".";
+    return ": " + why + (why.back() == '.' ? "" : ".");
+}
 
 }  // namespace
 
@@ -90,8 +105,8 @@ PaneRow Pane::promptRow(const Prompt &p) const {
     PaneRow r;
     r.kind = PaneRow::Kind::User;
     r.text = p.text;
-    const std::string name = agent_.name.empty() ? "The agent" : agent_.name;
-    for (const Attachment &a : p.chips) r.chips.push_back(chipOf(a, cwd_, name, capabilities()));
+    for (const Attachment &a : p.chips)
+        r.chips.push_back(chipOf(a, folder(), named(), capabilities()));
     return r;
 }
 
@@ -102,6 +117,9 @@ std::string Pane::sendPrompt(Prompt p) {
         sessionId_, promptBlocks(p.text, p.chips, client_->agent(), agent_.name, &unsent));
     if (line.empty()) return line;
     state_ = State::Running;
+    used_ = true;
+    turnDone_ = false;
+    unused_.erase(sessionId_);
     for (const std::string &why : unsent) notice(why, true);
     return line;
 }
@@ -130,6 +148,19 @@ std::vector<std::string> Pane::started(const PaneAgent &agent) {
         p.row.tool = p.call.get();
         past.push_back(std::move(p));
     }
+    // The conversation on show goes on in this process, unless another was
+    // asked for.
+    if (target_.kind == Target::Kind::New && !sessionId_.empty() && used_) {
+        target_.saved = saved();
+        target_.kind = Target::Kind::Continue;
+    }
+    target_.asked = false;
+    wake_ = false;
+    picks_.clear();
+    asked_ = Pick();
+    mode_.clear();
+    unused_.clear();
+    listRequest_ = 0;
     history_ = std::move(past);
     notes_.clear();
     client_ = std::make_unique<Client>("mutible", clientVersion_);
@@ -150,7 +181,9 @@ void Pane::couldNotStart(const PaneAgent &agent, const std::string &why) {
     processRunning_ = false;
     state_ = State::Failed;
     failure_ = agent.program + " could not be started: " + why;
+    wake_ = false;
     dropPending("Not sent.");
+    if (past_.state == PastList::State::Loading) past_ = {PastList::State::Failed, {}, failure_};
     ++version_;
 }
 
@@ -158,7 +191,9 @@ void Pane::unavailable(const std::string &harnessName) {
     unavailableHarness_ = harnessName;
     processRunning_ = false;
     state_ = State::Unavailable;
+    wake_ = false;
     dropPending("Not sent.");
+    if (past_.state == PastList::State::Loading) past_ = {PastList::State::Failed, {}, status()};
     ++version_;
 }
 
@@ -181,24 +216,28 @@ std::vector<std::string> Pane::receive(const std::string &line) {
     for (const Event &e : got.events) {
         switch (e.type) {
         case Event::Type::Initialized:
-            out.push_back(client_->newSession(cwd_));
+            if (past_.state == PastList::State::Loading) listPast(out);
+            askForSession(out);
             break;
         case Event::Type::SessionReady:
-            if (!sessionId_.empty() || state_ != State::Starting) break;
-            sessionId_ = e.sessionId;
-            state_ = State::Ready;
-            if (!pending_.text.empty()) {
-                Prompt p = std::move(pending_);
-                pending_ = Prompt();
-                const std::string sent = sendPrompt(std::move(p));
-                if (!sent.empty()) out.push_back(sent);
-            }
+            if (e.method == "session/new") unused_.insert(e.sessionId);
+            if (target_.asked && e.request == target_.request) sessionReady(e, out);
+            break;
+        case Event::Type::SessionsListed:
+            if (e.request == listRequest_) listed(out);
+            break;
+        case Event::Type::Updated:
+            if (e.sessionId == sessionId_) modeMoved();
+            break;
+        case Event::Type::Answered:
+            if (!asked_.id.empty() && e.request == asked_.request) pickAnswered(true, "", out);
             break;
         case Event::Type::TurnEnded: {
             if (e.sessionId != sessionId_) break;
             if (state_ == State::Running) state_ = State::Ready;
             const Conversation *c = conversation();
             if (!c) break;
+            turnDone_ = c->stopReason() != "cancelled";
             if (!c->error().empty()) notice(c->error(), true);
             else if (c->stopReason() == "cancelled") notice("Stopped.", false);
             else if (c->stopReason() == "max_tokens" || c->stopReason() == "max_turn_requests")
@@ -218,8 +257,21 @@ std::vector<std::string> Pane::receive(const std::string &line) {
             break;
         }
         case Event::Type::Failed:
-            if (e.method == "initialize" || e.method == "session/new") {
+            if (e.method == "initialize") {
                 if (state_ == State::Starting) sessionRefused(e.message, e.code);
+            } else if (e.method == "session/new" || e.method == "session/load" ||
+                       e.method == "session/resume") {
+                if (target_.asked && e.request == target_.request) sessionFailed(e, out);
+            } else if (e.method == "session/list") {
+                if (e.request != listRequest_) break;
+                listRequest_ = 0;
+                past_.state = past_.sessions.empty() ? PastList::State::Failed
+                                                     : PastList::State::Ready;
+                past_.message = named() + " could not list its conversations" + because(e.message);
+            } else if (e.method == "session/set_mode" ||
+                       e.method == "session/set_config_option") {
+                if (!asked_.id.empty() && e.request == asked_.request)
+                    pickAnswered(false, e.message, out);
             } else if (e.method != "session/prompt") {
                 // session/prompt's failure ended its turn, said above.
                 notice(e.message, true);
@@ -239,6 +291,12 @@ void Pane::exited(int status, const std::string &stderrTail) {
     const std::string why = agent_.program + " ended";
     client_->agentExited(why);
     dropDenial();
+    // A conversation that was on its way in place of one on show is not
+    // gone back to by itself.
+    if (target_.asked && state_ != State::Starting) target_ = Target();
+    target_.asked = false;
+    picks_.clear();
+    asked_ = Pick();
     const std::string line = lastLine(stderrTail);
     if (state_ == State::NotSignedIn || state_ == State::Failed) {
         // Said already, when the session was refused (and the port ended
@@ -257,12 +315,16 @@ void Pane::exited(int status, const std::string &stderrTail) {
         dropPending("Not sent.");
     } else {
         const bool wasRunning = state_ == State::Running;
+        turnDone_ = turnDone_ || wasRunning;
         state_ = State::Failed;
         failure_ = why + " (status " + std::to_string(status) + ")" +
                    (line.empty() ? "" : ": " + line);
         if (wasRunning || conversation()) notice(failure_ + ".", true);
         dropPending("Not sent.");
     }
+    listRequest_ = 0;
+    if (past_.state == PastList::State::Loading && !wake_)
+        past_ = {PastList::State::Failed, {}, this->status()};
     ++version_;
 }
 
@@ -275,15 +337,11 @@ void Pane::stopping() {
 bool Pane::submit(const std::string &text, const std::vector<Attachment> &chips,
                   std::vector<std::string> &send) {
     if (trimmed(text).empty() || !canSubmit()) return false;
-    if (state_ == State::Ready && processRunning_) {
-        const std::string line = sendPrompt({text, chips});
-        if (line.empty()) return false;
-        send.push_back(line);
-    } else {
-        // Starting, or no process (never started, stopped, failed): it goes
-        // once the session the next start makes is ready.
-        pending_ = {text, chips};
-    }
+    // It goes at once when a session is ready and set as the user picked;
+    // else once the session on its way, or the next start's, is.
+    pending_ = {text, chips};
+    for (std::string &line : sendPicks()) send.push_back(std::move(line));
+    sendPending(send);
     ++version_;
     return true;
 }
@@ -302,6 +360,385 @@ std::vector<std::string> Pane::cancel() {
     return out;
 }
 
+// ---- which conversation
+
+const std::string &Pane::named() const {
+    static const std::string someone = "The agent";
+    return agent_.name.empty() ? someone : agent_.name;
+}
+
+bool Pane::usable() const {
+    return processRunning_ && !stopping_ &&
+           (state_ == State::Starting || state_ == State::Ready || state_ == State::Running);
+}
+
+void Pane::sendPending(std::vector<std::string> &send) {
+    if (pending_.text.empty() || state_ != State::Ready || !processRunning_ || target_.asked ||
+        picksWaiting())
+        return;
+    const std::string line = sendPrompt(pending_);
+    if (line.empty()) {
+        dropPending("Not sent.");
+        return;
+    }
+    pending_ = Prompt();
+    send.push_back(line);
+}
+
+void Pane::clearRows() {
+    history_.clear();
+    notes_.clear();
+}
+
+void Pane::leave(std::vector<std::string> &send) {
+    if (state_ == State::Running && processRunning_)
+        for (std::string &line : client_->cancel(sessionId_)) send.push_back(std::move(line));
+    pending_ = Prompt();
+    denial_.clear();
+    picks_.clear();
+    turnDone_ = false;
+}
+
+void Pane::restore(const SavedSession &saved) {
+    if (state_ != State::Idle || saved.empty()) return;
+    target_ = Target();
+    target_.kind = Target::Kind::Open;
+    target_.saved = saved;
+    ++version_;
+}
+
+void Pane::wake() {
+    if (processRunning_ || wake_) return;
+    wake_ = true;
+    ++version_;
+}
+
+SavedSession Pane::saved() const {
+    if (target_.kind != Target::Kind::New) return target_.saved;
+    if (sessionId_.empty() || !used_ || target_.asked) return {};
+    return {sessionId_, title(), folder()};
+}
+
+std::string Pane::switchWarning() const {
+    if (state_ == State::Running && processRunning_)
+        return named() + (firstAsk() ? " waits for your answer in this conversation. Leaving it "
+                                       "stops the turn."
+                                     : " is still working in this conversation. Leaving it stops "
+                                       "the turn.");
+    if (!pending_.text.empty()) return "Your message has not been sent yet. Leaving drops it.";
+    return "";
+}
+
+void Pane::newConversation(std::vector<std::string> &send) {
+    ++version_;
+    if (usable() && !sessionId_.empty() && !used_ && !target_.asked && pending_.text.empty()) {
+        clearRows();   // it is one already
+        return;
+    }
+    leave(send);
+    target_ = Target();
+    if (usable()) {
+        if (state_ == State::Starting) clearRows();
+        if (client_->initialized()) askForSession(send);
+        return;
+    }
+    clearRows();
+    sessionId_.clear();
+    savedTitle_.clear();
+    folder_.clear();
+    keptMode_.clear();
+    used_ = false;
+    if (!processRunning_) state_ = State::Idle;
+    wake_ = true;
+}
+
+void Pane::openPast(const SavedSession &saved, std::vector<std::string> &send) {
+    if (saved.empty()) return;
+    const bool shown = saved.id == sessionId_ && !target_.asked;
+    if (usable() && shown) return;
+    ++version_;
+    const AgentInfo *can = usable() ? capabilities() : nullptr;
+    if (can && !can->loadSession && !can->resumeSession) {
+        notice(named() + " cannot open its past conversations.", true);
+        return;
+    }
+    leave(send);
+    target_ = Target();
+    target_.kind = shown ? Target::Kind::Continue : Target::Kind::Open;
+    target_.saved = saved;
+    if (!usable()) wake_ = true;
+    else if (client_->initialized()) askForSession(send);
+}
+
+void Pane::askForSession(std::vector<std::string> &send) {
+    const AgentInfo &can = client_->agent();
+    const std::string cwd = target_.saved.cwd.empty() ? cwd_ : target_.saved.cwd;
+    using Kind = Target::Kind;
+    if (target_.kind != Kind::New && !can.loadSession && !can.resumeSession) {
+        notice(named() + " cannot go back to " +
+                   (target_.kind == Kind::Continue ? "the conversation above" : "that conversation") +
+                   ", so this is a new one.",
+               false);
+        target_ = Target();
+    }
+    target_.resumed = target_.kind == Kind::Continue ? can.resumeSession : !can.loadSession;
+    const std::string &id = target_.saved.id;
+    send.push_back(target_.kind == Kind::New ? client_->newSession(cwd_)
+                   : target_.resumed         ? client_->resumeSession(id, cwd)
+                                             : client_->loadSession(id, cwd));
+    target_.asked = true;
+    target_.request = client_->lastRequest();
+}
+
+void Pane::sessionReady(const Event &e, std::vector<std::string> &send) {
+    using Kind = Target::Kind;
+    const Target was = target_;
+    target_ = Target();
+    // What was on show goes, but for a conversation that goes on (nothing is
+    // replayed) or could not (the new one is below it).
+    const bool goesOn = was.kind == Kind::Continue && was.resumed;
+    if (!goesOn && (was.kind != Kind::New || !sessionId_.empty())) clearRows();
+    ++shown_;
+    sessionId_ = e.sessionId;
+    folder_ = was.kind == Kind::New || was.saved.cwd.empty() ? cwd_ : was.saved.cwd;
+    savedTitle_ = was.saved.title;
+    used_ = was.kind != Kind::New;
+    turnDone_ = false;
+    picks_.clear();
+    asked_ = Pick();
+    const Conversation *c = conversation();
+    state_ = c && c->running() ? State::Running : State::Ready;
+    mode_ = c ? modeOf(*c) : "";
+    if (was.kind == Kind::Open && was.resumed)
+        notice(named() + " does not send the earlier messages of this conversation, so they are "
+                         "not shown.",
+               false);
+    // The mode: the last one picked for a new conversation, the one a
+    // restart lost for the same one, the agent's own for a past one.
+    const std::string want = was.kind == Kind::New        ? (readMode_ ? readMode_() : "")
+                             : was.kind == Kind::Continue ? keptMode_
+                                                          : "";
+    keptMode_ = want == mode_ ? want : "";
+    if (!want.empty() && want != mode_) {
+        for (const Picker &p : pickers()) {
+            if (!p.isMode) continue;
+            if (p.choice(want)) {
+                wantPick(p.id, want, false);
+            } else {
+                notice(named() + " no longer offers the mode used last, " + want +
+                           ". This conversation starts in " + p.currentName + ".",
+                       false);
+            }
+        }
+    }
+    for (std::string &line : sendPicks()) send.push_back(std::move(line));
+    sendPending(send);
+}
+
+void Pane::sessionFailed(const Event &e, std::vector<std::string> &send) {
+    using Kind = Target::Kind;
+    const Target was = target_;
+    target_.asked = false;
+    if (state_ == State::Starting) {
+        // Not signed in, it is tried again by the next start.
+        if (was.kind == Kind::New || e.code == kAuthRequired || mentionsSignIn(e.message)) {
+            sessionRefused(e.message, e.code);
+            return;
+        }
+        // Gone, or refused: said, and a new conversation in its place. What
+        // was typed was for the old one.
+        dropPending("Not sent.");
+        notice((was.kind == Kind::Continue ? "The conversation could not go on"
+                                           : quoted(was.saved.title) + " could not be opened") +
+                   because(e.message) + " This is a new conversation.",
+               true);
+        target_ = Target();
+        askForSession(send);
+        return;
+    }
+    target_ = Target();
+    dropPending("Not sent.");
+    notice((was.kind == Kind::New ? "A new conversation could not be started"
+                                  : quoted(was.saved.title) + " could not be opened") +
+               because(e.message),
+           true);
+}
+
+// ---- past conversations
+
+void Pane::listPast(std::vector<std::string> &send) {
+    ++version_;
+    past_ = PastList();
+    past_.state = PastList::State::Loading;
+    listPages_ = 0;
+    listRequest_ = 0;
+    if (!usable()) {
+        wake_ = true;
+        return;
+    }
+    if (!client_->initialized()) return;   // asked for then
+    const AgentInfo &can = client_->agent();
+    if (!can.listSessions || !(can.loadSession || can.resumeSession)) {
+        past_.state = PastList::State::Unsupported;
+        past_.message = named() + " does not offer its past conversations.";
+        return;
+    }
+    send.push_back(client_->listSessions(cwd_));
+    listRequest_ = client_->lastRequest();
+}
+
+void Pane::listed(std::vector<std::string> &send) {
+    listRequest_ = 0;
+    for (const SessionSummary &s : client_->listed()) {
+        if (unused_.count(s.sessionId) || past_.sessions.size() >= kListMost) continue;
+        bool known = false;
+        for (const SessionSummary &o : past_.sessions) known = known || o.sessionId == s.sessionId;
+        if (!known) past_.sessions.push_back(s);
+    }
+    if (!client_->listCursor().empty() && ++listPages_ < kListPages &&
+        past_.sessions.size() < kListMost) {
+        send.push_back(client_->listSessions(cwd_, client_->listCursor()));
+        listRequest_ = client_->lastRequest();
+        return;
+    }
+    std::stable_sort(past_.sessions.begin(), past_.sessions.end(),
+                     [](const SessionSummary &a, const SessionSummary &b) {
+                         return a.updatedAt > b.updatedAt;
+                     });
+    past_.state = PastList::State::Ready;
+    if (past_.sessions.empty()) past_.message = "No past conversations in this folder.";
+}
+
+// ---- the mode and the other pickers
+
+std::string Pane::wantedOf(const std::string &pickerId) const {
+    for (const Pick &p : picks_)
+        if (p.id == pickerId) return p.value;
+    return asked_.id == pickerId ? asked_.value : "";
+}
+
+std::vector<Picker> Pane::pickers() const {
+    const Conversation *c = conversation();
+    if (!c || !processRunning_) return {};
+    std::vector<Picker> out = pickersOf(*c);
+    for (Picker &p : out) {
+        const std::string want = wantedOf(p.id);
+        if (want.empty() || want == p.current) continue;
+        p.wantedName = p.nameOf(want);
+        const Choice *w = p.choice(want);
+        if (p.isMode && w && !modeAsks(*w)) p.standsOut = true;
+    }
+    return out;
+}
+
+void Pane::wantPick(const std::string &id, const std::string &value, bool byUser) {
+    for (size_t i = picks_.size(); i-- > 0;)
+        if (picks_[i].id == id) picks_.erase(picks_.begin() + (std::ptrdiff_t)i);
+    if (asked_.id == id && asked_.value == value) {
+        asked_.byUser = asked_.byUser || byUser;
+        return;
+    }
+    Pick p;
+    p.id = id;
+    p.value = value;
+    p.byUser = byUser;
+    picks_.push_back(p);
+}
+
+bool Pane::pick(const std::string &pickerId, const std::string &value,
+                std::vector<std::string> &send) {
+    if (!usable() || target_.asked) return false;
+    for (const Picker &p : pickers()) {
+        if (p.id != pickerId || !p.choice(value)) continue;
+        if (p.isMode && p.current == value && wantedOf(p.id).empty()) {
+            keptMode_ = value;   // on already, and now the user's own choice
+            if (writeMode_) writeMode_(value);
+            return true;
+        }
+        wantPick(p.id, value, true);
+        for (std::string &line : sendPicks()) send.push_back(std::move(line));
+        ++version_;
+        return true;
+    }
+    return false;
+}
+
+bool Pane::cycleMode() {
+    if (!usable() || target_.asked) return false;
+    for (const Picker &p : pickers()) {
+        if (!p.isMode || p.choices.size() < 2) continue;
+        const std::string want = wantedOf(p.id);
+        wantPick(p.id, nextValue(p, want.empty() ? p.current : want), true);
+        ++version_;
+        return true;
+    }
+    return false;
+}
+
+std::vector<std::string> Pane::sendPicks() {
+    std::vector<std::string> out;
+    // One at a time: the answers then say in turn what is on.
+    while (usable() && asked_.id.empty() && !picks_.empty() && !target_.asked) {
+        const Pick next = picks_.front();
+        picks_.erase(picks_.begin());
+        ++version_;
+        for (const Picker &p : pickersOf(*conversation())) {
+            if (p.id != next.id || p.current == next.value || !p.choice(next.value)) continue;
+            out.push_back(p.fromModes ? client_->setMode(sessionId_, next.value)
+                                      : client_->setConfigOption(sessionId_, p.id, next.value));
+            asked_ = next;
+            asked_.request = client_->lastRequest();
+        }
+    }
+    return out;
+}
+
+// The agent said which mode is on. One nobody here asked for is said in the
+// conversation: the user may be looking away from the picker.
+void Pane::modeMoved() {
+    const Conversation *c = conversation();
+    if (!c) return;
+    const std::string now = modeOf(*c);
+    if (now == mode_) return;
+    const bool first = mode_.empty();
+    mode_ = now;
+    for (const Picker &p : pickers()) {
+        if (!p.isMode || first || (asked_.id == p.id && asked_.value == now)) continue;
+        keptMode_.clear();
+        const Choice *on = p.choice(now);
+        notice(named() + " changed the mode to " + p.currentName + ".", !on || !modeAsks(*on));
+    }
+}
+
+void Pane::pickAnswered(bool ok, const std::string &message, std::vector<std::string> &send) {
+    modeMoved();
+    const Pick was = asked_;
+    asked_ = Pick();
+    for (const Picker &p : pickers()) {
+        if (p.id != was.id) continue;
+        if (ok && p.current == was.value) {
+            if (!p.isMode) break;
+            keptMode_ = was.value;
+            if (was.byUser && writeMode_) writeMode_(was.value);
+        } else if (!ok || p.isMode) {
+            notice((p.isMode ? "The mode" : p.name) + " could not be changed to " +
+                       p.nameOf(was.value) + because(message) +
+                       (p.isMode ? " It is still " + p.currentName + "." : ""),
+                   true);
+            picks_.clear();
+            dropPending("Not sent.");
+        }
+    }
+    for (std::string &line : sendPicks()) send.push_back(std::move(line));
+    sendPending(send);
+}
+
+PaneNews Pane::news() const {
+    if (firstAsk()) return PaneNews::Waiting;
+    if (state_ == State::Running && processRunning_) return PaneNews::Working;
+    return turnDone_ ? PaneNews::Done : PaneNews::None;
+}
+
 const Permission *Pane::firstAsk() const {
     if (!processRunning_ || stopping_ || sessionId_.empty()) return nullptr;
     for (const Permission &p : client_->permissions())
@@ -312,7 +749,7 @@ const Permission *Pane::firstAsk() const {
 bool Pane::ask(Ask *out) const {
     const Permission *p = firstAsk();
     if (!p) return false;
-    *out = makeAsk(*p, idOf(*p), agent_.name, cwd_);
+    *out = makeAsk(*p, idOf(*p), agent_.name, folder());
     return true;
 }
 
@@ -351,10 +788,17 @@ bool Pane::answer(uint64_t askId, const std::string &optionId, const std::string
 }
 
 std::string Pane::status() const {
-    const std::string &name = agent_.name.empty() ? std::string("The agent") : agent_.name;
+    const std::string &name = named();
     const std::string &program = agent_.program.empty() ? name : agent_.program;
+    if (switching() && target_.kind == Target::Kind::Open)
+        return "Opening " + (target_.saved.title.empty() ? "the conversation"
+                                                         : quoted(target_.saved.title)) + "…";
+    if (switching() && state_ != State::Starting) return "Starting a new conversation…";
     switch (state_) {
     case State::Idle:
+        if (target_.kind == Target::Kind::Open && !wake_)
+            return "Click in the box, or send a message, to open this conversation again.";
+        return "";
     case State::Ready:
         return "";
     case State::Starting:
@@ -387,7 +831,8 @@ bool Pane::statusIsProblem() const {
 
 std::string Pane::title() const {
     const Conversation *c = conversation();
-    return c ? c->title() : "";
+    if (c) return c->title().empty() ? savedTitle_ : c->title();
+    return target_.kind == Target::Kind::New ? "" : target_.saved.title;
 }
 
 const std::vector<PlanEntry> &Pane::plan() const {
@@ -410,7 +855,7 @@ ContextMeter Pane::contextMeter() const {
              : ContextMeter();
 }
 
-// The rows but the prompts not sent yet. An entry's key is its process's
+// The rows but the prompts not sent yet. An entry's key is its session's
 // count and its place, which it keeps; a notice's is odd.
 std::vector<PaneItem> Pane::sessionItems() const {
     std::vector<PaneItem> out;
@@ -436,7 +881,7 @@ std::vector<PaneItem> Pane::sessionItems() const {
         const Entry &e = c->entries()[k];
         PaneItem i;
         i.entry = &e;
-        i.key = ((uint64_t)starts_ << 32) | (k << 1);
+        i.key = ((uint64_t)shown_ << 32) | (k << 1);
         i.live = c->running() && e.turn == c->turns();
         uint64_t version = e.version;
         switch (e.type) {
@@ -479,10 +924,13 @@ std::vector<PaneItem> Pane::items() const {
         i.made = &into;
         out.push_back(i);
     };
-    if (!pending_.text.empty())
-        add(pendingRow_, pending_,
-            "waiting for " + (agent_.name.empty() ? "the agent" : agent_.name) + " to start",
-            ~(uint64_t)0);
+    if (!pending_.text.empty()) {
+        std::string why = "waiting for " + (agent_.name.empty() ? "the agent" : agent_.name) +
+                          " to start";
+        if (switching() && state_ != State::Starting) why = "waiting for the conversation to open";
+        else if (state_ == State::Ready) why = "waiting for the setting below to change";
+        add(pendingRow_, pending_, why, ~(uint64_t)0);
+    }
     if (!denial_.empty())
         add(denialRow_, {denial_, {}}, "sent when this turn ends", ~(uint64_t)0 - 1);
     return out;
@@ -498,12 +946,12 @@ PaneRow Pane::row(const PaneItem &item) const {
         r.toolKind = t->kind;
         r.text = !t->title.empty() ? t->title : !t->name.empty() ? t->name : "Tool call";
         r.toolState = toolStateOf(*t, item.waiting, item.live);
-        const ToolRow line = toolRow(*t, cwd_, r.toolState);
+        const ToolRow line = toolRow(*t, folder(), r.toolState);
         r.state = line.word;
         r.problem = line.problem;
     } else if (item.entry) {
         r.text = item.entry->text;
-        for (const Attached &a : item.entry->attachments) r.chips.push_back(chipOf(a, cwd_));
+        for (const Attached &a : item.entry->attachments) r.chips.push_back(chipOf(a, folder()));
     }
     return r;
 }

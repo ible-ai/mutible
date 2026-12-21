@@ -225,6 +225,14 @@
 // comparison has the keyboard (Keymap.mm).
 - (void)allowAgentRequest:(id)sender;
 - (void)denyAgentRequest:(id)sender;
+- (BOOL)conversationHasKeyboard;
+// The pane on show with the keyboard in it (Next Waiting, a session opened).
+- (void)showConversationPane;
+// Its place on the attention board (TerminalAttention.h), 0 before it is made.
+- (NSInteger)conversationNumber;
+- (void)stopAgentTurn:(id)sender;          // Cmd+. in the pane
+- (void)newConversation:(id)sender;
+- (void)openPastConversation:(id)sender;   // the folder's, in the palette
 @end
 
 // EditorController+Groups.mm: two editor groups side by side

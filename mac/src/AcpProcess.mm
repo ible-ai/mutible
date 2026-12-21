@@ -70,6 +70,10 @@ const NSUInteger kStderrKept = 16 * 1024;
     NSString *path = env[@"PATH"] ?: @"/usr/bin:/bin:/usr/sbin:/sbin";
     env[@"PATH"] = [[MCSearchDirs() componentsJoinedByString:@":"] stringByAppendingFormat:@":%@", path];
     env[@"NO_COLOR"] = @"1";
+    // A mutible started from one of its own terminals carries that
+    // terminal's name, and the agent's installed hook (AntigravityHooks.h)
+    // would mark it for what this conversation does.
+    for (NSString *key in @[@"MUTIBLE_TERMINAL_ID", @"MUTIBLE_PID", @"MUTIBLE_NONCE"]) env[key] = nil;
     task.environment = env;
     NSPipe *in = [NSPipe pipe], *out = [NSPipe pipe], *err = [NSPipe pipe];
     task.standardInput = in;

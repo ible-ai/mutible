@@ -1136,6 +1136,7 @@ extern NSUInteger MCDiskFromHostNotices;
 - (NSArray<NSString *> *)sessionFilePaths;
 - (NSDictionary *)browserSessionState;
 - (void)restoreBrowserFromSession;
+- (void)recallConversationFromSession;
 - (void)restoreSession;
 // A window brought back (restoreWindowRecord:), as showWindow makes it: its
 // frame before it is shown, its sidebar, terminals and Problems before its
@@ -1246,9 +1247,20 @@ NSDictionary *MCLineColumn(NSString *s, NSUInteger index, MCLineGutter *gutter);
 - (BOOL)conversationShown;
 // Wanted or not, with no focus change and no layout; YES hides the browser.
 - (void)setConversationShown:(BOOL)shown;
-- (BOOL)conversationHasKeyboard;
 - (BOOL)viewIsInConversation:(NSView *)v;
 - (void)focusConversation;
+// Its slot given back and the keyboard moved on; the agent goes on.
+- (void)hideConversationPane;
+// For the window's session: the conversation it has, brought back later
+// by restoreConversation, which starts no agent, once the files are back;
+// recallConversation: holds it until then.
+- (TabSessions::Conversation)conversationRecord;
+- (void)recallConversation:(const TabSessions::Conversation &)c;
+- (void)restoreConversation;
+// The window became key, or the pane came on show: "done" has been seen.
+- (void)conversationLookedAt;
+- (BOOL)canOpenInConversation:(MCAgentWork *)session;
+- (void)openInConversation:(MCAgentWork *)session;
 - (void)layoutConversationIn:(NSRect)rect shown:(BOOL)shown;
 - (void)applyConversationColors;
 - (void)closeConversation;

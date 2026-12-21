@@ -124,6 +124,25 @@ static void testTabSessions() {
         Sessions back = decode(encode(all));
         CHECK(back.count("/new") && back.at("/new").treeFocus == std::vector<std::string>{"mac/src"});
         CHECK(back.at("/f5").treeFocus.empty());
+        // ...or had a conversation, its pane shown or not; a pane shown and
+        // never used comes back empty, and one hidden and unused is nothing.
+        Session talked;
+        talked.conversation = {"s1", "Fix “it”", "/work/tree", false};
+        CHECK(!talked.empty());
+        put(all, "/new", talked, 3002);
+        back = decode(encode(all));
+        CHECK(back.count("/new") && back.at("/new").conversation.id == "s1" &&
+              back.at("/new").conversation.title == "Fix “it”" &&
+              back.at("/new").conversation.cwd == "/work/tree" &&
+              !back.at("/new").conversation.shown);
+        talked.conversation = {"", "", "", true};
+        put(all, "/new", talked, 3003);
+        back = decode(encode(all));
+        CHECK(back.count("/new") && back.at("/new").conversation.shown);
+        talked.conversation.shown = false;
+        CHECK(talked.empty());
+        CHECK(decode("{\"/x\":{\"tabs\":[],\"conversation\":{\"id\":5,\"shown\":\"no\"}}}").empty());
+        put(all, "/new", focused, 3004);
         Session several;
         several.treeFocus = {"mac/src", "linux/src", "docs"};
         Sessions two{{"/two", several}};

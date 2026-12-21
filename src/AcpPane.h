@@ -1,7 +1,9 @@
 // AcpPane.h — pure C++, no I/O. What a conversation pane does and shows
 // over the Agent Client Protocol, without the process and without a view:
 // one agent process at a time for the pane, its handshake (initialize, then
-// session/new in the pane's folder), the user's prompts (one waits while
+// a new session in the pane's folder, or the one to go back to), the mode and
+// the other things a session can be set to (AcpModes.h), going from one
+// conversation to another, the user's prompts (one waits while
 // the agent starts) and cancel, and what the pane draws: rows (the user's
 // prompts, the agent's messages and thoughts, a tool call with its state,
 // and notices such as "Stopped."), the session's title, its plan and
@@ -26,7 +28,22 @@
 //   - A turn that ends "cancelled" leaves its text and a "Stopped." notice.
 //   - A process that ends with a turn running ends the turn with a notice;
 //     the conversation so far stays on show, and the next prompt starts a
-//     new process and a new session below it.
+//     new process that goes on with it (session/resume, which replays
+//     nothing; else session/load, which shows it afresh; else a new
+//     conversation below it, saying so).
+//   - A new conversation starts in the last mode the user picked, if the
+//     agent offers it, before the first prompt goes; no mode is ever set
+//     that the user did not pick once, and a conversation gone back to keeps
+//     the mode the agent gives it (agy's session/load: its default). A mode
+//     the agent changes itself is said in the conversation and is not
+//     remembered. A prompt never goes while a pick is on its way, and does
+//     not go when the pick is refused: it might run in a mode the user had
+//     just left.
+//   - Going to another conversation leaves the one on show there until the
+//     other is ready, or for good when it cannot be opened. What would be
+//     lost by it (a turn running, a prompt not sent) is `switchWarning`, for
+//     the port to ask about first. The conversation left is not closed
+//     (agy names session/close, but no recording has it); its turn is cancelled.
 //   - A permission request waits for the user (AcpAsk.h): the first of those
 //     waiting is `ask`, answered in order by `answer` with its own number,
 //     so a press meant for one that was cancelled, replaced or answered
@@ -48,11 +65,13 @@
 #include "AcpAsk.h"
 #include "AcpClient.h"
 #include "AcpContext.h"
+#include "AcpModes.h"
 #include "AcpRows.h"
 
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -99,6 +118,23 @@ struct PaneAgent {
     std::string installHint;   // where to get it ("antigravity.google")
 };
 
+// A conversation to go back to: a past one's, or the one a window had open.
+struct SavedSession {
+    std::string id, title, cwd;
+    bool empty() const { return id.empty(); }
+};
+
+// The folder's past conversations, as the last listPast found them.
+struct PastList {
+    enum class State { None, Loading, Ready, Failed, Unsupported };
+    State state = State::None;
+    std::vector<SessionSummary> sessions;   // the newest first
+    std::string message;    // what to say in place of a list: why there is none
+};
+
+// What is worth a dot when the pane is not looked at (AttentionBoard.h).
+enum class PaneNews { None, Working, Waiting, Done };
+
 class Pane {
 public:
     enum class State {
@@ -130,6 +166,53 @@ public:
     void exited(int status, const std::string &stderrTail);
     // The user is stopping it: its end is then no failure.
     void stopping();
+
+    // ---- which conversation
+    // Before the first start: the conversation a window had open. Nothing
+    // starts until wake() or a prompt.
+    void restore(const SavedSession &saved);
+    // A restored conversation, or a list, is wanted now: needsProcess().
+    void wake();
+    // What going to another conversation now would lose, as a question's
+    // text; "" when nothing.
+    std::string switchWarning() const;
+    // The folder new conversations start in and past ones are listed for
+    // from now on; the one on show keeps its own.
+    void setFolder(const std::string &cwd) { cwd_ = cwd; }
+    // Both do it whatever switchWarning says, stopping what runs, and give
+    // the lines to write (none while no process runs: needsProcess).
+    void newConversation(std::vector<std::string> &send);
+    // `saved.cwd` "" is the pane's folder. The one on show already: nothing.
+    void openPast(const SavedSession &saved, std::vector<std::string> &send);
+    // Asks for the folder's past conversations, page after page; `past`
+    // says how it went.
+    void listPast(std::vector<std::string> &send);
+    const PastList &past() const { return past_; }
+    // The conversation to come back to after a restart: the one on show or
+    // on its way, once it has had a prompt; else empty.
+    SavedSession saved() const;
+    // A conversation is on its way: its title may be shown already.
+    bool switching() const { return processRunning_ && target_.asked; }
+
+    // ---- the mode and the other pickers
+    // Where the last mode used is kept, for every window (the port's
+    // preferences): read as a new conversation starts, written as the
+    // agent takes a mode the user picked.
+    void setModeMemory(std::function<std::string()> read,
+                       std::function<void(const std::string &)> write) {
+        readMode_ = std::move(read);
+        writeMode_ = std::move(write);
+    }
+    // None until there is a session.
+    std::vector<Picker> pickers() const;
+    // The user's pick. False for a value the picker does not offer.
+    bool pick(const std::string &pickerId, const std::string &value,
+              std::vector<std::string> &send);
+    // The next mode in the agent's order. It is only asked for by sendPicks,
+    // which the port calls a moment after the last press (submit calls it
+    // too), so that going past a mode does not turn it on.
+    bool cycleMode();
+    std::vector<std::string> sendPicks();
 
     // ---- the user
     // A prompt (blank is refused). Sent at once when the session is ready;
@@ -163,8 +246,9 @@ public:
     // ---- what the port reads
     State state() const { return state_; }
     bool processRunning() const { return processRunning_; }
-    // A prompt waits and no process runs: start one.
-    bool needsProcess() const { return !processRunning_ && !pending_.text.empty(); }
+    // A prompt waits, or a conversation or a list, and no process runs:
+    // start one.
+    bool needsProcess() const { return !processRunning_ && (wake_ || !pending_.text.empty()); }
     // The session could not be made (not signed in, refused): end the
     // process; the next prompt starts another.
     bool wantsStop() const {
@@ -191,8 +275,9 @@ public:
     // The tool call of the row with that key; null when it has none.
     const ToolCall *toolOf(uint64_t key) const;
     std::string title() const;
-    // The conversation's folder, which relative paths are from.
-    const std::string &folder() const { return cwd_; }
+    // The conversation's folder, which relative paths are from: the pane's,
+    // or a past conversation's own.
+    const std::string &folder() const { return folder_.empty() ? cwd_ : folder_; }
     // The agent's plan, empty while there is none, and what to say of it.
     const std::vector<PlanEntry> &plan() const;
     PlanSummary planSummary() const;
@@ -201,6 +286,9 @@ public:
     const Client &client() const { return *client_; }
     const PaneAgent &agent() const { return agent_; }
     const std::string &failure() const { return failure_; }
+    // Waiting for an answer, working, or done with a turn that ended by
+    // itself (not one the user stopped) since the last prompt.
+    PaneNews news() const;
     // Bumped by every change, so a view can tell whether to redraw.
     uint64_t version() const { return version_; }
 
@@ -219,7 +307,42 @@ private:
         std::string text;
         std::vector<Attachment> chips;
     };
+    // The session the next SessionReady is to be.
+    struct Target {
+        enum class Kind {
+            New,
+            Open,       // a past one, in place of what is on show
+            Continue,   // the one on show, in another process
+        };
+        Kind kind = Kind::New;
+        SavedSession saved;
+        bool resumed = false;      // asked with session/resume
+        bool asked = false;        // the request is written
+        int64_t request = 0;
+    };
+    // A pick on its way: only the last value for each picker is kept.
+    struct Pick {
+        std::string id, value;
+        bool byUser = true;        // else the remembered mode, or the one a restart lost
+        int64_t request = 0;
+    };
     std::string cwd_, clientVersion_;
+    std::string folder_;             // the session's; "" while there is none
+    std::string savedTitle_;         // the title it was opened by: session/load sends none
+    Target target_;
+    bool wake_ = false;
+    bool used_ = false;              // the session has had a prompt, in this process or before
+    bool turnDone_ = false;
+    PastList past_;
+    int64_t listRequest_ = 0;        // 0: none on its way
+    int listPages_ = 0;
+    std::set<std::string> unused_;   // sessions made here and never prompted
+    std::vector<Pick> picks_;        // not written yet
+    Pick asked_;                     // written, not answered; id "" for none
+    std::string mode_;               // the mode the pane has said is on
+    std::string keptMode_;           // the mode the user picked or was given, while it is on
+    std::function<std::string()> readMode_;
+    std::function<void(const std::string &)> writeMode_;
     std::function<void(std::vector<Attachment> &)> look_;
     std::unique_ptr<Client> client_;
     PaneAgent agent_;
@@ -229,6 +352,7 @@ private:
     Prompt pending_;                 // typed before the session was ready
     std::string denial_;             // "Denied: ...", for when the turn has ended
     uint32_t starts_ = 0;            // processes started: the high half of an Ask's id
+    uint32_t shown_ = 0;             // conversations shown: the high half of an entry's key
     uint64_t noteCount_ = 0;         // notices made, for their keys
     std::vector<Past> history_;      // earlier processes' rows
     std::vector<Note> notes_;        // this process's notices, by place
@@ -243,6 +367,22 @@ private:
     const Permission *firstAsk() const;
     uint64_t idOf(const Permission &p) const { return ((uint64_t)starts_ << 32) | p.number; }
     void sessionRefused(const std::string &message, int64_t code);
+    const std::string &named() const;       // the agent's name, "The agent" without one
+    void askForSession(std::vector<std::string> &send);
+    void sessionReady(const Event &e, std::vector<std::string> &send);
+    void sessionFailed(const Event &e, std::vector<std::string> &send);
+    void listed(std::vector<std::string> &send);
+    void leave(std::vector<std::string> &send);   // stops what the conversation on show does
+    void clearRows();
+    // The process runs, and is not one about to be ended.
+    bool usable() const;
+    std::string wantedOf(const std::string &pickerId) const;
+    void wantPick(const std::string &id, const std::string &value, bool byUser);
+    void pickAnswered(bool ok, const std::string &message, std::vector<std::string> &send);
+    void modeMoved();
+    bool picksWaiting() const { return !picks_.empty() || !asked_.id.empty(); }
+    // Sends the prompt that waits, when nothing it waits for is left.
+    void sendPending(std::vector<std::string> &send);
     std::vector<PaneItem> sessionItems() const;
     PaneRow promptRow(const Prompt &p) const;
     // The prompt's line for the session, "" when it cannot go now.

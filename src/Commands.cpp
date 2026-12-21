@@ -20,6 +20,7 @@ const char* whenName(When w) {
         case When::NotPageOrTerminal: return "anywhere but a web page, a PDF, or the terminal";
         case When::NotTree: return "anywhere but the file tree";
         case When::Request: return "the conversation pane while a request waits";
+        case When::Conversation: return "the conversation pane";
         case When::Any: break;
     }
     return "anywhere";
@@ -31,19 +32,20 @@ namespace {
 // a viewer, a dialog's field).
 unsigned placesOf(When w) {
     enum : unsigned { kOther = 1, kEditor = 2, kTerminal = 4, kTree = 8, kPage = 16,
-                    kRequest = 32 };
+                    kRequest = 32, kConversation = 64 };
     switch (w) {
         case When::Editor: return kEditor;
         case When::Terminal: return kTerminal;
         case When::Tree: return kTree;
         case When::Page: return kPage;
-        case When::NotPage: return kOther | kEditor | kTerminal | kTree | kRequest;
-        case When::NotPageOrTerminal: return kOther | kEditor | kTree | kRequest;
-        case When::NotTree: return kOther | kEditor | kTerminal | kPage | kRequest;
+        case When::NotPage: return kOther | kEditor | kTerminal | kTree | kRequest | kConversation;
+        case When::NotPageOrTerminal: return kOther | kEditor | kTree | kRequest | kConversation;
+        case When::NotTree: return kOther | kEditor | kTerminal | kPage | kRequest | kConversation;
         case When::Request: return kRequest;
+        case When::Conversation: return kRequest | kConversation;
         case When::Any: break;
     }
-    return kOther | kEditor | kTerminal | kTree | kPage | kRequest;
+    return kOther | kEditor | kTerminal | kTree | kPage | kRequest | kConversation;
 }
 
 // How many places a When stands for: 1 for a named one.
@@ -306,7 +308,7 @@ enum { kColumnSize = 1, kColumnSaved = 2, kColumnCreated = 4 };
 
 const When A = When::Any, E = When::Editor, T = When::Terminal, R = When::Tree,
            P = When::Page, NP = When::NotPage, NPT = When::NotPageOrTerminal,
-           NT = When::NotTree, RQ = When::Request;
+           NT = When::NotTree, RQ = When::Request, CV = When::Conversation;
 
 const std::vector<Command>& all() {
     static const std::vector<Command> table = {
@@ -723,6 +725,14 @@ const std::vector<Command>& all() {
          "allowAgentRequest:", 0, 0, "the conversation pane's Allow button"},
         {"mutible.conversation.deny", "Deny the Agent's Request", "View", "cmd+backspace", RQ,
          "denyAgentRequest:", 0, 0, "the conversation pane's Deny button"},
+        // Off the menus for the same reason: Cmd+. is Quick Fix in the
+        // editor.
+        {"workbench.action.chat.cancel", "Stop the Agent's Turn", "View", "cmd+.", CV,
+         "stopAgentTurn:", 0, 0, "the conversation pane's Stop button"},
+        {"workbench.action.chat.newChat", "New Conversation", "View", "", A,
+         "newConversation:", 0, 0, nullptr},
+        {"workbench.action.chat.history", "Open Past Conversation…", "View", "", A,
+         "openPastConversation:", 0, 0, nullptr},
         // Safari's key while the browser's page or its toolbar has the
         // keyboard: a page key, which only the pane answers, so the key goes
         // on to Go to Symbol in Workspace in a PDF too.

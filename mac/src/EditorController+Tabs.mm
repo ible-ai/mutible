@@ -1086,7 +1086,8 @@ static const NSUInteger kCatchUpFrom = 1 << 15;
 
 // Cmd+W: what has the keyboard closes. In a terminal that terminal closes
 // (its tab, or its pane of a split; the panel hides with the last one; a
-// command still running in it is asked about), the browser panel hides, and
+// command still running in it is asked about), the browser panel hides, the
+// conversation pane hides (its agent goes on), and
 // anywhere else the tab on show closes. With no tab left a new press closes
 // the window, so the key is never dead. A held key's repeats do nothing: one
 // press closes one thing, where a held Cmd+W once took three terminals (one
@@ -1108,13 +1109,16 @@ static const NSUInteger kCatchUpFrom = 1 << 15;
     case 4:
         [self toggleProblems:nil];
         return;
+    case 5:
+        [self hideConversationPane];
+        return;
     default:
         [self.window performClose:sender];
     }
 }
 
 // What Cmd+W would close: 1 the terminal, 2 the browser, 3 the active tab,
-// 4 the Problems list, 0 the window.
+// 4 the Problems list, 5 the conversation pane, 0 the window.
 - (int)focusedCloseTarget {
     NSResponder *fr = self.window.firstResponder;
     NSView *v = [fr isKindOfClass:NSView.class] ? (NSView *)fr : nil;
@@ -1123,6 +1127,7 @@ static const NSUInteger kCatchUpFrom = 1 << 15;
     if (v && self.terminalPanel && self.terminalVisible &&
         [v isDescendantOf:self.terminalPanel]) return 1;
     if (v && self.browser && self.browserVisible && [v isDescendantOf:self.browser]) return 2;
+    if ([self conversationHasKeyboard]) return 5;
     return _activeTab ? 3 : 0;
 }
 

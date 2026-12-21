@@ -96,6 +96,13 @@ static void testCommandKeys() {
         CHECK(!appliesIn(rq, w));
     CHECK(appliesIn(rq, rq) && appliesIn(When::Any, rq) && appliesIn(npt, rq) &&
           appliesIn(When::NotPage, rq) && appliesIn(nt, rq) && !appliesIn(When::Editor, rq));
+    // The conversation pane, a request waiting or not.
+    const When cv = When::Conversation;
+    CHECK(overlaps(cv, rq) && overlaps(cv, When::Any) && overlaps(cv, npt) && overlaps(nt, cv));
+    CHECK(appliesIn(cv, cv) && appliesIn(cv, rq) && !appliesIn(rq, cv));
+    for (When w : {When::Any, When::Editor, When::Terminal, When::Tree, When::Page})
+        CHECK(!appliesIn(cv, w) && (w == When::Any || (!overlaps(cv, w) && !appliesIn(w, cv))));
+    for (When w : {When::Any, When::NotPage, npt, nt}) CHECK(appliesIn(w, cv));
 }
 
 static void testCommandTable() {
@@ -219,6 +226,14 @@ static void testCommandTable() {
     for (When w : {When::Any, When::Terminal, When::Tree, When::Page})
         CHECK(d.commandFor(K("cmd+enter"), w) == nullptr);
     CHECK(d.commandFor(K("cmd+backspace"), When::Any) == nullptr);
+    // Cmd+. stops the agent from its pane and is Quick Fix in the editor.
+    for (When w : {When::Conversation, When::Request})
+        CHECK(d.commandFor(K("cmd+."), w) == find("workbench.action.chat.cancel"));
+    CHECK(d.commandFor(K("cmd+."), When::Editor) == find("editor.action.quickFix"));
+    CHECK(d.commandFor(K("cmd+."), When::Any) == nullptr);
+    CHECK(d.commandFor(K("cmd+enter"), When::Conversation) == nullptr);
+    CHECK(d.commandFor(K("shift+cmd+p"), When::Conversation) ==
+          find("workbench.action.showCommands"));
     CHECK(d.commandFor(K("shift+cmd+p"), When::Request) == find("workbench.action.showCommands"));
     CHECK(d.commandFor(K("cmd+="), When::Request) == find("editor.action.fontZoomIn"));
     CHECK(d.commandFor(K("cmd+backspace"), When::Editor) == find("deleteAllLeft"));

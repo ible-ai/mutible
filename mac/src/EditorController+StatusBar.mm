@@ -897,6 +897,10 @@ static std::vector<HintsSearch::Field> MCHintsFields(const MCHintEntry &e) {
         [self appendHintsRow:s key:[self hk:@"workbench.action.chat.open"]
                        label:@"Antigravity conversation" key2:nil label2:nil
                        state:openOr([self conversationShown])];
+    if ([self conversationShown])
+        [self appendHintsRow:s key:[self hk:@"workbench.action.chat.cancel"]
+                       label:@"Stop the agent's turn, in its pane"
+                        key2:@"⇧⇥" label2:@"Next mode" state:nil];
     // Its keys while a permission request waits, off the menus (Keymap.mm).
     if ([self conversationAsk].showing)
         [self appendHintsRow:s key:[self hk:@"mutible.conversation.allow"]

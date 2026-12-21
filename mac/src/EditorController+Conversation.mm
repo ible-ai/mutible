@@ -17,6 +17,15 @@
 // Command+Return and Command+Delete, which answer only while the pane or
 // that comparison has the keyboard (askHasKeyboardAt:, which Keymap.mm asks).
 //
+// Which conversation it is: New Conversation, Open Past Conversation… (the
+// folder's, in the palette), Open in Conversation from the Agents panel, and
+// the one the window had before a restart. That one's pane comes back with
+// its title, and its agent starts when the box gets the keyboard or a
+// message is sent: an agent is a process of its own for each window (agy:
+// about a second and its memory), and several windows come back at once.
+// Leaving a turn that runs, or a message not sent, is asked about first.
+// The pane says its state to the attention board (TerminalAttention.h).
+//
 // The chips of the next message are MCConversationContext's
 // (ConversationContext.h); here are the editor's selection and files' texts
 // for it, and Option+K.
@@ -27,8 +36,12 @@
 #import "ConversationPane.h"
 #import "ConversationSession.h"
 #import "ConversationTranscript.h"
+#import "PalettePanel.h"
+#import "TerminalAttention.h"
+#import "TreeDetails.h"   // MCCompactAge
 
 #include "AgentHarness.h"
+#include "AgentTranscript.h"   // parseTime
 #include "IdeLink.h"   // mentionLines
 
 @implementation EditorController (Conversation)
@@ -79,9 +92,15 @@
     _conversationContext = [[MCConversationContext alloc] initWithSession:_conversation host:self];
     _conversationContext.pane = _conversationPane;
     __weak MCConversationAsk *weakAsk = _conversationAsk;
+    __weak EditorController *weakSelf = self;
+    _conversationNumber = [[MCTerminalAttention shared] takePaneNumber];
+    if (!_conversationRecord.id.empty())
+        [_conversation restore:{_conversationRecord.id, _conversationRecord.title,
+                                _conversationRecord.cwd}];
     _conversation.onChange = ^{
         [weakAsk sessionChanged];
         [weakPane sessionChanged];
+        [weakSelf conversationChanged];
     };
     [self.rightArea addSubview:_conversationPane positioned:NSWindowBelow relativeTo:self.termDivider];
     [self makeSideDivider];
@@ -95,14 +114,23 @@
 - (void)toggleConversation:(id)sender {
     (void)sender;
     if ([self conversationShown] && [self conversationHasKeyboard] &&
-        ![self leaveMaximizedPaneFor:MCPaneBrowser]) {
-        _conversationWanted = NO;
-        [self relayoutRightArea];
-        [self collapseRightAreaIfEmpty];
-        [self focusAfterClosingPanel];
-        if (self.hintsVisible) [self updateHints];
-        return;
-    }
+        ![self leaveMaximizedPaneFor:MCPaneBrowser])
+        [self hideConversationPane];
+    else
+        [self showConversationPane];
+}
+
+- (void)hideConversationPane {
+    [self leaveMaximizedPaneFor:MCPaneBrowser];
+    _conversationWanted = NO;
+    [self relayoutRightArea];
+    [self collapseRightAreaIfEmpty];
+    [self focusAfterClosingPanel];
+    if (self.hintsVisible) [self updateHints];
+    [self saveSession];
+}
+
+- (void)showConversationPane {
     const BOOL fresh = _conversationPane == nil;
     [self leaveMaximizedPaneFor:MCPaneBrowser];
     [self setConversationShown:YES];
@@ -112,6 +140,8 @@
     [_conversationPane focusComposer];
     if (fresh) [_conversation start];
     if (self.hintsVisible) [self updateHints];
+    [self conversationLookedAt];
+    [self saveSession];
 }
 
 - (void)layoutConversationIn:(NSRect)rect shown:(BOOL)shown {
@@ -132,8 +162,195 @@
 
 // The window is closing: the agent goes with it.
 - (void)closeConversation {
+    if (_conversationNumber) [[MCTerminalAttention shared] paneClosed:_conversationNumber];
     [_conversationAsk close];
     [_conversation close];
+}
+
+// ---------------------------------------------------- which conversation
+static NSString *ConversationText(const std::string &s) {
+    return [[NSString alloc] initWithBytes:s.data() length:s.size()
+                                  encoding:NSUTF8StringEncoding] ?: @"";
+}
+
+- (NSInteger)conversationNumber { return _conversationNumber; }
+
+- (TabSessions::Conversation)conversationRecord {
+    TabSessions::Conversation c = _conversationRecord;
+    if (_conversationRecalled) return c;   // not put back yet
+    if (_conversation) {
+        const Acp::SavedSession now = _conversation.model.saved();
+        c.id = now.id;
+        c.title = now.title;
+        c.cwd = now.cwd == (self.rootPath.UTF8String ?: "") ? "" : now.cwd;
+    }
+    c.shown = _conversationWanted;
+    return c;
+}
+
+// The window whose conversation is that session, made or yet to be.
+static EditorController *WindowWithSession(const std::string &sessionId) {
+    if (sessionId.empty()) return nil;
+    for (NSWindow *w in NSApp.windows) {
+        if (![w.delegate isKindOfClass:EditorController.class]) continue;
+        EditorController *c = (EditorController *)w.delegate;
+        if (!c->_closing && [c conversationRecord].id == sessionId) return c;
+    }
+    return nil;
+}
+
+- (void)recallConversation:(const TabSessions::Conversation &)c {
+    if (_conversationPane || c.empty()) return;
+    _conversationRecord = c;
+    _conversationRecalled = YES;
+}
+
+- (void)restoreConversation {
+    if (!_conversationRecalled) return;
+    _conversationRecalled = NO;
+    const TabSessions::Conversation c = _conversationRecord;
+    // Two windows on one folder: the conversation is the one's that has it,
+    // since two agents would write one session.
+    _conversationRecord = TabSessions::Conversation();   // not this window's yet
+    if (WindowWithSession(c.id)) return;
+    _conversationRecord = c;
+    _conversationRecord.shown = NO;
+    if (!c.shown || !MCConversationAvailable()) return;
+    [self makeConversationPane];
+    _conversationWanted = YES;   // a browser that came back too is over it
+    [self showRightArea];
+    [self relayoutRightArea];
+    [_conversationPane redraw];
+}
+
+// After every line of the agent's and every press: the board, the session's
+// record when it is another conversation or title, and the list waited for.
+- (void)conversationChanged {
+    const Acp::Pane &m = _conversation.model;
+    const Acp::PaneNews news = m.news();
+    [[MCTerminalAttention shared]
+             pane:_conversationNumber
+               is:news == Acp::PaneNews::Waiting ? MCAttentionWaiting
+                  : news == Acp::PaneNews::Done  ? MCAttentionDone
+                                                 : MCAttentionNone
+          message:news == Acp::PaneNews::Waiting ? ConversationText(m.status()) : @""
+          session:ConversationText(m.sessionId())
+              cwd:ConversationText(m.folder())];
+    [self conversationLookedAt];
+    const TabSessions::Conversation now = [self conversationRecord];
+    if (now.id != _conversationRecord.id || now.title != _conversationRecord.title) {
+        _conversationRecord = now;
+        [self saveSession];
+    }
+    if (_pastWanted && m.past().state != Acp::PastList::State::Loading) {
+        _pastWanted = NO;
+        [self showPastConversations];
+    }
+}
+
+- (void)conversationLookedAt {
+    if (_conversationNumber && [self conversationShown] && self.window.isKeyWindow)
+        [[MCTerminalAttention shared] paneSeen:_conversationNumber];
+}
+
+// Whether to go to another conversation: asked when something would be lost.
+- (BOOL)mayLeaveConversation {
+    const std::string warning = _conversation ? _conversation.model.switchWarning() : "";
+    if (warning.empty()) return YES;
+    NSAlert *a = [NSAlert new];
+    a.messageText = @"Leave this conversation?";
+    a.informativeText = ConversationText(warning);
+    [a addButtonWithTitle:@"Leave"];
+    [a addButtonWithTitle:@"Cancel"];
+    return [a runModal] == NSAlertFirstButtonReturn;
+}
+
+- (void)newConversation:(id)sender {
+    (void)sender;
+    if (!MCConversationAvailable() || ![self mayLeaveConversation]) return;
+    [self makeConversationPane];
+    _conversation.folder = self.rootPath;
+    [_conversation newConversation];
+    [self showConversationPane];
+}
+
+- (void)openConversation:(const Acp::SavedSession &)saved {
+    EditorController *has = WindowWithSession(saved.id);
+    if (has && has != self) {
+        [has.window makeKeyAndOrderFront:nil];
+        [has showConversationPane];
+        return;
+    }
+    if (!has && ![self mayLeaveConversation]) return;
+    [self makeConversationPane];
+    if (!has) [_conversation open:saved];
+    [self showConversationPane];
+}
+
+- (BOOL)canOpenInConversation:(MCAgentWork *)session {
+    return MCConversationAvailable() && ![self remoteWorkspace] &&
+           [session.agent isEqualToString:
+               ConversationText(AgentHarness::info([AppSettings shared].settings.agentKind()).name)];
+}
+
+- (void)openInConversation:(MCAgentWork *)session {
+    NSString *title = session.title.length ? session.title : session.name;
+    [self openConversation:{session.sessionId.UTF8String ?: "", title.UTF8String ?: "",
+                            session.cwd.UTF8String ?: ""}];
+}
+
+// The agent's list for the folder, in the palette once it has answered.
+- (void)openPastConversation:(id)sender {
+    (void)sender;
+    if (!MCConversationAvailable()) return;
+    [self showConversationPane];
+    _conversation.folder = self.rootPath;
+    _pastWanted = YES;
+    [_conversation listPast];
+}
+
+- (void)showPastConversations {
+    if (!self.window) return;
+    const Acp::Pane &m = _conversation.model;
+    const Acp::PastList &past = m.past();
+    std::vector<Acp::SavedSession> sessions;
+    NSMutableArray<NSString *> *labels = [NSMutableArray array], *details = [NSMutableArray array];
+    NSDate *now = NSDate.date;
+    for (const Acp::SessionSummary &s : past.sessions) {
+        if (s.sessionId == m.sessionId()) continue;   // on show
+        sessions.push_back({s.sessionId, s.title, s.cwd});
+        [labels addObject:s.title.empty() ? @"Untitled conversation" : ConversationText(s.title)];
+        NSMutableArray<NSString *> *more = [NSMutableArray array];
+        if (WindowWithSession(s.sessionId)) [more addObject:@"open in another window"];
+        NSString *cwd = ConversationText(s.cwd);
+        if (cwd.length && ![cwd.stringByResolvingSymlinksInPath
+                              isEqualToString:self.rootPath.stringByResolvingSymlinksInPath])
+            [more addObject:cwd.lastPathComponent];
+        const double when = AgentTranscript::parseTime(s.updatedAt);
+        if (when > 0) [more addObject:MCCompactAge([NSDate dateWithTimeIntervalSince1970:when], now)];
+        [details addObject:[more componentsJoinedByString:@" · "]];
+    }
+    MCPalettePick *pick = [MCPalettePick new];
+    pick.placeholder = @"Select a past conversation to open";
+    pick.labels = labels;
+    pick.details = details;
+    pick.emptyText = labels.count            ? @"No conversation matches"
+                     : past.message.empty()  ? @"No other past conversations in this folder."
+                                             : ConversationText(past.message);
+    __weak EditorController *weakSelf = self;
+    pick.choose = ^(NSInteger i) {
+        if (i >= 0 && (size_t)i < sessions.size()) [weakSelf openConversation:sessions[(size_t)i]];
+    };
+    MCPaletteContext *ctx = [MCPaletteContext new];
+    ctx.pick = pick;
+    MCShowPalette(self.window, @"", ctx);
+}
+
+// Command+. with the keyboard in the pane, or in a request's comparison.
+- (void)stopAgentTurn:(id)sender {
+    (void)sender;
+    [_conversation cancel];
+    [_conversationPane redraw];
 }
 
 // --------------------------------------------------------- the conversation
@@ -141,11 +358,6 @@
                                         from:(size_t)from
                                           to:(size_t)to {
     return [self markdownFragmentForRuns:runs from:from to:to width:600];
-}
-
-static NSString *ConversationText(const std::string &s) {
-    return [[NSString alloc] initWithBytes:s.data() length:s.size()
-                                  encoding:NSUTF8StringEncoding] ?: @"";
 }
 
 - (void)openConversationLink:(const Acp::LinkTarget &)target {

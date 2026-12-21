@@ -21,6 +21,7 @@ static std::string U8(NSString *s) { return s.UTF8String ?: ""; }
     // Every terminal the board has heard of, by id; weak, so a terminal that
     // went without closing (its window freed) is simply not found.
     NSMapTable<NSNumber *, TerminalView *> *_terminals;
+    int _panes;   // numbers given to conversation panes
 }
 
 + (instancetype)shared {
@@ -86,14 +87,45 @@ static std::string U8(NSString *s) { return s.UTF8String ?: ""; }
     if (_board.forget((int)t.terminalID)) [self changed:nil];
 }
 
-- (MCAttentionMark)markForTerminal:(TerminalView *)terminal {
-    if (!terminal) return MCAttentionNone;
-    switch (_board.mark((int)terminal.terminalID)) {
+static MCAttentionMark MarkOf(Attention::Mark m) {
+    switch (m) {
     case Attention::Mark::Waiting: return MCAttentionWaiting;
     case Attention::Mark::Done: return MCAttentionDone;
     case Attention::Mark::None: break;
     }
     return MCAttentionNone;
+}
+
+- (MCAttentionMark)markForTerminal:(TerminalView *)terminal {
+    return terminal ? MarkOf(_board.mark((int)terminal.terminalID)) : MCAttentionNone;
+}
+
+// ---- the conversation panes
+- (NSInteger)takePaneNumber { return Attention::kFirstPane + _panes++; }
+
+- (void)pane:(NSInteger)pane is:(MCAttentionMark)mark message:(NSString *)message
+     session:(NSString *)sessionId cwd:(NSString *)cwd {
+    const Attention::Mark m = mark == MCAttentionWaiting ? Attention::Mark::Waiting
+                              : mark == MCAttentionDone  ? Attention::Mark::Done
+                                                         : Attention::Mark::None;
+    if (_board.pane((int)pane, m, ControlChannel::cleanNoteText(U8(message)), {U8(sessionId), "", U8(cwd)},
+                    [NSDate timeIntervalSinceReferenceDate]))
+        [self changed:nil];
+}
+
+- (void)paneSeen:(NSInteger)pane {
+    if (_board.seen((int)pane)) [self changed:nil];
+}
+
+- (void)paneClosed:(NSInteger)pane {
+    if (_board.forget((int)pane)) [self changed:nil];
+}
+
+- (MCAttentionMark)markForPane:(NSInteger)pane { return MarkOf(_board.mark((int)pane)); }
+- (NSInteger)paneForSession:(NSString *)sessionId { return _board.paneFor(U8(sessionId)); }
+
+- (NSInteger)nextWaitingAfter:(NSInteger)current inOrder:(const std::vector<int> &)order {
+    return _board.nextWaiting(order, (int)current);
 }
 
 - (NSString *)markNameForTerminal:(TerminalView *)terminal {
@@ -152,18 +184,23 @@ static id<MCControlAppHost> AppHost(void) {
     return [d respondsToSelector:@selector(controlControllers)] ? d : nil;
 }
 
-TerminalView *MCNextWaitingTerminal(void) {
+// The front window first, so "next" starts where the user is.
+static NSArray<EditorController *> *WindowsInOrder(void) {
     id<MCControlAppHost> host = AppHost();
-    NSMutableArray<TerminalView *> *all = [NSMutableArray array];
-    TerminalView *current = nil;
     EditorController *front = [host controlFrontController];
-    // The front window's terminals first, so "next" starts where the user is.
     NSMutableArray<EditorController *> *windows = [[host controlControllers] mutableCopy];
     if (front) {
         [windows removeObject:front];
         [windows insertObject:front atIndex:0];
     }
-    for (EditorController *c in windows)
+    return windows ?: @[];
+}
+
+TerminalView *MCNextWaitingTerminal(void) {
+    NSMutableArray<TerminalView *> *all = [NSMutableArray array];
+    TerminalView *current = nil;
+    EditorController *front = [AppHost() controlFrontController];
+    for (EditorController *c in WindowsInOrder())
         for (TerminalView *t in [c controlTerminals]) {
             [all addObject:t];
             if (c == front && [t hasFocus]) current = t;
@@ -182,7 +219,31 @@ BOOL MCRevealTerminal(TerminalView *terminal) {
 }
 
 void MCJumpToNextWaitingTerminal(void) {
-    if (MCRevealTerminal(MCNextWaitingTerminal())) return;
+    // Window by window: its terminals, then its conversation.
+    std::vector<int> order;
+    NSInteger current = 0;
+    NSMutableDictionary<NSNumber *, id> *places = [NSMutableDictionary dictionary];
+    EditorController *frontWindow = [AppHost() controlFrontController];
+    for (EditorController *c in WindowsInOrder()) {
+        for (TerminalView *t in [c controlTerminals]) {
+            order.push_back((int)t.terminalID);
+            places[@(t.terminalID)] = t;
+            if (c == frontWindow && [t hasFocus]) current = t.terminalID;
+        }
+        const NSInteger pane = [c conversationNumber];
+        if (!pane) continue;
+        order.push_back((int)pane);
+        places[@(pane)] = c;
+        if (c == frontWindow && [c conversationHasKeyboard]) current = pane;
+    }
+    const NSInteger next = [[MCTerminalAttention shared] nextWaitingAfter:current inOrder:order];
+    id place = next ? places[@(next)] : nil;
+    if ([place isKindOfClass:EditorController.class]) {
+        [((EditorController *)place).window makeKeyAndOrderFront:nil];
+        [place showConversationPane];
+        return;
+    }
+    if (MCRevealTerminal(place)) return;
     NSBeep();
     id<MCAgentWorkHost> front = (id<MCAgentWorkHost>)[AppHost() controlFrontController];
     if ([front respondsToSelector:@selector(showStatusNote:)])
