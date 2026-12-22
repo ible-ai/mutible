@@ -226,6 +226,7 @@ void permissionSteps() {
     });
     // The finished edit's row opens its change, read only.
     MCGuiWait("the edit's row", 10, [] {
+        P()->redraw();   // what the model has now, not the 80 ms coalesced draw
         for (size_t i = 0; i < P()->rowCount(); i++)
             if (P()->rowText(i).find("a.py") != std::string::npos && !P()->rowLinks(i).empty() &&
                 P()->rowText(i).find("Edit") != std::string::npos)
@@ -246,6 +247,8 @@ void permissionSteps() {
     });
     Skip("before and after, by the agent's word", [] {
         Document* d = W().editor->active();
+        GCHECK(d && d->compare());
+        if (!d || !d->compare()) return;
         const CompareSpec& sp = d->compare()->spec;
         MCGuiNote("%s: %s | %s", sp.title.c_str(), sp.leftLabel.c_str(), sp.rightLabel.c_str());
         GCHECK_EQ_STR(sp.title, "a.py (edited by Antigravity)");
@@ -338,7 +341,7 @@ void permissionSteps() {
     Shown("the second, settled");
     Skip("its own options, by their ids", [] {
         GCHECK(Answers().size() == gS->before + 1);
-        GCHECK_EQ_STR(Titles(), "Yes  Ctrl+Enter | Always allow make | No  Ctrl+Backspace");
+        GCHECK_EQ_STR(Titles(), "Allow  Ctrl+Enter | Always allow make | Deny  Ctrl+Backspace");
         MCGuiClick(A()->optionButtons()[1]);
     });
     Over("both answered");
@@ -532,7 +535,10 @@ void suite() {
         GCHECK(Shown().rfind("again") > Shown().find("Hello from"));
         S()->stop();
     });
-    MCGuiWait("stopped again", 15, [] { return gS->skipped || !S()->processRunning(); });
+    // The header is drawn at most every 80 ms: Start shows once it has been.
+    MCGuiWait("stopped again, Start on show", 15, [] {
+        return gS->skipped || (!S()->processRunning() && MCGuiOnScreen(P()->startButton()));
+    });
     Skip("start a program that is not there", [] {
         MCGuiSetSettings(SettingsFor(gS->dir + "/no-such/corp-agent"));
         MCGuiClick(P()->startButton());
