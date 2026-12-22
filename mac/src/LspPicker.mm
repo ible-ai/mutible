@@ -175,7 +175,10 @@ static const CGFloat kPickerRowHeight = 20;
     if (NSMaxX(frame) > NSMaxX(vis)) frame.origin.x = NSMaxX(vis) - width;
     if (NSMinX(frame) < NSMinX(vis)) frame.origin.x = NSMinX(vis);
     [_panel setFrame:frame display:YES];
-    _table.tableColumns.firstObject.width = width - 4;
+    // As wide as what shows of the list: with scroll bars that take room (a
+    // mouse, no trackpad), the panel's width ran 13 points under the bar,
+    // so each row's end and its ellipsis were hidden there.
+    _table.tableColumns.firstObject.width = _scroll.contentSize.width - 4;
     if (!_visible || _parent != parent) {
         [_parent removeChildWindow:_panel];
         [parent addChildWindow:_panel ordered:NSWindowAbove];
