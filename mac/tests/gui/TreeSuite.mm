@@ -37,6 +37,16 @@ FileItem *ItemAt(EditorController *c, NSString *path) {
     return nil;
 }
 
+// The child of `folder` at `path` in the tree's model, shown or not (a
+// closed folder's children have no rows).
+FileItem *ChildAt(FileItem *folder, NSString *path) {
+    for (FileItem *it in folder.children)
+        if ([it.path isEqualToString:path]) return it;
+    return nil;
+}
+
+BOOL HasChild(FileItem *folder, NSString *path) { return ChildAt(folder, path) != nil; }
+
 NSInteger RowOf(EditorController *c, NSString *path) {
     FileItem *it = ItemAt(c, path);
     return it ? [c.outline rowForItem:it] : -1;
@@ -375,10 +385,17 @@ MC_GUI_SUITE(tree) {
     });
     // The events must arrive while the folders are closed: waited for by
     // the listings they cause (both folders were loaded, so both are
-    // listed again, closed as they are).
-    MCGuiWait(@"docs and deep listed again while closed", 10, ^BOOL {
+    // listed again, closed as they are), and by the tree holding what
+    // they read. A listing is counted when it starts on the tree's queue
+    // and taken in on a later turn of the main thread (applyTreeListings:),
+    // so the count alone let the step below open src before deep's new
+    // listing was in (CI, run 50966664466: guide.md shown, e.txt not).
+    MCGuiWait(@"docs and deep listed again while closed, and taken in", 10, ^BOOL {
         NSArray<NSString *> *listed = ListedSince(mark, repo);
-        return [listed containsObject:docs] && [listed containsObject:deep];
+        FileItem *srcItem = ItemAt(c, src);
+        return [listed containsObject:docs] && [listed containsObject:deep] &&
+               HasChild(ItemAt(c, docs), file(@"docs/guide.md")) &&
+               HasChild(ChildAt(srcItem, deep), file(@"src/deep/e.txt"));
     });
     MCGuiStep(@"opened again, they show what changed while closed", ^{
         GCHECK(![c.outline isItemExpanded:ItemAt(c, docs)] && ![c.outline isItemExpanded:ItemAt(c, src)]);

@@ -21,6 +21,7 @@
 #import "PieceString.h"
 #import "SourceStorage.h"
 #import "Terminal.h"
+#include <objc/runtime.h>
 #include <mach/mach.h>
 #include <mach/mach_time.h>
 #include <fcntl.h>
@@ -138,6 +139,36 @@ void SampleFor(NSString *tag, int seconds) {
                                          [dir stringByAppendingPathComponent:
                                                   [tag stringByAppendingPathExtension:@"txt"]]]];
     [NSThread sleepForTimeInterval:0.5];
+}
+
+// When the main thread took appended lines in (appendDiskGrowth:toCleanTab:,
+// wrapped once a process): its CPU time and the time at the first call's
+// start, the CPU the calls took, and how many there were.
+struct AppendSeen {
+    double cpu = 0, at = 0, callCpu = 0;
+    int calls = 0;
+};
+AppendSeen gAppendSeen;
+IMP gAppendOriginal = nullptr;
+
+BOOL SeenAppend(id self, SEL cmd, id growth, id tab) {
+    const double c0 = MCGuiThreadCpuMs();
+    if (!gAppendSeen.calls) {
+        gAppendSeen.cpu = c0;
+        gAppendSeen.at = MCGuiNowMs();
+    }
+    const BOOL taken = ((BOOL (*)(id, SEL, id, id))gAppendOriginal)(self, cmd, growth, tab);
+    gAppendSeen.callCpu += MCGuiThreadCpuMs() - c0;
+    gAppendSeen.calls++;
+    return taken;
+}
+
+void WatchAppends() {
+    gAppendSeen = AppendSeen();
+    if (gAppendOriginal) return;
+    Method m = class_getInstanceMethod(EditorController.class,
+                                       NSSelectorFromString(@"appendDiskGrowth:toCleanTab:"));
+    if (m) gAppendOriginal = method_setImplementation(m, (IMP)SeenAppend);
 }
 
 }  // namespace
@@ -977,6 +1008,7 @@ MC_GUI_SUITE(large_file) {
                            @"2026-12-10T10:00:00.002Z ERROR worker-03 APPENDED-3 last\n";
     __block NSUInteger oldLength = 0, keptCaret = 0, keptTop = 0;
     __block double appendCpu = 0, appendAt = 0, keptY = 0;
+    __block NSUInteger appendRead = 0;
     MCGuiStep(@"a large log on show at its end", ^{
         WriteLog(serverLog, 22u << 20);
         GCHECK([c showFile:serverLog]);
@@ -991,25 +1023,33 @@ MC_GUI_SUITE(large_file) {
     // A step of its own, so what the open left for the run loop (drawing
     // the end) is not counted as the append's.
     MCGuiStep(@"three lines appended to it outside", ^{
+        WatchAppends();
+        appendRead = MCPieceOriginalCharactersRead();
+        appendCpu = MCGuiThreadCpuMs();
+        appendAt = MCGuiNowMs();
         FILE *f = fopen(serverLog.fileSystemRepresentation, "a");   // as `echo ... >> server.log`
         GCHECK(f != NULL);
         if (f) {
             fputs(threeLines.UTF8String, f);
             fclose(f);
         }
-        appendCpu = MCGuiThreadCpuMs();
-        appendAt = MCGuiNowMs();
     });
     MCGuiWait(@"the appended lines in the tab on show", 10, ^BOOL {
         return EndsWith(tv.string, @"APPENDED-3 last\n");
     });
     MCGuiStep(@"put at the end: the caret kept, the view following the end", ^{
-        const double cpu = MCGuiThreadCpuMs() - appendCpu;
+        const double now = MCGuiThreadCpuMs();
+        const NSUInteger read = MCPieceOriginalCharactersRead() - appendRead;
+        const double taken = gAppendSeen.calls ? now - gAppendSeen.cpu : -1;
         MCTab *t = Active(c);
         NSTextField *status = [c valueForKey:@"settingsLabel"];
-        MCGuiNote(@"three lines appended to a 22 MB log: on show %.0f ms after the write (wall, "
-                  @"FSEvents' 0.3 s included), %.1f ms of main-thread CPU meanwhile; status \"%@\"",
-                  MCGuiNowMs() - appendAt, cpu, status.stringValue);
+        MCGuiNote(@"three lines appended to a 22 MB log: on show %.0f ms after the write (wall), taken "
+                  @"in at %.0f ms; main-thread CPU %.1f ms from the write, %.1f from the take-in (the "
+                  @"call %.1f, %d call(s)); %lu characters of the text read; status \"%@\"",
+                  MCGuiNowMs() - appendAt, gAppendSeen.calls ? gAppendSeen.at - appendAt : -1,
+                  now - appendCpu, taken, gAppendSeen.callCpu, gAppendSeen.calls,
+                  (unsigned long)read, status.stringValue);
+        GCHECK(gAppendSeen.calls >= 1);
         GCHECK([t.currentPath isEqualToString:serverLog]);
         GCHECK(tv.string.length == oldLength + threeLines.length);
         GCHECK(!t.dirty && !t.tooLargeToFollow);
@@ -1029,15 +1069,23 @@ MC_GUI_SUITE(large_file) {
         MCGuiNote(@"the last line at y %.0f, the pane %@", NSMinY(r), NSStringFromRect(tv.visibleRect));
         GCHECK(NSIntersectsRect(r, tv.visibleRect));
         GCHECK_EQ_STR(tv.undoManager.undoActionName, @"Reload from Disk");
-        // Measured 2026-12-21: the append and all the run loop does after it
-        // cost 2 to 5 ms (7.8 under `taskpolicy -b`, an efficiency core);
-        // reading the file whole again, reloadCleanTab:, costs 125 ms (615
-        // ms on an efficiency core), and one pass over the text near that.
-        // So 25 ms passes an append on a slow core and fails anything that
-        // reads the whole text. The bound was 250 until then, and every run
-        // where the wait polled before the append landed spent 300 ms
-        // in the poll's -hasSuffix: (EndsWith above), not in the app.
-        GCHECK_TIME(cpu, 25, @"three lines appended to a 22 MB log on show");
+        // No pass over the text: what the main thread read of it from the
+        // write to here is counted (MCPieceOriginalCharactersRead), not
+        // timed. Measured 2026-12-22: an append reads about 4,700
+        // characters (the lines laid out and drawn at the end); one pass
+        // over the 23 million, put into
+        // appendDiskGrowth:toCleanTab: to try it, costs 10 ms of CPU on
+        // this Mac and a reloadCleanTab: there 29, so the 25 ms bound this
+        // check had (PR #456) failed only the second, while on CI's runner
+        // the same window read 47 to 116 ms with no such pass (PR #462's
+        // three runs, every first try): it counted all the main thread did
+        // for the 0.2 to 0.3 s the wait lasted, not the append's work
+        // (the call itself 1 to 3.5 ms, here and under `taskpolicy -b`,
+        // where the window read up to 83 ms the same way). The CPU stays
+        // in the note above, the window's and the take-in's.
+        if (read >= oldLength / 10)
+            MCGuiNote(@"read %lu characters of a text of %lu", (unsigned long)read, (unsigned long)oldLength);
+        GCHECK(read < oldLength / 10);
     });
     MCGuiStep(@"scrolled away from the end, another line appended", ^{
         tv.selectedRange = NSMakeRange(1000, 0);

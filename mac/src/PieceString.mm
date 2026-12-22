@@ -7,8 +7,13 @@
 
 namespace {
 
+// Each thread's own count (MCPieceOriginalCharactersRead): no atomics or
+// shared cache line on the readers' path.
+thread_local NSUInteger tOriginalRead = 0;
+
 PieceTable::Reader ReaderOf(NSString *original) {
     return [original](size_t start, size_t n, char16_t *out) {
+        tOriginalRead += n;
         [original getCharacters:(unichar *)out range:NSMakeRange(start, n)];
     };
 }
@@ -69,6 +74,8 @@ void CheckRange(NSString *s, NSRange r, NSUInteger length) {
 }
 
 @end
+
+NSUInteger MCPieceOriginalCharactersRead(void) { return tOriginalRead; }
 
 // ------------------------------------------------------------ the string
 @implementation MCPieceString {
