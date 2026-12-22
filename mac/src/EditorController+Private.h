@@ -1135,6 +1135,9 @@ extern NSUInteger MCDiskFromHostNotices;
 - (NSString *)sessionKey;
 - (NSArray<NSString *> *)sessionFilePaths;
 - (NSDictionary *)browserSessionState;
+// Held from before a new window reads its folder's session until all of it
+// is back; released, a save asked for meanwhile is made.
+- (void)holdSessionSaves:(BOOL)hold;
 - (void)restoreBrowserFromSession;
 - (void)recallConversationFromSession;
 - (void)restoreSession;

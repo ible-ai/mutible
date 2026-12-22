@@ -23,5 +23,8 @@
     // window takes its own unsaved buffers: from the record it was brought
     // back from, else new (backupKey).
     NSString *_backupKey;
+    // saveSession waits while showWindow puts the folder's session back
+    // (holdSessionSaves:), and whether it was asked for meanwhile.
+    BOOL _sessionSavesHeld, _sessionSaveWaiting;
 }
 @end

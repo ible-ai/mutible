@@ -277,7 +277,16 @@ found through that list.
   `interactionState` as base64, `archived` for NSKeyedArchiver's form,
   `browserShown`, `browserFraction`) and its Antigravity conversation
   (`conversation`: the session's id, title and folder, and whether the pane
-  showed; read before the tabs are, whose first one saves the session), else a read-only empty editor. Every
+  showed), else a read-only empty editor. **A new window writes its
+  folder's session only once all of it is back** (2026-12-21,
+  `holdSessionSaves:`, window_restore's last steps): showWindow holds
+  `saveSession` from before the host's held documents until
+  `finishSessionAttach`, then makes one save if one was asked for. The
+  first tab shown saves, and until then that save came before
+  `restoreBrowserFromSession` read the browser's part, so the pane never
+  came back beside a file, on a relaunch or a folder reopened in the
+  same run; every other part was already read into locals or the
+  window's record. Every
   read and write runs on one serial queue: a save is handed over at once
   and written in that turn over the file as it is then (another
   mutible's folders stay); a read waits for the writes queued before it;
@@ -568,6 +577,7 @@ Each trap's first sentence, in the order it appears above; the whole
 text is in place in its section.
 
 - Tabs, sessions and the disk (Mac): **Traps**: never move the mirror's layout manager with `replaceTextStorage:`, which carries every layout manager of the storage, the editor's too (`removeLayoutManager:` then `addLayoutManager:`); the mirror must let go of the editor's storage before its whole text is replaced (`MCSourceStorage willReplaceAll`, and `editorWillShowTab:` ...
+- Tabs, sessions and the disk (Mac): Trap: a window putting its folder's session back saves it on the way (its first tab shown), so a part read after that read the window's own empty state, not the stored one: the browser pane never came back beside a file (2026-12-21). `saveSession` is held through showWindow's restore (`holdSessionSaves:`); a new part goes between the hold and its release.
 - Tabs, sessions and the disk (Mac): Trap: an edit made from a main-queue block, in no event, leaves NSUndoManager's event group open until the next event ends, so two appends while idle, or an append and the next keystroke, were one undo step (every clean tab's reload too); closing that group by hand made the next keystroke raise, so `MCUndoStepOfItsOwn` turns grouping by event off around the edit.
 - Backups, hot exit and auto-save (Mac): Trap: the focus-change save and the delay's debounce shared a selector and `updateTitle` cancelled the save after a tab switch; nothing may cancel `autoSaveNow`.
 - Backups by window (round 10's item 1): `plan` kept the newest backup of a file and listed the rest to delete, and the first window back on a folder planned for the whole folder, so after hot exit one of two windows' unsaved text in one file was deleted unseen, and the first window took the other's other files. A backup is deleted only once its text is back or saved; a planner never lists any to delete, and a window takes only its own and those of no window still to come back. GTK had the same until linux/HANDOFF.md item 124, and there a document held by the session's host also removed a backup of its file unread; it now goes only when its text is the held document's.

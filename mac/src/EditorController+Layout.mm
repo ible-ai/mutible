@@ -316,15 +316,17 @@
     [self ensureGitPanel];             // autofetch, before the panel is shown
     [self ensureTestGutter];           // the ▶ beside each test
     [self ensureLineHistory];          // who last changed each line
+    [self holdSessionSaves:YES];       // the folder's session is not written until all of it is back
     if (folder) [self attachSessionHeld];   // what the session's host kept of a closed window
     [self restoreWindowLayout];        // a window brought back: its panels and sizes first,
                                        // so its text is laid out at its width
-    [self recallConversationFromSession];   // which conversation, before the next line saves
+    [self recallConversationFromSession];   // which conversation
     if (!remote && folder) [self restoreSession];   // the files open here last time
     if (folder) [self restoreBrowserFromSession];   // and the browser, where it was
     [self restoreConversation];   // the agent's pane, its agent not started
     [self finishRestoringWindow];      // a window brought back: its tree and keyboard
     [self finishSessionAttach];        // the host's tab on show, and its terminals
+    [self holdSessionSaves:NO];
     [[NSNotificationCenter defaultCenter] addObserver:self
         selector:@selector(backupsAppWillTerminate:)
             name:NSApplicationWillTerminateNotification object:nil];
