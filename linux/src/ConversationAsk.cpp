@@ -551,7 +551,7 @@ void ConversationAsk::allow() {
     if (hasReason()) {
         // The Allow key in the reason must not allow what the user is
         // writing against.
-        setNote("A reason is written: Return denies with it. Clear it to allow with the key.");
+        setNote("A reason is written: Enter denies with it. Clear it to allow with the key.");
         if (host_.bell) host_.bell();
         return;
     }

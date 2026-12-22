@@ -296,8 +296,9 @@ void permissionSteps() {
     Skip("Ctrl+Enter does not allow what is argued against", [] { MCGuiKey("ctrl+enter"); });
     Skip("a note says so", [] {
         GCHECK(A()->showing() && Answers().size() == gS->before);
-        MCGuiNote("note: %s", Text(A()->noteLabel()).c_str());
         GCHECK(gtk_widget_get_visible(A()->noteLabel()));
+        GCHECK_EQ_STR(Text(A()->noteLabel()),
+                      "A reason is written: Enter denies with it. Clear it to allow with the key.");
         MCGuiKey("enter");
     });
     MCGuiWait("the reason is the next prompt", 20, [] {
