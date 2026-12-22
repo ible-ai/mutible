@@ -3,6 +3,7 @@
 
 #include <algorithm>
 
+#include "AgentTranscript.h"
 #include "AgentView.h"
 
 namespace {
@@ -96,8 +97,9 @@ void pageAllocate(GtkWidget* w, int width, int height, int) {
 
 }  // namespace
 
-EvidencePage::EvidencePage(const std::string& transcript, const std::string& name)
-    : transcript_(transcript), name_(name) {
+EvidencePage::EvidencePage(const std::string& transcript, const std::string& name,
+                           const std::string& folder)
+    : transcript_(transcript), name_(name), folder_(folder) {
     reader_ = std::make_unique<AgentEvidence::Reader>(transcript);
     root_ = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     g_object_ref_sink(root_);
@@ -218,11 +220,14 @@ void EvidencePage::work() {
     force_ = false;
     started_ = true;
     const AgentEvidence::Evidence& ev = reader_->evidence();
+    // Antigravity's lines name no folder: its session's, from the panel.
+    const std::string evCwd = ev.cwd.empty() ? folder_ : ev.cwd;
+    const bool agy = AgentTranscript::isAntigravityTranscript(transcript_);
 
     auto make = [&](bool withOutputs) {
         Shown sh;
         sh.final = ev.finalMessage + (ev.finalCut ? "…" : "");
-        sh.cwd = ev.cwd;
+        sh.cwd = evCwd;
         sh.lastTest = ev.lastTest;
         sh.outputs = withOutputs;
         size_t tests = 0;
@@ -232,7 +237,7 @@ void EvidencePage::work() {
             m.desc = c.description;
             m.command = c.command;
             m.commandCut = c.commandCut;
-            m.cwd = c.cwd.empty() ? ev.cwd : c.cwd;
+            m.cwd = c.cwd.empty() ? evCwd : c.cwd;
             m.answered = c.answered;
             m.isError = c.isError;
             m.result = AgentView::resultWord(c);
@@ -302,12 +307,12 @@ void EvidencePage::work() {
             sh.cmds.push_back(std::move(m));
         }
         std::vector<std::string> parts;
-        if (!ev.cwd.empty()) parts.push_back(ev.cwd);
+        if (!evCwd.empty()) parts.push_back(evCwd);
         parts.push_back(std::to_string(ev.commands.size()) +
                         (ev.commands.size() == 1 ? " command, " : " commands, ") +
                         std::to_string(tests) + (tests == 1 ? " test run" : " test runs"));
         if (!ev.versions.empty()) {
-            std::string v = "Claude Code ";
+            std::string v = agy ? "Antigravity " : "Claude Code ";
             for (size_t i = 0; i < ev.versions.size(); i++) v += (i ? ", " : "") + ev.versions[i];
             parts.push_back(v);
         }

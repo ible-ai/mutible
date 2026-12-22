@@ -279,8 +279,13 @@ found through that list.
   has its own stop), `--effort`, `--input-format stream-json` (one turn
   per stdin line; the bar runs one turn), `agy agentview`, `--hub`,
   `--remote-agent`.
-- **Linux**: InlineAgentBar picks the kind by agent.command's program
-  (no agent.harness there yet); written without a GTK build here.
+- **Linux** (2026-12-21, `linux/PARITY.md` 3.10, HANDOFF item 189):
+  InlineAgentBar asks its `harness` hook (`agentKind()`) and builds the
+  run with `inlineShellLine`, agy's settings.json read through
+  `AgentModel::defaultAntigravityDir()`; a task is `withFirstPrompt`.
+  Checked by `agent_panel`'s Antigravity steps (a stand-in of another
+  name: the flags, the deny rule carried and the allow rule not, the
+  answer, the placeholder, `-i`).
 - Checked by `harness:*` (including `harness:shell`: the task's line and
   the bar's line through /bin/sh with printf standing in for agy, the
   --settings JSON one word with a user's rule holding a quote;
@@ -346,8 +351,9 @@ found through that list.
   fromAntigravityHook` for both) and `isOurCommand` counts it, so such a
   hook is installed as it stands and is never offered again or rewritten
   for the rename alone (the hook's behaviour did not change).
-- **Linux**: InlineAgentBar still picks the kind by `kindOfCommand` (no
-  agent.harness there), so another name is Claude Code there.
+- **Linux** (2026-12-21): the same settings, read through the shared
+  `Settings` (agentKind, agentCommand, agentProgramNames,
+  antigravityHome), so another name works there as on the Mac.
 - Checked by `harness:choice` (programPath, programName, antigravityHome,
   transcriptRoot's third argument), `harness:settings` (agentProgramPath,
   agentProgramNames, auto not knowing another name, the setting parsed
@@ -479,6 +485,10 @@ found through that list.
   hi` in a folder with no .agents: the log should say "loaded 1 named
   hooks from 1 hooks.json file(s)" before the workspace is attached, and a
   terminal's tab should go green when the turn ends.
+- **Linux** (2026-12-21, `linux/src/AntigravityHooksOffer.{h,cpp}`):
+  the bar alone (Terminal's `onAntigravityStarted`, by the typed command
+  or the foreground program after a second), no menu items or panel line;
+  checked by `antigravity_hooks_offer`.
 - Trap: agy has no hook event for its own prompt before a tool runs, and
   Stop carries no reply, so with agy a session at a permission prompt shows no dot and a
   turn that ends by asking in prose shows done; say so wherever the dots
@@ -578,6 +588,10 @@ found through that list.
   subagent's row and transcript (parent_conversation_id, nesting_depth,
   its USER_INPUT's source), a running session's status, a title agy
   fills in, and a long session's transcript.jsonl beside its chunks/.
+- **Linux** (2026-12-21): `AgentModel`'s worker builds a second
+  `AgentIndex::Index` over the catalog and merges its rows; the folder
+  follows `agent.antigravity-home` on the 2 s poll; Evidence takes the
+  session's folder from the panel. Checked by `agents`' part four.
 - Trap: agy's tool arguments in transcript.jsonl are JSON inside JSON
   strings; read one without the second decode and a path keeps its
   quotes, and a file never matches.
@@ -617,6 +631,9 @@ found through that list.
   tip, no action, `usage --json` as its arguments; five reloads run it no
   more; its failure's line; Claude Code's forecast and action back).
   **Only the owner can see** the real panel with a signed-in agy.
+- **Linux** (2026-12-21): `AntigravityUsageModel` in
+  `linux/src/UsageView.{h,cpp}`, `$SHELL -l -c` on a thread of its own,
+  the same limits; checked by `plan_usage`'s Antigravity steps.
 
 ## An editor connection for Antigravity (phase 1, 2026-12-20)
 

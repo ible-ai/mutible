@@ -239,6 +239,11 @@ public:
     // a second later and still running, the foreground process is its
     // binary (an alias, or a script). Needs the shell integration.
     std::function<void()> onClaudeStarted;
+    // The same for Antigravity's CLI (`agy`, or the program agent.command
+    // names with agent.harness = antigravity: AgentHarness::startsAgent and
+    // isAgentProgramPath with Settings::agentProgramNames), the Mac's
+    // MCTerminalAntigravityDidStartNotification.
+    std::function<void()> onAntigravityStarted;
     // The folder holding this process's copies of the scripts ("" when it
     // could not be made), for the checks.
     static const std::string& integrationFolder();

@@ -1446,6 +1446,51 @@ its server comes first here (2.0).
   for the terminal, selection_changed, openFile, openDiff, close_tab,
   closeAllDiffTabs, getDiagnostics, the `idelink` GUI suite. Remains: a run
   against a real Claude Code (the owner's).
+- [x] **3.10 The agent harness and Antigravity.** The Mac's work of
+  2026-12-20 and 21 (`docs/notes/agents.md`), over the core's
+  `AgentHarness`, `AntigravitySessions`, `AntigravityUsage` and
+  `AntigravityHooks`. Done, December 2026 (HANDOFF item 189):
+  `agent.harness` and `agent.command` choose what the inline agent runs
+  (Antigravity's print-mode flags, the read-only `--settings` rules with
+  the user's deny rules from agy's `settings.json`, the program named by
+  `agent.command`, never a literal `agy`) and what a task types (`-i`);
+  the bar's placeholder and notes name the harness. The Agents panel lists
+  agy's sessions from `agent.antigravity-home` beside Claude Code's, named
+  Antigravity, with their Evidence (the session's folder from the panel,
+  since agy's lines name none), and follows the setting while open. Plan
+  usage shows agy's own figures (`usage --json`, at most once a minute,
+  through the login shell) while the harness is Antigravity, with no
+  status line action. A bar over the terminals offers agy's waiting-dots
+  hook the first time Antigravity starts in one (by its name or
+  `agent.command`'s, typed or as the foreground program), two presses
+  before `config/hooks.json` is written. Checks: `agent_panel`,
+  `plan_usage`, `agents`, and the new `antigravity_hooks_offer`.
+  Not ported, the port having no home for them yet: the Mac's Install and
+  Remove Antigravity Hooks menu items and the Agents panel's hooks line
+  (Linux has neither for Claude Code's hooks either); New Agent Task's
+  rows and the task bar's pending rows (the port types a task's line and
+  keeps no task list); Open in Conversation and the Antigravity
+  Conversation pane (a later PR); the IDE link's changes for agy (no
+  `/ide` for agy); Default's forecast of Antigravity editing without
+  asking (it lives on the Mac's task bar).
+- [x] **3.11 browser.open-in.** The core's `WebOpenIn` rule, dispatched by
+  `linux/src/BrowserOpenIn.{h,cpp}` through GIO. Done, December 2026
+  (HANDOFF item 189): the setting may be `default` (GIO's default for
+  https, else `xdg-open`), a name (a desktop file by the known browsers'
+  ids, then by its Name, then a program on the PATH), a desktop file's id,
+  or a path (a `.desktop` file, launched through GIO, or a program run with
+  the addresses). Terminal and Markdown links, bookmarks, `mutible
+  https://...`, `open-url` and BROWSER, a session page's link, an agent's
+  remote `browse` (answered `"page": "outside"`), and the pane's own bar
+  and followed links go there; a missing app leaves the page to the pane
+  and says so in the status bar. Checks: `browser_open_in`.
+  Not ported: `browser.open-in.drive` and `browser.open-in.place`, which
+  drive Chrome or Safari through AppleScript, stay Mac-only. The pane's
+  backstop refuses only user-initiated link clicks and GET forms
+  (WebKitGTK's policy decision cannot tell the main frame from a frame for
+  other loads), so a redirect or a script's navigation to a remote page
+  still loads in the pane. With no mutible running, the CLI's `open-url`
+  falls back to `xdg-open`, not to the app the setting names.
 
 ### Stage 4: documents and layout, 5,000 to 7,000 lines
 

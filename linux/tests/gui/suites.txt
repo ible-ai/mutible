@@ -150,3 +150,5 @@ LineHistorySuite.cpp
 FontSizesSuite.cpp
 EditorLinksSuite.cpp
 TaskBoxesSuite.cpp
+AntigravityHooksOfferSuite.cpp
+BrowserOpenInSuite.cpp

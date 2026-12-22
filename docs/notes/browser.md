@@ -298,6 +298,19 @@ found through that list.
   this use first. The Makefile signs without the hardened runtime; a
   notarized build would need `com.apple.security.automation.apple-events`
   (scripts/sign-and-notarize.sh says so).
+- **Linux** (2026-12-21, `linux/src/BrowserOpenIn.{h,cpp}`,
+  `linux/PARITY.md` 3.11): the same rule through GIO. A value ending
+  `.desktop` is a desktop file (an id for `g_desktop_app_info_new`, a path
+  for `_new_from_filename`); a name tries the known browsers' ids
+  (`WebOpenIn::desktopIds`), then each installed app's name, then a
+  program on the PATH (`WebOpenIn::programName`); a path that is no
+  desktop file is a program run with the addresses. `default` is
+  `g_app_info_launch_default_for_uri`, else `xdg-open`, and
+  `Editor::launchUriHook` in the checks. The pane's `leaves` hook refuses
+  the bar's address and, in decide-policy, user-initiated link clicks and
+  GET forms only: WebKitGTK's navigation action cannot tell the main
+  frame from a subframe, so other loads are not refused. Checked by the
+  `browser_open_in` GUI suite. Not done there: `.drive` and `.place`.
 - **Driven checks**: the harness swizzles NSAppleScript's
   `executeAndReturnError:` and `compileAndReturnError:` in every suite,
   recording each source (`MCGuiAppleScripts`) and answering from

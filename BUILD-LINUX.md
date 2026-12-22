@@ -1657,6 +1657,32 @@ again. Say whether any default looks too
 large or too small beside the rest, and whether Source Control's rows,
 drawn by hand, sit well at 14.
 
+### Antigravity and browser.open-in (PARITY.md items 3.10 and 3.11, HANDOFF item 189)
+
+Not verified: the checks use stand-ins for agy and for the browsers, so
+everything below needs a person on Linux with the real programs.
+
+- [ ] With the real agy installed and logged in, `agent.harness =
+  antigravity` (or agy on the PATH and Claude Code not): Ctrl+I in a file
+  answers and proposes an edit that waits for Return; Ctrl+Enter types
+  `agy -i "$(cat ...)"` in the terminal. A deny rule in
+  `~/.gemini/antigravity-cli/settings.json` is honored by the bar's run.
+- [ ] The Agents panel lists the sessions agy made in the window's folder,
+  named Antigravity, and a click shows their Evidence; with
+  `agent.antigravity-home` set to a work build's folder, that folder's.
+- [ ] PLAN USAGE shows agy's weekly figures, its description as the
+  tooltip, and nothing about Claude Code's status line.
+- [ ] agy started in a terminal puts the hook's bar up once; Turn On…
+  then Add the Hook writes `~/.gemini/config/hooks.json`, and the next agy
+  run shows the waiting dots when it finishes a turn.
+- [ ] `browser.open-in` set to `default`, to `Firefox` or `Google Chrome`
+  by name, to a desktop file's id (`firefox.desktop`,
+  `com.google.Chrome.desktop` for the Flatpak), and to a path: a terminal
+  link, a Markdown link, a bookmark, `mutible https://...` and a link
+  clicked in the pane each open in that browser, which comes to the front
+  on GNOME (the launch context's startup id; Wayland may only flash it).
+  A name nothing has opens the page in the pane and says so.
+
 ### Sessions and losing work
 
 - [ ] The Claude Code IDE link (item 3.9): turn on View > Claude Code IDE

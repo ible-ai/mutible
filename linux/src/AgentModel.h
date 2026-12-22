@@ -13,6 +13,17 @@
 //
 // Where the files are: $MUTIBLE_CLAUDE_PROJECTS, else ~/.claude/projects;
 // $MUTIBLE_CLAUDE_TMP, else /tmp/claude-<uid>.
+//
+// Antigravity's sessions (agy, AntigravitySessions.h; the Mac's second
+// index in MCAgentModel) are listed beside Claude Code's, newest first,
+// whatever agent.harness says, since agy may run in a terminal anyway: a
+// second index over its conversation list and transcripts, in
+// $MUTIBLE_ANTIGRAVITY_DIR, else agent.antigravity-home's antigravity-cli
+// folder (~/.gemini/antigravity-cli), followed with GFileMonitor on that
+// folder (a write to its database's -wal is a change) and its brain
+// folder, or on the folder above it while agy has made none, never
+// further up. Its rows carry the agent's name ("Antigravity"). Read only,
+// as Claude Code's.
 #pragma once
 
 #include <algorithm>
@@ -48,11 +59,19 @@ struct Work {
     int badLines = 0, filesTouched = 0, bashCommands = 0, depth = 0;
     std::vector<Group> groups;
     std::vector<Work> subagents;
+    // Whose session it is: "" for Claude Code's, "Antigravity" for agy's.
+    std::string agent;
     // Written in the last two minutes and not marked finished.
     bool runningAt(double now) const {
         return !finished && now - std::max(lastActivity, written) <= 120;
     }
-    std::string whereText() const { return worktreeBranch.empty() ? gitBranch : worktreeBranch; }
+    // The branch, led by the agent for another agent's session
+    // ("Antigravity · main"), as the Mac's MCAgentWork.whereText.
+    std::string whereText() const {
+        const std::string branch = worktreeBranch.empty() ? gitBranch : worktreeBranch;
+        if (agent.empty()) return branch;
+        return branch.empty() ? agent : agent + " · " + branch;
+    }
 };
 
 struct Snapshot {
@@ -61,7 +80,8 @@ struct Snapshot {
     std::vector<std::string> scratchpads;
     bool loaded = false;            // the first refresh has finished
     bool projectsMissing = false;   // the transcripts folder is not there
-    std::string projectsDir, tmpRoot;
+    bool antigravityMissing = false;   // Antigravity's folder is not there
+    std::string projectsDir, tmpRoot, antigravityDir;
     unsigned generation = 0;
 };
 
@@ -87,6 +107,14 @@ public:
 
     static std::string defaultProjectsDir();
     static std::string defaultTmpRoot();
+    // Antigravity's antigravity-cli folder: $MUTIBLE_ANTIGRAVITY_DIR, else
+    // AntigravitySessions::cliDir of what antigravityHome says (main.cpp
+    // sets it to agent.antigravity-home resolved), else of ~/.gemini.
+    static std::string defaultAntigravityDir();
+    static std::function<std::string()> antigravityHome;
+    // The folder its sessions are read from now; it follows the setting at
+    // the next refresh.
+    std::string antigravityDir() const;
 
     struct Impl;
 private:

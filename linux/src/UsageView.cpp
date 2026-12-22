@@ -1,10 +1,21 @@
 // UsageView.cpp — see UsageView.h.
 #include "UsageView.h"
 
+#include <fcntl.h>
+#include <poll.h>
+#include <signal.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
 #include <ctime>
+#include <thread>
 #include <utility>
 
+#include "AgentHarness.h"
 #include "AgentModel.h"
+#include "AntigravityUsage.h"
+#include "EnvLock.h"
+#include "Lsp.h"   // LspSearchDirs
 #include "AgentTranscript.h"
 #include "ClaudeStatusLine.h"
 #include "ClaudeUsage.h"
@@ -115,6 +126,178 @@ int UsageModel::addListener(std::function<void()> fn) {
 
 void UsageModel::removeListener(int id) { listeners_.erase(id); }
 
+// ------------------------------------------------------- Antigravity's figures
+std::function<std::string()> AntigravityUsageModel::command;
+std::function<bool()> AntigravityUsageModel::active;
+
+AntigravityUsageModel& AntigravityUsageModel::shared() {
+    // Never freed: a run's thread may still be out when the app quits.
+    static AntigravityUsageModel* model = new AntigravityUsageModel();
+    return *model;
+}
+
+std::string AntigravityUsageModel::programName() {
+    return AgentHarness::programName(AgentHarness::Kind::Antigravity, command ? command() : "");
+}
+
+void AntigravityUsageModel::refresh() {
+    if (busy_) return;
+    const std::string line = AntigravityUsage::shellLine(command ? command() : "");
+    if (last_ && g_get_monotonic_time() - last_ < (gint64)(AntigravityUsage::kMinInterval * G_USEC_PER_SEC) &&
+        line == lastLine_)
+        return;
+    look(nullptr);
+}
+
+void AntigravityUsageModel::refreshThen(std::function<void()> done) {
+    look(done ? std::move(done) : [] {});
+}
+
+int AntigravityUsageModel::addListener(std::function<void()> fn) {
+    const int id = nextListener_++;
+    listeners_[id] = std::move(fn);
+    return id;
+}
+
+void AntigravityUsageModel::removeListener(int id) { listeners_.erase(id); }
+
+namespace {
+
+// How long agy may take to answer before it is stopped.
+const int kUsageTimeoutSeconds = 30;
+
+struct UsageRun {
+    std::vector<std::string> lines;
+    std::string tip;
+};
+
+// On a thread of its own: runs the line through the user's login shell and
+// reads what it says. `program` names it in the messages.
+UsageRun runUsage(const std::string& shell, const std::string& line, const std::string& program,
+                  const std::vector<std::string>& environ, const std::string& cwd) {
+    UsageRun out;
+    std::vector<const char*> av = {shell.c_str(), "-l", "-c", line.c_str(), nullptr};
+    std::vector<const char*> ev;
+    for (const std::string& e : environ) ev.push_back(e.c_str());
+    ev.push_back(nullptr);
+    GPid pid = 0;
+    int outFd = -1, errFd = -1;
+    GError* gerr = nullptr;
+    if (!g_spawn_async_with_pipes(cwd.c_str(), const_cast<char**>(av.data()), const_cast<char**>(ev.data()),
+                                  (GSpawnFlags)(G_SPAWN_DO_NOT_REAP_CHILD | G_SPAWN_STDIN_FROM_DEV_NULL),
+                                  nullptr, nullptr, &pid, nullptr, &outFd, &errFd, &gerr)) {
+        out.lines = {std::string("Antigravity's usage could not be read: ") + (gerr ? gerr->message : "")};
+        g_clear_error(&gerr);
+        return out;
+    }
+    for (int fd : {outFd, errFd}) fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK);
+    std::string output, errText;
+    bool outOpen = true, errOpen = true, timedOut = false;
+    const gint64 deadline = g_get_monotonic_time() + (gint64)kUsageTimeoutSeconds * G_USEC_PER_SEC;
+    // Both pipes drained at once, so a chatty stderr cannot hold agy up.
+    while (outOpen || errOpen) {
+        if (g_get_monotonic_time() > deadline) {
+            timedOut = true;
+            kill(pid, SIGKILL);
+            break;
+        }
+        struct pollfd fds[2];
+        int n = 0, iOut = -1, iErr = -1;
+        if (outOpen) { iOut = n; fds[n++] = {outFd, POLLIN, 0}; }
+        if (errOpen) { iErr = n; fds[n++] = {errFd, POLLIN, 0}; }
+        poll(fds, (nfds_t)n, 100);
+        char buf[16384];
+        if (iOut >= 0 && fds[iOut].revents) {
+            const ssize_t r = read(outFd, buf, sizeof buf);
+            if (r > 0) output.append(buf, (size_t)r);
+            else if (r == 0 || errno != EAGAIN) outOpen = false;
+        }
+        if (iErr >= 0 && fds[iErr].revents) {
+            const ssize_t r = read(errFd, buf, sizeof buf);
+            if (r > 0 && errText.size() < 65536) errText.append(buf, (size_t)r);
+            else if (r == 0 || (r < 0 && errno != EAGAIN)) errOpen = false;
+        }
+    }
+    ::close(outFd);
+    ::close(errFd);
+    int status = 0;
+    waitpid(pid, &status, 0);
+    g_spawn_close_pid(pid);
+    if (timedOut) {
+        out.lines = {"Antigravity's usage could not be read: " + program + " did not answer within " +
+                     std::to_string(kUsageTimeoutSeconds) + " seconds."};
+        return out;
+    }
+    const int code = WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
+    AntigravityUsage::Report report;
+    if (AntigravityUsage::parse(output, report, program) || code == 0) {
+        // agy's answer, or what it said was wrong with it.
+        out.lines = AntigravityUsage::describe(report, (double)time(nullptr));
+        out.tip = report.description;
+    } else {
+        out.lines = {AntigravityUsage::failureLine(code, errText, program)};
+    }
+    return out;
+}
+
+}  // namespace
+
+void AntigravityUsageModel::look(std::function<void()> done) {
+    if (done) waiting_.push_back(std::move(done));
+    if (busy_) return;   // the run out now calls them, or asks again for them
+    busy_ = true;
+    last_ = g_get_monotonic_time();
+    runs_++;
+    std::vector<std::function<void()>> callbacks = std::move(waiting_);
+    waiting_.clear();
+    // What to run and how, read on the main loop (the settings and the
+    // environment can change).
+    const std::string cmd = command ? command() : std::string();
+    const std::string line = AntigravityUsage::shellLine(cmd);
+    lastLine_ = line;
+    const std::string program = programName();
+    const char* sh = g_getenv("SHELL");
+    const std::string shell = sh && *sh ? sh : "/bin/sh";
+    std::string path;
+    for (const std::string& d : LspSearchDirs()) path += d + ":";
+    gchar** env;
+    {
+        EnvLock::EnvRead lock;
+        path += g_getenv("PATH") ? g_getenv("PATH") : "/usr/bin:/bin";
+        env = g_environ_setenv(g_get_environ(), "NO_COLOR", "1", TRUE);
+    }
+    env = g_environ_setenv(env, "PATH", path.c_str(), TRUE);
+    std::vector<std::string> environ;
+    for (gchar** e = env; e && *e; e++) environ.push_back(*e);
+    g_strfreev(env);
+    const std::string cwd = g_get_home_dir() ? g_get_home_dir() : "/";
+    struct Done {
+        AntigravityUsageModel* model;
+        UsageRun run;
+        std::vector<std::function<void()>> callbacks;
+    };
+    std::thread([this, shell, line, program, environ, cwd, callbacks = std::move(callbacks)]() mutable {
+        auto* d = new Done{this, runUsage(shell, line, program, environ, cwd), std::move(callbacks)};
+        g_idle_add(
+            +[](gpointer p) -> gboolean {
+                std::unique_ptr<Done> d(static_cast<Done*>(p));
+                AntigravityUsageModel* m = d->model;
+                m->lines_ = std::move(d->run.lines);
+                m->tip_ = std::move(d->run.tip);
+                m->loaded_ = true;
+                m->busy_ = false;
+                // A copy: a listener may go while they are told.
+                const std::map<int, std::function<void()>> listeners = m->listeners_;
+                for (const auto& kv : listeners)
+                    if (m->listeners_.count(kv.first)) kv.second();
+                for (auto& cb : d->callbacks) cb();
+                if (!m->waiting_.empty()) m->look(nullptr);
+                return G_SOURCE_REMOVE;
+            },
+            d);
+    }).detach();
+}
+
 // ------------------------------------------------------------------ view
 UsageView::UsageView() : self_(std::make_shared<UsageView*>(this)) {
     root_ = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
@@ -153,12 +336,14 @@ UsageView::UsageView() : self_(std::make_shared<UsageView*>(this)) {
     installed_ = StatusLineOffer::installed();
     setActionTitle();
     listener_ = UsageModel::shared().addListener([this] { showLines(); });
+    agyListener_ = AntigravityUsageModel::shared().addListener([this] { showLines(); });
     showLines();
 }
 
 UsageView::~UsageView() {
     *self_ = nullptr;
     UsageModel::shared().removeListener(listener_);
+    AntigravityUsageModel::shared().removeListener(agyListener_);
 }
 
 std::string UsageView::actionTitle() const { return gtk_label_get_text(GTK_LABEL(actionLabel_)); }
@@ -175,6 +360,22 @@ void UsageView::setActionTitle() {
 }
 
 void UsageView::showLines() {
+    // The harness is Antigravity: agy's own figures, and no status line to log.
+    const bool agy = AntigravityUsageModel::isActive();
+    if (gtk_widget_get_visible(action_) == agy) gtk_widget_set_visible(action_, !agy);
+    if (agy) {
+        const AntigravityUsageModel& m = AntigravityUsageModel::shared();
+        std::string text;
+        if (m.loaded()) {
+            for (size_t i = 0; i < m.lines().size(); i++) text += (i ? "\n" : "") + m.lines()[i];
+        } else {
+            text = "Asking " + AntigravityUsageModel::programName() + " for the plan's usage…";
+        }
+        fit_ = m.tip();   // agy's description of its limits, the text's tooltip
+        gtk_widget_set_tooltip_text(text_, fit_.empty() ? nullptr : fit_.c_str());
+        if (text != forecastText()) gtk_label_set_text(GTK_LABEL(text_), text.c_str());
+        return;
+    }
     std::vector<std::string> shown;
     std::string fit;
     for (const std::string& l : UsageModel::shared().lines()) {
@@ -193,6 +394,12 @@ void UsageView::showLines() {
 }
 
 void UsageView::refresh() {
+    if (AntigravityUsageModel::isActive()) {
+        showLines();
+        AntigravityUsageModel::shared().refresh();
+        return;
+    }
+    showLines();   // the harness may have changed since
     const bool installed = StatusLineOffer::installed();
     if (installed != installed_) {
         installed_ = installed;

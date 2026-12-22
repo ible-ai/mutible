@@ -23,9 +23,16 @@
 // task; in the Markdown preview Ctrl+I is an edit of its source; the tree
 // taking the keyboard closes a bar with an edit waiting and says so; an edit
 // of a tinted line redraws the tint.
+//
+// Antigravity (agent.harness = antigravity with a stand-in of another
+// name): the run's flags with the read-only --settings rules (the scratch
+// HOME's own deny rule carried in, its allow rule not), the prompt as -p's
+// value, the answer from a recorded stream, the placeholder, and a task
+// typed as `<command> -i "$(cat <file>)"`.
 #include "Harness.h"
 
 #include "DocumentView.h"
+#include "AgentModel.h"
 #include "AppSeam.h"
 #include "Editor.h"
 #include "FileTree.h"
@@ -536,6 +543,84 @@ MC_GUI_SUITE(agent_panel) {
     MCGuiStep("the status bar said it was not made", [] {
         GCHECK(noteSaid("edit was not made"));
         GCHECK_EQ_STR(bufferText(), kOriginal);
+        bar()->note = gS->realNote;
+    });
+    // ---- Antigravity (agent.harness, AgentHarness.h): the same bar with a
+    // stand-in under another name than agy, which only agent.harness =
+    // antigravity makes Antigravity. It keeps its arguments, one a line, and
+    // prints a recorded answer (tests/fixtures/antigravity/stream).
+    MCGuiStep("agent.harness = antigravity, agent.command a stand-in of another name", [] {
+        gS->notes.clear();
+        bar()->note = [](const std::string& t) { gS->notes.push_back(t); };
+        // agy's settings.json in the scratch HOME, with a rule of each kind;
+        // never the real ~/.gemini.
+        const std::string agyDir = AgentModel::defaultAntigravityDir();
+        MCGuiNote("Antigravity's folder: %s", agyDir.c_str());
+        GCHECK(agyDir.rfind(MCGuiScratch(), 0) == 0);
+        if (agyDir.rfind(MCGuiScratch(), 0) == 0)
+            MCGuiWriteFile(agyDir + "/settings.json",
+                           "{\"permissions\": {\"deny\": [\"read_file(.env)\"], \"allow\": [\"command(ls)\"]}}\n");
+        const std::string fixture =
+            MCGuiBuildDir() + "/../../tests/fixtures/antigravity/stream/answer.jsonl";
+        const std::string script = Dir() + "/corp-agent";
+        MCGuiWriteFile(script, "#!/bin/sh\nprintf '%s\\n' \"$@\" > '" + Dir() + "/agy-args.txt'\ncat '" +
+                                   fixture + "'\n");
+        g_chmod(script.c_str(), 0755);
+        MCGuiSetSettings("lsp.enabled = false\nagent.harness = antigravity\nagent.command = " + script +
+                         " --model fast\n");
+        GCHECK(ed()->openFile(F("util.py")));
+        focusText();
+        MCGuiKey("ctrl+i");
+    });
+    MCGuiWait("the bar, asking Antigravity", 5, [] {
+        return bar()->mode() == InlineAgentBar::Mode::Input && barHasKeyboard();
+    });
+    MCGuiStep("its placeholder names Antigravity; ask", [] {
+        const char* hint = gtk_entry_get_placeholder_text(GTK_ENTRY(bar()->entry()));
+        GCHECK_EQ_STR(std::string(hint ? hint : ""), "Ask Antigravity to change this file");
+        ask("what does it do");
+    });
+    waitForReply("Antigravity's answer");
+    MCGuiStep("asked in print mode with the read-only rules, the prompt as -p's value", [] {
+        MCGuiNote("the bar: %s", bar()->message().c_str());
+        GCHECK_EQ_STR(bar()->message(), "It doubles its argument.");
+        GCHECK(!bar()->messageIsError());
+        const std::string args = MCGuiReadFile(Dir() + "/agy-args.txt");
+        MCGuiNote("its arguments: %s", args.substr(0, 300).c_str());
+        GCHECK(args.rfind("--model\nfast\n--output-format\nstream-json\n--sandbox\n--settings\n"
+                          "{\"permissions\":{\"deny\":[\"write_file(*)\",\"command(*)\",\"mcp(*)\","
+                          "\"read_file(.env)\"]}}\n-p\n", 0) == 0);
+        GCHECK(args.find("command(ls)") == std::string::npos);   // the user's allow rule is not carried
+        GCHECK(args.find("what does it do") != std::string::npos);
+        GCHECK(args.find("--tools") == std::string::npos);
+        GCHECK_EQ_STR(bufferText(), kOriginal);
+        MCGuiKey("escape");
+    });
+    MCGuiWait("closed", 5, [] { return bar()->mode() == InlineAgentBar::Mode::Closed; });
+    MCGuiStep("Ctrl+Enter: a task for Antigravity", [] {
+        focusText();
+        MCGuiKey("ctrl+i");
+    });
+    MCGuiWait("an edit bar", 5, [] {
+        return bar()->mode() == InlineAgentBar::Mode::Input && barHasKeyboard();
+    });
+    MCGuiStep("type a request and press Ctrl+Enter", [] {
+        gS->prevTask = bar()->lastTaskFile();
+        MCGuiType("rename double");
+        MCGuiKey("ctrl+enter");
+    });
+    MCGuiWait("a new task", 10, [] {
+        return bar()->mode() == InlineAgentBar::Mode::Closed && bar()->lastTaskFile() != gS->prevTask;
+    });
+    MCGuiStep("typed with -i, the whole command line kept", [] {
+        const std::string line = bar()->lastTypedLine();
+        MCGuiNote("typed: %s", line.c_str());
+        GCHECK(line.find("corp-agent --model fast -i \"$(cat '" + bar()->lastTaskFile() + "')\"") !=
+               std::string::npos);
+        GCHECK(noteSaid("press Return to start Antigravity"));
+        MCGuiKey("ctrl+u");
+        const std::string agyDir = AgentModel::defaultAntigravityDir();
+        if (agyDir.rfind(MCGuiScratch(), 0) == 0) g_unlink((agyDir + "/settings.json").c_str());
         bar()->note = gS->realNote;
     });
     // The settings as the suite found them (the harness's LEFT line).

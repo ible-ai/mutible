@@ -540,8 +540,24 @@ void Browser::adoptView(Tab* t, GtkWidget* web) {
             return FALSE;
         WebKitNavigationAction* a =
             webkit_navigation_policy_decision_get_navigation_action(WEBKIT_NAVIGATION_POLICY_DECISION(d));
-        if (!a || webkit_navigation_action_get_navigation_type(a) != WEBKIT_NAVIGATION_TYPE_LINK_CLICKED)
-            return FALSE;
+        if (!a) return FALSE;
+        const WebKitNavigationType nav = webkit_navigation_action_get_navigation_type(a);
+        // browser.open-in (BrowserOpenIn.h): a link followed, or a form
+        // sent with GET, to a page that goes to another browser goes there,
+        // and the pane stays where it was.
+        Browser* owner = static_cast<Tab*>(tp)->owner;
+        if (owner->leaves && webkit_navigation_action_is_user_gesture(a) &&
+            (nav == WEBKIT_NAVIGATION_TYPE_LINK_CLICKED || nav == WEBKIT_NAVIGATION_TYPE_FORM_SUBMITTED)) {
+            WebKitURIRequest* req = webkit_navigation_action_get_request(a);
+            const char* uri = req ? webkit_uri_request_get_uri(req) : nullptr;
+            const char* method = req ? webkit_uri_request_get_http_method(req) : nullptr;
+            const bool get = !method || g_ascii_strcasecmp(method, "GET") == 0;
+            if (uri && *uri && get && owner->leaves(uri)) {
+                webkit_policy_decision_ignore(d);
+                return TRUE;
+            }
+        }
+        if (nav != WEBKIT_NAVIGATION_TYPE_LINK_CLICKED) return FALSE;
         const bool middle = webkit_navigation_action_get_mouse_button(a) == 2;
         const bool ctrl = (webkit_navigation_action_get_modifiers(a) & GDK_CONTROL_MASK) != 0;
         if (!middle && !ctrl) return FALSE;
@@ -576,10 +592,10 @@ void Browser::adoptView(Tab* t, GtkWidget* web) {
 // Mirrors the macOS -navigateToString:. Anything with an explicit scheme is
 // taken as-is; something that looks like a domain gets https://; anything else
 // is treated as a web search rather than mangled into a broken URL.
-void Browser::load(const std::string& raw) {
+std::string Browser::addressFor(const std::string& raw) {
     static const char* kWs = " \t\r\n";
     const auto first = raw.find_first_not_of(kWs);
-    if (first == std::string::npos) return;
+    if (first == std::string::npos) return "";
     const std::string s = raw.substr(first, raw.find_last_not_of(kWs) - first + 1);
 
     auto startsWith = [&s](const char* p) { return s.rfind(p, 0) == 0; };
@@ -602,6 +618,12 @@ void Browser::load(const std::string& raw) {
             g_free(q);
         }
     }
+    return url;
+}
+
+void Browser::load(const std::string& raw) {
+    const std::string url = addressFor(raw);
+    if (url.empty()) return;
     showAgentPage(false);   // an address typed or linked is the user's page
     shown_ = true;          // the first page is this one, not the home page
     Tab* t = current();
@@ -701,7 +723,15 @@ void Browser::syncChrome() {
 void Browser::onGo(GtkWidget* /*w*/, gpointer selfp) {
     Browser* self = static_cast<Browser*>(selfp);
     const char* txt = gtk_editable_get_text(GTK_EDITABLE(self->entry_));
-    if (txt) self->load(txt);
+    if (!txt) return;
+    // browser.open-in: a page that goes to another browser leaves the bar
+    // showing the page on show.
+    const std::string url = addressFor(txt);
+    if (!url.empty() && self->leaves && self->leaves(url)) {
+        self->syncUrlBar();
+        return;
+    }
+    self->load(txt);
 }
 
 void Browser::onBack(GtkWidget* /*w*/, gpointer selfp) {

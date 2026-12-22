@@ -48,17 +48,39 @@ struct Known {
     const char* names[3];   // lowercase, the app's own name first
     const char* label;
     const char* bundleId;
+    // Its desktop files on Linux, the distributions' packages first, then
+    // Flatpak's and Snap's (none for a browser with no Linux build).
+    const char* desktopIds[5];
 };
 
 const Known kKnown[] = {
-    {{"google chrome", "chrome", nullptr}, "Google Chrome", "com.google.Chrome"},
-    {{"safari", nullptr, nullptr}, "Safari", "com.apple.Safari"},
-    {{"firefox", nullptr, nullptr}, "Firefox", "org.mozilla.firefox"},
-    {{"microsoft edge", "edge", nullptr}, "Microsoft Edge", "com.microsoft.edgemac"},
-    {{"brave browser", "brave", nullptr}, "Brave Browser", "com.brave.Browser"},
-    {{"arc", nullptr, nullptr}, "Arc", "company.thebrowser.Browser"},
-    {{"chromium", nullptr, nullptr}, "Chromium", "org.chromium.Chromium"},
+    {{"google chrome", "chrome", nullptr}, "Google Chrome", "com.google.Chrome",
+     {"google-chrome.desktop", "google-chrome-stable.desktop", "com.google.Chrome.desktop", nullptr,
+      nullptr}},
+    {{"safari", nullptr, nullptr}, "Safari", "com.apple.Safari", {nullptr}},
+    {{"firefox", nullptr, nullptr}, "Firefox", "org.mozilla.firefox",
+     {"firefox.desktop", "firefox-esr.desktop", "org.mozilla.firefox.desktop",
+      "firefox_firefox.desktop", nullptr}},
+    {{"microsoft edge", "edge", nullptr}, "Microsoft Edge", "com.microsoft.edgemac",
+     {"microsoft-edge.desktop", "microsoft-edge-stable.desktop", "com.microsoft.Edge.desktop",
+      nullptr, nullptr}},
+    {{"brave browser", "brave", nullptr}, "Brave Browser", "com.brave.Browser",
+     {"brave-browser.desktop", "com.brave.Browser.desktop", "brave_brave.desktop", nullptr,
+      nullptr}},
+    {{"arc", nullptr, nullptr}, "Arc", "company.thebrowser.Browser", {nullptr}},
+    {{"chromium", nullptr, nullptr}, "Chromium", "org.chromium.Chromium",
+     {"chromium.desktop", "chromium-browser.desktop", "org.chromium.Chromium.desktop",
+      "chromium_chromium.desktop", nullptr}},
 };
+
+// The known browser a desktop file's id belongs to, or null.
+const Known* knownByDesktopId(const std::string& id) {
+    const std::string l = lower(id);
+    for (const Known& k : kKnown)
+        for (const char* d : k.desktopIds)
+            if (d && l == lower(d)) return &k;
+    return nullptr;
+}
 
 bool isWebAddress(const std::string& url) {
     const std::string l = lower(url.substr(0, 8));
@@ -98,14 +120,26 @@ std::string label(const Choice& choice) {
     switch (choice.kind) {
     case Kind::Pane: return "";
     case Kind::Default: return "the default browser";
-    case Kind::Name: return choice.value;
-    case Kind::BundleId:
+    case Kind::Name:
+    case Kind::BundleId: {
+        // A desktop file's id (Linux): its browser's name, else the id
+        // without ".desktop".
+        if (isDesktopFile(choice.value)) {
+            if (const Known* k = knownByDesktopId(choice.value)) return k->label;
+            return choice.value.substr(0, choice.value.size() - 8);
+        }
+        if (choice.kind == Kind::Name) return choice.value;
         for (const Known& k : kKnown)
             if (lower(choice.value) == lower(k.bundleId)) return k.label;
         return choice.value;
+    }
     case Kind::Path: {
         std::string name = choice.value.substr(choice.value.rfind('/') + 1);
         if (endsWith(lower(name), ".app")) name = name.substr(0, name.size() - 4);
+        else if (isDesktopFile(name)) {
+            if (const Known* k = knownByDesktopId(name)) return k->label;
+            name = name.substr(0, name.size() - 8);
+        }
         return name.empty() ? choice.value : name;
     }
     }
@@ -153,6 +187,61 @@ std::vector<std::string> openArguments(const Choice& choice, const std::string& 
     case Kind::Default: return {};
     }
     return {};
+}
+
+bool isDesktopFile(const std::string& value) {
+    return value.size() > 8 && endsWith(lower(value), ".desktop");
+}
+
+std::vector<std::string> desktopIds(const Choice& choice) {
+    std::vector<std::string> out;
+    auto add = [&out](const std::string& id) {
+        if (id.empty()) return;
+        for (const std::string& o : out)
+            if (o == id) return;
+        out.push_back(id);
+    };
+    if (choice.kind != Kind::Name && choice.kind != Kind::BundleId) return out;
+    const std::string v = trim(choice.value);
+    if (v.empty()) return out;
+    if (isDesktopFile(v)) {
+        if (v.find('/') == std::string::npos) add(v);
+        return out;
+    }
+    if (choice.kind == Kind::BundleId) {
+        add(v + ".desktop");
+        for (const Known& k : kKnown)
+            if (lower(v) == lower(k.bundleId))
+                for (const char* d : k.desktopIds)
+                    if (d) add(d);
+        return out;
+    }
+    const std::string bundle = knownBundleId(v);
+    for (const Known& k : kKnown)
+        if (!bundle.empty() && bundle == k.bundleId)
+            for (const char* d : k.desktopIds)
+                if (d) add(d);
+    if (v.find('/') != std::string::npos) return out;
+    std::string guess = lower(v);
+    for (char& c : guess)
+        if (std::isspace((unsigned char)c)) c = '-';
+    add(guess + ".desktop");
+    return out;
+}
+
+bool namesApplication(const Choice& choice, const std::string& applicationName) {
+    if (choice.kind != Kind::Name) return false;
+    const std::string want = lower(trim(choice.value)), have = lower(trim(applicationName));
+    return !want.empty() && want == have;
+}
+
+std::string programName(const Choice& choice) {
+    if (choice.kind != Kind::Name) return "";
+    const std::string v = trim(choice.value);
+    if (v.empty() || isDesktopFile(v) || v.find('/') != std::string::npos) return "";
+    for (char c : v)
+        if (std::isspace((unsigned char)c)) return "";
+    return v;
 }
 
 }  // namespace WebOpenIn

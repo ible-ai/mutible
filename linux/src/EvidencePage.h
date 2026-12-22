@@ -36,7 +36,10 @@
 
 class EvidencePage : public EditorPage {
 public:
-    EvidencePage(const std::string& transcript, const std::string& name);
+    // `folder` is the session's folder as the Agents panel has it, for a
+    // transcript whose lines name none (Antigravity's).
+    EvidencePage(const std::string& transcript, const std::string& name,
+                 const std::string& folder = std::string());
     ~EvidencePage() override;
     GtkWidget* widget() override { return root_; }
     GtkWidget* focusWidget() override { return commands_; }
@@ -59,6 +62,7 @@ public:
     // The Commands part of the page (from its heading on), and the whole of it.
     std::string commandsText() const;
     std::string pageText() const;
+    std::string infoText() const { return info2_; }   // the line under the title, for the checks
     size_t commandCount() const { return cmds_.size(); }
     void expand(size_t index);
     void collapse(size_t index);
@@ -102,7 +106,7 @@ private:
         uint64_t sum = 0;   // of its text and tags, to see it changed
         int chars = 0;      // its length in the buffer
     };
-    std::string transcript_, name_;
+    std::string transcript_, name_, folder_;
     GtkWidget *root_ = nullptr, *title_ = nullptr, *info_ = nullptr, *commands_ = nullptr,
               *scroll_ = nullptr;
     GtkTextBuffer* buffer_ = nullptr;

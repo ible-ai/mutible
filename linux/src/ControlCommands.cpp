@@ -504,6 +504,21 @@ void registerPageCommands(Dispatcher& d, const ControlHost& host) {
             respond(Result::failure(error));
             return;
         }
+        // While browser.open-in names another browser, a page that is not
+        // local goes there (BrowserOpenIn.h): nothing loads in the agent
+        // page, so `page` has nothing of it to read.
+        if (host.sendOutside) {
+            const std::string app = host.sendOutside(w, url, WebOpenIn::From::Agent);
+            if (!app.empty()) {
+                Json out = Json::object();
+                out.set("window", w.id);
+                out.set("page", "outside");
+                out.set("app", app);
+                out.set("url", url);
+                respond(Result::success(out));
+                return;
+            }
+        }
         if (!w.browser) {
             respond(Result::failure("this window has no browser pane"));
             return;
@@ -688,13 +703,19 @@ void registerPageCommands(Dispatcher& d, const ControlHost& host) {
             respond(Result::failure(error));
             return;
         }
-        if (!w.browser || !host.openUrl) {
-            respond(Result::failure("this window has no browser pane"));
-            return;
+        // browser.open-in may send it to another browser (BrowserOpenIn.h).
+        const std::string app = host.sendOutside ? host.sendOutside(w, url, WebOpenIn::From::Outside)
+                                                 : std::string();
+        if (app.empty()) {
+            if (!w.browser || !host.openUrl) {
+                respond(Result::failure("this window has no browser pane"));
+                return;
+            }
+            host.openUrl(w, url);
         }
-        host.openUrl(w, url);
         Json r = windowResult(w);
-        r.set("page", "yours");
+        r.set("page", app.empty() ? "yours" : "outside");
+        if (!app.empty()) r.set("app", app);
         r.set("url", url);
         respond(Result::success(r));
     });

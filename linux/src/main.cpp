@@ -53,6 +53,8 @@
 #include "BracketView.h"
 #include "WebBookmark.h"
 #include "Carets.h"
+#include "AntigravityHooksOffer.h"
+#include "BrowserOpenIn.h"
 #include "ClaudeHooksOffer.h"
 #include "ConsentBar.h"
 #include "FormatOffer.h"
@@ -83,6 +85,7 @@
 #include "TerminalAttention.h"
 #include "ProcessMonitor.h"
 #include "AgentsPanel.h"
+#include "UsageView.h"
 #include "EvidencePage.h"
 #include "AgentWorktrees.h"
 #include "ChangeReviewPage.h"
@@ -1019,11 +1022,30 @@ static std::string bookmarkPlace(App* app, const std::string& path) {
     return Bookmarks::shortPath(path);
 }
 
+// browser.open-in (BrowserOpenIn.h, WebOpenIn.h): of `urls`, those the pane
+// is to take; the others went to the app the setting names. Its notes (the
+// app not found, or failing to start) go to the window's status bar.
+static std::vector<std::string> paneAddressesOf(App* app, const std::vector<std::string>& urls,
+                                                WebOpenIn::From from) {
+    GtkWindow* parent = app && !app->dead ? GTK_WINDOW(app->window) : nullptr;
+    return BrowserOpenIn::sendOutside(urls, from, parent, [app](const std::string& note) {
+        if (app && !app->dead) flashStatus(app, note);
+        else g_printerr("mutible: %s\n", note.c_str());
+    });
+}
+
 // The addresses shown in the window's browser pane, the pane made visible
 // with the keyboard where it was; the page gets it when asked for (or when
 // what had it is hidden now). In the browser window the page has the whole
-// right side until a file is opened beside it.
+// right side until a file is opened beside it. Those browser.open-in sends
+// to another browser go there instead (showInPane takes them as they are).
+static void showInPane(App* app, const std::vector<std::string>& urls, bool focusPage);
 static void showWebAddresses(App* app, const std::vector<std::string>& urls, bool focusPage) {
+    const std::vector<std::string> pane = paneAddressesOf(app, urls, WebOpenIn::From::Outside);
+    if (!pane.empty()) showInPane(app, pane, focusPage);
+}
+
+static void showInPane(App* app, const std::vector<std::string>& urls, bool focusPage) {
 #ifdef MUTIBLE_ENABLE_BROWSER
     if (!app->browser) return;
     const std::vector<std::string> addresses = WebBookmark::tabAddresses(urls);
@@ -1201,6 +1223,8 @@ static void act_open_bookmark(GSimpleAction*, GVariant* param, gpointer userp) {
         flashStatus(app, "That bookmark has no address that can open");
         return;
     }
+    // browser.open-in may send it to another browser.
+    if (paneAddressesOf(app, {url}, WebOpenIn::From::Outside).empty()) return;
     GdkModifierType mods = (GdkModifierType)0;
     if (GdkDisplay* d = gdk_display_get_default())
         if (GdkSeat* seat = gdk_display_get_default_seat(d))
@@ -1712,6 +1736,17 @@ static Terminal* makeTerminal(App* app) {
     t->onClaudeStarted = [app] {
         if (app->dead || !app->termDock) return;
         GtkWidget* bar = ClaudeHooksOffer::takeBar(GTK_WINDOW(app->window), app->termDock->notice() != nullptr, [app] {
+            if (!app->dead && app->termDock) app->termDock->setNotice(nullptr);
+        });
+        if (bar) app->termDock->setNotice(bar);
+    };
+    // Antigravity started here: the bar offering its hook (AntigravityHooksOffer.h),
+    // once per launch, whatever agent.harness says, since agy runs in the
+    // terminal anyway.
+    t->onAntigravityStarted = [app] {
+        if (app->dead || !app->termDock) return;
+        GtkWidget* bar = AntigravityHooksOffer::takeBar(GTK_WINDOW(app->window),
+                                                        app->termDock->notice() != nullptr, [app] {
             if (!app->dead && app->termDock) app->termDock->setNotice(nullptr);
         });
         if (bar) app->termDock->setNotice(bar);
@@ -2690,23 +2725,30 @@ static void act_go_to_tab(GSimpleAction*, GVariant*, gpointer userp) {
 // -openTerminalLink:. A URL opens in the browser panel; a file opens in the
 // editor at the line and column the reference named; a folder is shown in
 // the tree.
+// A web address in the window's pane, browser.open-in already asked.
+static void openUrlInPane(App* app, const std::string& target) {
+#ifdef MUTIBLE_ENABLE_BROWSER
+    if (app->browser) {
+        // Shown beside the editor, the keyboard kept where it was, as the
+        // Mac's openWebAddressFromTerminal: does. Loaded first, so a
+        // browser not shown before loads this page, not its home page.
+        app->browser->load(target);
+        app->layout->showBrowser();
+        return;
+    }
+#endif
+    // Built without the browser panel: the desktop's own browser.
+    GtkUriLauncher* launcher = gtk_uri_launcher_new(target.c_str());
+    gtk_uri_launcher_launch(launcher, GTK_WINDOW(app->window), nullptr, nullptr, nullptr);
+    g_object_unref(launcher);
+}
+
 static void openLink(App* app, bool isUrl, const std::string& target, bool isDir,
                      bool insideRoot, int line, int column) {
     if (isUrl) {
-#ifdef MUTIBLE_ENABLE_BROWSER
-        if (app->browser) {
-            // Shown beside the editor, the keyboard kept where it was, as the
-            // Mac's openWebAddressFromTerminal: does. Loaded first, so a
-            // browser not shown before loads this page, not its home page.
-            app->browser->load(target);
-            app->layout->showBrowser();
-            return;
-        }
-#endif
-        // Built without the browser panel: the desktop's own browser.
-        GtkUriLauncher* launcher = gtk_uri_launcher_new(target.c_str());
-        gtk_uri_launcher_launch(launcher, GTK_WINDOW(app->window), nullptr, nullptr, nullptr);
-        g_object_unref(launcher);
+        // browser.open-in may send it to another browser (BrowserOpenIn.h).
+        if (paneAddressesOf(app, {target}, WebOpenIn::From::Outside).empty()) return;
+        openUrlInPane(app, target);
         return;
     }
 
@@ -3708,6 +3750,18 @@ static void makeGitPanel(App* app) {
     app->editor->notes()->installActions(G_ACTION_MAP(app->window));   // the tour's keys
     // The inline agent's bar (PARITY.md 3.3).
     app->editor->inlineAgent()->command = [] { return g.settings->settings().agentCommand(); };
+    // agent.harness (AgentHarness.h): which agent the command is, and
+    // Antigravity's settings.json, whose deny and ask rules its read-only
+    // run keeps.
+    app->editor->inlineAgent()->harness = [] { return g.settings->settings().agentKind(); };
+    app->editor->inlineAgent()->antigravitySettings = [] {
+        gchar* text = nullptr;
+        std::string out;
+        const std::string file = AgentModel::defaultAntigravityDir() + "/settings.json";
+        if (g_file_get_contents(file.c_str(), &text, nullptr, nullptr)) out = text;
+        g_free(text);
+        return out;
+    };
     app->editor->inlineAgent()->folder = [app] { return app->rootDir; };
     app->editor->inlineAgent()->note = [app](const std::string& text) {
         if (!app->dead) flashStatus(app, text);
@@ -3816,6 +3870,7 @@ static void ensureAgents(App* app) {
         app->agents->onShowEvidence = [app](const std::string& transcript, const std::string& name) {
             showEvidence(app, transcript, name);
         };
+        app->agents->harness = [] { return g.settings->settings().agentKind(); };
         app->agents->terminalFor = [](const std::string& id, const std::string& transcript) {
             return TerminalAttention::terminalFor(id, transcript);
         };
@@ -3954,7 +4009,9 @@ static std::string shQuote(const std::string& s) {
 }
 
 static void showEvidence(App* app, const std::string& transcript, const std::string& name) {
-    auto page = std::make_shared<EvidencePage>(transcript, name);
+    // Antigravity's lines name no folder: its session's, from the panel.
+    const std::string folder = app->agents ? app->agents->folderOf(transcript) : std::string();
+    auto page = std::make_shared<EvidencePage>(transcript, name, folder);
     page->onOpenInTerminal = [app](const std::string& command, const std::string& cwd) {
 #ifdef MUTIBLE_ENABLE_TERMINAL
         if (app->dead || !app->terminal) return;
@@ -5232,6 +5289,18 @@ static void initShared() {
     g.settings = new AppSettings();
     g.settings->setChangeCallback(onSettingsChanged, nullptr);
     StartupLog::mark("settings read");
+    // Antigravity's data folder (agent.antigravity-home) for the Agents
+    // panel's sessions and the inline agent's read-only rules.
+    BrowserOpenIn::setting = [] { return g.settings->settings().browserOpenIn(); };
+    AgentModel::antigravityHome = [] {
+        const char* home = g_getenv("HOME");
+        return g.settings->settings().antigravityHome(home && *home ? home : g_get_home_dir());
+    };
+    // The Agents panel's plan usage is agy's own while it is the harness.
+    AntigravityUsageModel::command = [] { return g.settings->settings().agentCommand(); };
+    AntigravityUsageModel::active = [] {
+        return g.settings->settings().agentKind() == AgentHarness::Kind::Antigravity;
+    };
     // The dots and the titles' count follow the board (PARITY.md 3.6).
     TerminalAttention::setChangedHandler([] {
         for (App* a : g.windows) {
@@ -5732,7 +5801,10 @@ static void act_show_session_in_browser(GSimpleAction*, GVariant*, gpointer user
             SessionBrowser::setEditableChoice(editable);
             SessionBrowser* b = startedSessionBrowser(app, editable);
             if (!b) return;
-            SessionBrowser::openInBrowser(GTK_WINDOW(app->window), b->newLink());
+            // browser.open-in names the browser it opens in, when it names one.
+            const std::string link = b->newLink();
+            if (!paneAddressesOf(app, {link}, WebOpenIn::From::Outside).empty())
+                SessionBrowser::openInBrowser(GTK_WINDOW(app->window), link);
             flashStatus(app, editable ? "The session's page opened in the browser; it can edit this window's "
                                         "files, and opens only on this computer."
                                       : "The session's page opened in the browser; it is read-only and only on "
@@ -6459,6 +6531,11 @@ static App* newWindow(const std::string& root, const std::string& file,
     // session (a second later, once it has settled).
     app->browser->onEmpty = [app] {
         if (!app->dead && app->layout) app->layout->hideBrowser();
+    };
+    // browser.open-in: the bar's addresses and the links followed in a page
+    // that go to another browser (BrowserOpenIn.h).
+    app->browser->leaves = [app](const std::string& url) {
+        return !app->dead && paneAddressesOf(app, {url}, WebOpenIn::From::Pane).empty();
     };
     app->browser->onChanged = [app] {
         if (!app->dead && app->persist) app->persist->changed(nullptr);
@@ -7198,7 +7275,14 @@ static void startControlChannel() {
     };
     host.pageAnyOrigin = [] { return g.settings->settings().pageAnyOrigin(); };
     host.openUrl = [](const ControlWindow& w, const std::string& url) {
-        if (App* a = controlApp(w.id)) openLink(a, true, url, false, false, 0, 0);
+        if (App* a = controlApp(w.id)) openUrlInPane(a, url);
+    };
+    // browser.open-in (BrowserOpenIn.h): the app's name when the address
+    // went to it, "" when the pane is to take it.
+    host.sendOutside = [](const ControlWindow& w, const std::string& url, WebOpenIn::From from) {
+        App* a = controlApp(w.id);
+        if (!BrowserOpenIn::goesOutside(url, from)) return std::string();
+        return paneAddressesOf(a, {url}, from).empty() ? BrowserOpenIn::appLabel() : std::string();
     };
     host.showTerminal = [](const ControlWindow& w) {
         if (App* a = controlApp(w.id)) showTerminalQuietly(a);
@@ -7518,6 +7602,12 @@ static void handleCommandLine(char** args, int n, const char* cwd,
         initShared();
         openRemoteAddress(address, true, printerr);
     }
+    // browser.open-in may send them to another browser, which then makes
+    // no window here.
+    if (!addresses.empty()) {
+        initShared();
+        addresses = paneAddressesOf(nullptr, addresses, WebOpenIn::From::Outside);
+    }
     if (!addresses.empty()) {
         // The window rooted at the bookmark folder, made with the folder when
         // missing; later addresses join it.
@@ -7534,7 +7624,7 @@ static void handleCommandLine(char** args, int n, const char* cwd,
                 target = newWindow(folder, "");
                 windowMade = true;
             }
-            showWebAddresses(target, addresses, true);
+            showInPane(target, addresses, true);
             gtk_window_present(GTK_WINDOW(target->window));
         }
     }
