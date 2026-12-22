@@ -1683,6 +1683,36 @@ everything below needs a person on Linux with the real programs.
   on GNOME (the launch context's startup id; Wayland may only flash it).
   A name nothing has opens the page in the pane and says so.
 
+### The Antigravity Conversation pane (PARITY.md item 3.12, HANDOFF item 190)
+
+Not verified: the `acp` check talks to a stand-in (`tests/fake_acp.py`),
+never the real agy, and drives the keys through the harness's X server.
+These need a person on Linux with agy installed and signed in, and
+`agent.harness = antigravity`:
+
+- [ ] View > Antigravity Conversation and Ctrl+Alt+I show the pane right
+  of the editor, in the browser's place, with the keyboard in its box;
+  the key again from inside hides it, and the browser's own key gives the
+  place back to the browser. Dragging the pane's edge keeps its own width
+  apart from the browser's. Show Hover is Ctrl+Alt+Shift+I now; say if
+  that is awkward.
+- [ ] A question gets a streamed reply with Markdown drawn (headings, code,
+  lists, links), thoughts folded under a line, and tool rows that open to
+  their output; a link to a file opens it at the line, a web link opens
+  as browser.open-in says, and a finished edit's row opens a read-only
+  comparison. Look at the colors in a light and a dark theme.
+- [ ] A request to edit a file shows the whole file compared in the
+  comparisons' tab, the bar in the box's place; Ctrl+Enter allows,
+  Ctrl+Backspace denies, a reason typed and Enter denies with it, and a
+  held Ctrl+Enter answers one request only. With the file unsaved in a
+  tab the bar says so and offers to save; a file changed on disk is shown
+  again when the window comes back to the front.
+- [ ] Stop (the turn's) leaves what was said; Stop Antigravity in the
+  header's menu ends agy, and the next message starts it again. Closing
+  the window ends agy (`pgrep -f 'agy acp'` finds nothing a second
+  later). Not installed (agent.command naming nothing) and not signed in
+  read plainly.
+
 ### Sessions and losing work
 
 - [ ] The Claude Code IDE link (item 3.9): turn on View > Claude Code IDE

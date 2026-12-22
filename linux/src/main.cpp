@@ -112,6 +112,11 @@
 #include "MergeConflicts.h"
 #include "GitPanel.h"
 #include "InlineAgentBar.h"
+#include "ConversationAsk.h"
+#include "ConversationPane.h"
+#include "ConversationSession.h"
+#include "CompareDecision.h"   // CompareAsk
+#include "CompareView.h"
 #include "Keys.h"
 #include "MenuBarFocus.h"
 #include "TabStrip.h"
@@ -294,6 +299,19 @@ struct App {
     // it closed one thing, 0 when none (closeKeyPressed).
     guint closeHeld = 0;
     guint32 closeHeldTime = 0;   // the event time of its latest press
+
+    // The Antigravity Conversation pane (ConversationPane.h): the session
+    // with the agent's process, the pane in the browser's place, and its
+    // permission requests' bar, made when the pane is first opened and
+    // ended with the window. Each finished edit's comparison by
+    // "<row key>/<file>", its tab's document id, to show it again.
+    ConversationSession* conversation = nullptr;
+    ConversationPane* conversationPane = nullptr;
+    ConversationAsk* conversationAsk = nullptr;
+    std::map<std::string, uint64_t> conversationChanges;
+    // The Allow or Deny key still held after it answered (closeHeld's rule).
+    guint askHeld = 0;
+    guint32 askHeldTime = 0;
 };
 
 namespace {
@@ -2793,6 +2811,367 @@ static void openEditorLink(App* app, const Editor::Link& link) {
     openLink(app, link.isUrl, link.target, link.isDir, inside, link.line, 0);
 }
 
+// ------------------------------------------- the Antigravity Conversation
+//
+// The pane in the browser's place (ConversationPane.h, WindowLayout's
+// conversation slot), its agent's process (ConversationSession.h) and its
+// permission requests (ConversationAsk.h), as the Mac's
+// EditorController+Conversation.mm. One per window, made when it is first
+// opened, ended when the window closes.
+
+// The pane needs a harness with an ACP server (Antigravity); with Claude
+// Code its command is off, as the Mac's menu item.
+static bool conversationAvailable() {
+    return !AgentHarness::acpArguments(g.settings->settings().agentKind()).empty();
+}
+
+static void updateConversationAction(App* app) {
+    GAction* a = g_action_map_lookup_action(G_ACTION_MAP(app->window), "conversation");
+    if (a) g_simple_action_set_enabled(G_SIMPLE_ACTION(a), conversationAvailable() && !app->remote);
+}
+
+static GtkWidget* focusOf(App* app) { return gtk_root_get_focus(GTK_ROOT(app->window)); }
+
+static bool conversationHasKeyboard(App* app) {
+    return app->conversationPane && app->layout->conversationShown() && app->conversationPane->hasKeyboard();
+}
+
+// The comparison of the request on show has the keyboard.
+static bool askComparisonHasKeyboard(App* app) {
+    if (!app->conversationAsk || !app->conversationAsk->comparison()) return false;
+    CompareView* cv = app->editor->compareView();
+    if (!cv || cv->ask() != app->conversationAsk->comparison() || !gtk_widget_get_mapped(cv->widget()))
+        return false;
+    return Keys::within(focusOf(app), cv->widget());
+}
+
+// A request waits, and the keyboard is where its keys answer it: the pane
+// (its bar, the reason) or the request's comparison.
+static bool askHasKeyboard(App* app) {
+    return app->conversationAsk && app->conversationAsk->showing() &&
+           (conversationHasKeyboard(app) || askComparisonHasKeyboard(app));
+}
+
+static std::string tildeShown(const std::string& path) {
+    const std::string home = g_get_home_dir();
+    if (!home.empty() && path.compare(0, home.size() + 1, home + "/") == 0) return "~" + path.substr(home.size());
+    return path;
+}
+
+// A link in the conversation (AcpRows' readLink made it): a web address
+// as the terminal's links open (browser.open-in), a file at its line.
+static void openConversationLink(App* app, const Acp::LinkTarget& t) {
+    if (app->dead) return;
+    if (t.kind == Acp::LinkTarget::Kind::Web) {
+        openLink(app, true, t.url, false, false, 0, 0);
+        return;
+    }
+    if (t.kind != Acp::LinkTarget::Kind::File) return;
+    std::string path = t.path;
+    if (path.compare(0, 2, "~/") == 0) path = std::string(g_get_home_dir()) + path.substr(1);
+    gchar* canon = g_canonicalize_filename(path.c_str(), nullptr);
+    path = canon;
+    g_free(canon);
+    struct stat st;
+    if (!g_path_is_absolute(t.path.c_str()) && t.path.compare(0, 2, "~/") != 0) {
+        flashStatus(app, tildeShown(path) + " is not there");
+        return;
+    }
+    if (stat(path.c_str(), &st) != 0) {
+        flashStatus(app, tildeShown(path) + " is not there");
+        return;
+    }
+    // A pipe or a device named by an agent would never finish being read.
+    const bool folder = S_ISDIR(st.st_mode);
+    if (!folder && !S_ISREG(st.st_mode)) {
+        flashStatus(app, tildeShown(path) + " is not a file");
+        return;
+    }
+    openLink(app, false, path, folder, isInside(path, app->rootDir), t.line, 0);
+}
+
+// A finished edit: the whole file before and after it, as the agent said
+// them, in a tab that asks nothing.
+static void openConversationChange(App* app, const Acp::Diff& change, uint64_t key, size_t index) {
+    if (app->dead) return;
+    const std::string which = std::to_string(key) + "/" + std::to_string(index);
+    auto known = app->conversationChanges.find(which);
+    if (known != app->conversationChanges.end())
+        if (Document* d = app->editor->documentById(known->second)) {
+            app->layout->revealEditor();
+            app->editor->activate(d);
+            return;
+        }
+    const Acp::Pane& m = app->conversation->model();
+    const std::string shown = Acp::shownPath(change.path, m.folder());
+    const std::string agent = m.agent().name.empty() ? "Antigravity" : m.agent().name;
+    const size_t slash = shown.rfind('/');
+    CompareSpec spec;
+    spec.leftText = change.oldText;
+    spec.rightText = change.newText;
+    // The side first: a narrow pane cuts a label's middle.
+    spec.leftLabel = change.hasOld ? "Before: " + shown : "Before: no file";
+    spec.rightLabel = "After: " + shown;
+    spec.title = (slash == std::string::npos ? shown : shown.substr(slash + 1)) + " (edited by " + agent + ")";
+    spec.path = change.path;
+    // The comparisons' preview tab, unless a request that waits has it.
+    bool asked = false;
+    for (Document* d : app->editor->documents())
+        if (d->ask()) asked = true;
+    spec.preview = !asked;
+    app->layout->revealEditor();
+    app->editor->showComparison(spec, [app, which](Document* d) {
+        if (app->dead || !d) return;
+        app->conversationChanges[which] = d->id();
+    });
+}
+
+// Every window's tab of `path` with unsaved changes: the agent writes the
+// file whichever window has it open.
+static std::vector<std::pair<App*, Document*>> unsavedTabsOf(const std::string& path) {
+    std::vector<std::pair<App*, Document*>> out;
+    char* real = realpath(path.c_str(), nullptr);
+    const std::string want = real ? real : path;
+    free(real);
+    for (App* a : g.windows) {
+        if (a->dead || a->remote) continue;
+        for (Document* d : a->editor->documents()) {
+            if (!d->dirty() || d->path().empty()) continue;
+            char* r = realpath(d->path().c_str(), nullptr);
+            const bool same = (r ? std::string(r) : d->path()) == want;
+            free(r);
+            if (same) out.push_back({a, d});
+        }
+    }
+    return out;
+}
+
+static Document* askComparisonTab(App* app, const CompareAsk* ask) {
+    if (!ask) return nullptr;
+    for (Document* d : app->editor->documents())
+        if (d->ask().get() == ask) return d;
+    return nullptr;
+}
+
+// The request's bar shows or goes: the composer's place, the keys' place,
+// and a word in the status bar when the pane is not on show.
+static void askBarShown(App* app, bool shown) {
+    if (app->dead) return;
+    app->conversationPane->setAsking(shown);
+    if (shown && !app->layout->conversationShown()) {
+        const std::string agent = app->conversation->model().agent().name;
+        flashStatus(app, (agent.empty() ? "Antigravity" : agent) + " waits for your answer in its conversation");
+    }
+    updateKeyPlace();
+    refreshHints(app);
+}
+
+static void makeConversation(App* app) {
+    if (app->conversation) return;
+    app->conversation = new ConversationSession(app->rootDir, []() -> const Settings& {
+        return g.settings->settings();
+    });
+    ConversationPane::Host ph;
+    ph.tags = app->editor->tagTable();
+    ph.openLink = [app](const Acp::LinkTarget& t) { openConversationLink(app, t); };
+    ph.openChange = [app](const Acp::Diff& d, uint64_t key, size_t index) {
+        openConversationChange(app, d, key, index);
+    };
+    app->conversationPane = new ConversationPane(app->conversation, ph);
+    app->conversationPane->setDark(g.settings->settings().isDark());
+    ConversationAsk::Host ah;
+    ah.unsavedText = [](const std::string& path, std::string* text) {
+        const auto tabs = unsavedTabsOf(path);
+        if (tabs.empty()) return false;
+        *text = tabs.front().second->text();
+        return true;
+    };
+    ah.save = [](const std::string& path) {
+        for (const auto& [a, d] : unsavedTabsOf(path)) {
+            std::string why;
+            if (a->dead || !a->editor->saveDocument(d, &why) || d->dirty()) {
+                if (!why.empty()) flashStatus(a, why);
+                return false;
+            }
+        }
+        return true;
+    };
+    ah.showComparison = [app](const CompareSpec& spec) {
+        if (app->dead) return;
+        CompareSpec s = spec;
+        // In the comparisons' preview tab, beside the tab the user types in
+        // (it does not come on show over it), the keyboard where it was.
+        s.preview = true;
+        s.quiet = gtk_widget_has_focus(app->editor->textView());
+        if (!s.quiet) app->layout->revealEditor();
+        GtkWidget* held = focusOf(app);
+        if (held) g_object_ref(held);
+        app->editor->showComparison(s, [app, held](Document*) {
+            if (!app->dead && held && gtk_widget_get_mapped(held) && focusOf(app) != held)
+                gtk_widget_grab_focus(held);
+            if (held) g_object_unref(held);
+            if (!app->dead) updateKeyPlace();
+        });
+    };
+    ah.revealComparison = [app](const CompareAsk* ask) {
+        Document* d = askComparisonTab(app, ask);
+        if (!d) return false;
+        app->layout->revealEditor();
+        app->editor->activate(d);
+        updateKeyPlace();
+        return true;
+    };
+    ah.closeComparison = [app](const CompareAsk* ask) {
+        if (app->dead) return;
+        Document* d = askComparisonTab(app, ask);
+        if (!d) return;
+        // A keyboard that was in it goes to the pane, so the next Ctrl+Enter
+        // cannot land in the file shown instead.
+        const bool had = Keys::within(focusOf(app), app->editor->compareView()->widget()) &&
+                         app->editor->active() == d;
+        app->editor->closeTab(d);
+        if (had && app->layout->conversationShown()) app->conversationPane->focusComposer();
+        updateKeyPlace();
+    };
+    ah.barShown = [app](bool shown) { askBarShown(app, shown); };
+    ah.keyLabel = [](const char* id) { return Keys::label(id, "+"); };
+    ah.bell = [app] { gtk_widget_error_bell(app->window); };
+    app->conversationAsk = new ConversationAsk(app->conversation, ah);
+    app->conversationPane->setAskBar(app->conversationAsk->bar());
+    app->conversation->onChange = [app] {
+        if (app->dead) return;
+        app->conversationAsk->sessionChanged();
+        app->conversationPane->sessionChanged();
+    };
+    app->layout->setConversationPane(app->conversationPane->widget());
+    app->layout->focusConversation = [app] {
+        if (!app->dead && app->conversationPane) app->conversationPane->focusComposer();
+    };
+}
+
+static void showConversationPane(App* app) {
+    const bool fresh = app->conversation == nullptr;
+    makeConversation(app);
+    app->layout->showConversation();
+    app->conversationPane->redraw();
+    app->conversationPane->focusComposer();
+    if (fresh) app->conversation->start();
+    updateKeyPlace();
+    refreshHints(app);
+}
+
+static void hideConversationPane(App* app) {
+    app->layout->hideConversation();
+    updateKeyPlace();
+    refreshHints(app);
+}
+
+// View > Antigravity Conversation, Ctrl+Alt+I. Hidden: shows the pane with
+// the keyboard in its composer (starting the agent the first time). Shown
+// without the keyboard: gives it the keyboard. Shown with the keyboard:
+// hides it.
+static void act_conversation(GSimpleAction*, GVariant*, gpointer userp) {
+    App* app = static_cast<App*>(userp);
+    if (app->dead) return;
+    if (!conversationAvailable() || app->remote) {
+        gtk_widget_error_bell(app->window);
+        return;
+    }
+    if (app->layout->conversationShown() && conversationHasKeyboard(app) &&
+        !app->layout->leaveMaximizedFor(RightArea::Pane::Browser))
+        hideConversationPane(app);
+    else
+        showConversationPane(app);
+}
+
+// The request's keys, only where they answer it (Keys gives them no
+// accelerator anywhere else).
+static void act_conversation_allow(GSimpleAction*, GVariant*, gpointer userp) {
+    App* app = static_cast<App*>(userp);
+    if (app->dead || !askHasKeyboard(app)) return;
+    app->conversationAsk->allow();
+}
+
+static void act_conversation_deny(GSimpleAction*, GVariant*, gpointer userp) {
+    App* app = static_cast<App*>(userp);
+    if (app->dead || !askHasKeyboard(app)) return;
+    app->conversationAsk->deny();
+}
+
+// The turn's Stop, separate from stopping the agent (the header's menu).
+static void act_conversation_cancel(GSimpleAction*, GVariant*, gpointer userp) {
+    App* app = static_cast<App*>(userp);
+    if (app->dead || !app->conversation) return;
+    if (!conversationHasKeyboard(app) && !askHasKeyboard(app)) return;
+    app->conversation->cancel();
+    app->conversationPane->redraw();
+}
+
+// Is the key pressed one of `action`'s accelerators as set now?
+static bool chordOf(const char* action, guint keyval, GdkModifierType state) {
+    const guint lower = gdk_keyval_to_lower(keyval);
+    char** accels = gtk_application_get_accels_for_action(g.gapp, action);
+    char* name = gtk_accelerator_name(lower, (GdkModifierType)(state & gtk_accelerator_get_default_mod_mask()));
+    bool is = false;
+    for (char** a = accels; a && *a; a++) {
+        guint k = 0;
+        GdkModifierType m = (GdkModifierType)0;
+        gtk_accelerator_parse(*a, &k, &m);
+        char* norm = gtk_accelerator_name(gdk_keyval_to_lower(k), m);
+        if (strcmp(norm, name) == 0) is = true;
+        g_free(norm);
+    }
+    g_free(name);
+    g_strfreev(accels);
+    return is;
+}
+
+// The Allow and Deny keys held down answer one request: a repeat (a press
+// with no release between) is dropped, as Close Tab's (closeKeyPressed).
+// Ctrl+Backspace in the reason with text in it deletes a word, as in any
+// field, and denies nothing.
+static gboolean askKeyPressed(GtkEventControllerKey* controller, guint keyval, guint,
+                              GdkModifierType state, gpointer userp) {
+    App* app = static_cast<App*>(userp);
+    if (app->dead || !app->conversationAsk) return FALSE;
+    const bool allow = chordOf("win.conversationallow", keyval, state);
+    const bool deny = !allow && chordOf("win.conversationdeny", keyval, state);
+    if (!allow && !deny) return FALSE;
+    const guint lower = gdk_keyval_to_lower(keyval);
+    const guint32 time = gtk_event_controller_get_current_event_time(GTK_EVENT_CONTROLLER(controller));
+    const bool repeat = app->askHeld == lower && time - app->askHeldTime < 1000;
+    app->askHeld = lower;
+    app->askHeldTime = time;
+    if (repeat) return TRUE;
+    GtkWidget* reason = app->conversationAsk->reasonEntry();
+    if (deny && Keys::within(focusOf(app), reason) && *gtk_editable_get_text(GTK_EDITABLE(reason))) {
+        GtkEditable* text = gtk_editable_get_delegate(GTK_EDITABLE(reason));
+        g_signal_emit_by_name(text ? (gpointer)text : (gpointer)reason, "delete-from-cursor",
+                              GTK_DELETE_WORD_ENDS, -1);
+        return TRUE;
+    }
+    return FALSE;
+}
+
+static void askKeyReleased(GtkEventControllerKey*, guint keyval, guint, GdkModifierType, gpointer userp) {
+    App* app = static_cast<App*>(userp);
+    if (app->askHeld == gdk_keyval_to_lower(keyval)) app->askHeld = 0;
+}
+
+// The window is closing: the agent goes with it.
+static void closeConversation(App* app) {
+    if (!app->conversation) return;
+    app->conversation->onChange = nullptr;
+    app->conversationAsk->close();
+    app->conversation->close();
+    delete app->conversationAsk;
+    app->conversationAsk = nullptr;
+    delete app->conversationPane;
+    app->conversationPane = nullptr;
+    delete app->conversation;
+    app->conversation = nullptr;
+}
+
 // ------------------------------------------------------ file tree actions
 //
 // The same six as the Mac's tree menu and File menu (EditorController.mm,
@@ -4678,6 +5057,15 @@ static std::vector<HintRow> hintsRows(App* app) {
 #ifdef MUTIBLE_ENABLE_BROWSER
     pane("mutible.toggleBrowser", "Browser", app->layout->browserShown() ? "open" : "hidden");
 #endif
+    if (conversationAvailable() && !app->remote)
+        pane("workbench.action.chat.open", "Antigravity conversation",
+             app->layout->conversationShown() ? "open" : "hidden");
+    if (askHasKeyboard(app)) {
+        row("mutible.conversation.allow", "Allow the agent's request");
+        row("mutible.conversation.deny", "Deny it (a reason typed: Enter)");
+    }
+    if (conversationHasKeyboard(app) || askHasKeyboard(app))
+        row("workbench.action.chat.cancel", "Stop the agent's turn");
     pane("workbench.view.scm", "Git panel", app->gitShown ? "open" : "hidden");
     if (app->gitShown) {
         plain(keyed("enter"), "Show the diff or commit");
@@ -4939,6 +5327,17 @@ static GtkWidget* buildHintsPanel(App* app) {
     g_signal_connect(app->window, "notify::is-active", G_CALLBACK(closeKeyActive), app);
     gtk_widget_add_controller(app->window, closeKeys);
 
+    // The conversation's Allow and Deny keys held down answer one request
+    // (askKeyPressed).
+    GtkEventController* askKeys = gtk_event_controller_key_new();
+    gtk_event_controller_set_propagation_phase(askKeys, GTK_PHASE_CAPTURE);
+    g_signal_connect(askKeys, "key-pressed", G_CALLBACK(askKeyPressed), app);
+    g_signal_connect(askKeys, "key-released", G_CALLBACK(askKeyReleased), app);
+    g_signal_connect(app->window, "notify::is-active", G_CALLBACK(+[](GObject* w, GParamSpec*, gpointer p) {
+        if (!gtk_window_is_active(GTK_WINDOW(w))) static_cast<App*>(p)->askHeld = 0;
+    }), app);
+    gtk_widget_add_controller(app->window, askKeys);
+
     app->hintsPanel = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     gtk_widget_add_css_class(app->hintsPanel, "minicode-hints");
     gtk_box_append(GTK_BOX(app->hintsPanel), app->hintsSearch->widget());
@@ -5027,6 +5426,8 @@ static void applyWindowSettings(App* app) {
     if (app->gitGutter) app->gitGutter->applySettings(st);
     if (app->testGutter) app->testGutter->refreshSoon();   // test.<language> may have changed
     if (app->treeFollow) app->treeFollow->settingsApplied();   // explorer.auto-reveal
+    updateConversationAction(app);   // agent.harness: the pane needs Antigravity's
+    if (app->conversationPane) app->conversationPane->setDark(st.isDark());
 #ifdef MUTIBLE_ENABLE_TERMINAL
     if (app->termDock)
         for (Terminal* t : app->termDock->all()) t->applySettings(st);
@@ -5228,6 +5629,8 @@ static void updateKeyPlace() {
             place.tree = Keys::within(focus, a->tree->widget());
             place.page = browserHasKeyboard(a) || (!place.terminal && a->editor->showingPdf());
             place.language = Commands::languageOfPath(a->editor->currentPath());
+            place.conversation = conversationHasKeyboard(a);
+            place.request = askHasKeyboard(a);
         }
     }
     Keys::setPlace(place);
@@ -5254,6 +5657,7 @@ static void onIsActive(GObject* w, GParamSpec*, gpointer userp) {
     if (!app->dead && gtk_window_is_active(GTK_WINDOW(w))) {
         app->editor->checkExternalChange();
         if (app->lsp) app->lsp->lookAgainForMissingServer();   // installed elsewhere
+        if (app->conversationAsk) app->conversationAsk->filesMayHaveChanged();   // edited elsewhere
         if (app->git) app->git->refresh();   // commits made elsewhere
         if (app->gitGutter) app->gitGutter->refreshSoon();
         if (app->lineHistory) app->lineHistory->refreshSoon();
@@ -6161,6 +6565,9 @@ static void onWindowRemoved(GtkApplication*, GtkWindow* window, gpointer) {
     owners.erase(std::remove(owners.begin(), owners.end(), nullptr), owners.end());
     disconnectOwners(app->window, owners);
 
+    // The agent's process is stopped (and reaped when it has gone) and its
+    // request's comparison let go, before the editor that shows it.
+    closeConversation(app);
     app->editor->setObserver(nullptr);
     app->editor->setTitleCallback(nullptr, nullptr);
     app->editor->onCloseRequest = nullptr;
@@ -6921,6 +7328,11 @@ static App* newWindow(const std::string& root, const std::string& file,
     addAction(app, "toggleterminal", G_CALLBACK(act_toggle_terminal));
     addAction(app, "runfile",        G_CALLBACK(act_run_file));
     addAction(app, "togglebrowser",  G_CALLBACK(act_toggle_browser));
+    addAction(app, "conversation", G_CALLBACK(act_conversation));
+    addAction(app, "conversationallow", G_CALLBACK(act_conversation_allow));
+    addAction(app, "conversationdeny", G_CALLBACK(act_conversation_deny));
+    addAction(app, "conversationcancel", G_CALLBACK(act_conversation_cancel));
+    updateConversationAction(app);
     addAction(app, "newbrowsertab",  G_CALLBACK(act_new_browser_tab));
     addAction(app, "savebookmark",   G_CALLBACK(act_save_bookmark));
     addAction(app, "savebrowsertabs", G_CALLBACK(act_save_browser_tabs));

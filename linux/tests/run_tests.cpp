@@ -413,9 +413,12 @@ void testThemeCss() {
                               "font-size: 11.5px", "font-size: 12px"})
         CHECK(!has(d, fixed));
     const std::string ag = theme::stylesheet(Settings::parse("agents.font-size = 14\n"));
-    // The Evidence page (EvidencePage::kCssClass) is the Agents panel's.
-    CHECK(has(ag, ".minicode-agents, .minicode-evidence { font-size: 14pt; }"));
-    CHECK(has(ag, ".minicode-agents popover, .minicode-evidence popover { font-size: initial; }"));
+    // The Evidence page (EvidencePage::kCssClass) and the Antigravity
+    // Conversation pane (ConversationPane.h, as the Mac's) are the Agents
+    // panel's.
+    CHECK(has(ag, ".minicode-agents, .minicode-evidence, .minicode-conversation { font-size: 14pt; }"));
+    CHECK(has(ag, ".minicode-agents popover, .minicode-evidence popover, .minicode-conversation popover"
+                  " { font-size: initial; }"));
     CHECK(!has(ag, ".minicode-processes {") && !has(ag, ".minicode-tab { font-size"));
     const std::string wb = theme::stylesheet(Settings::parse(
         "workbench.font-size = 13.5\nstatusbar.font-size = 10\n"));

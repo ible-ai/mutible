@@ -875,7 +875,7 @@ void Editor::showActive() {
                 compare_->applySettings(settings_);
                 gtk_stack_add_named(GTK_STACK(slot_), compare_->widget(), "compare");
             }
-            compare_->show(d->compare(), d->decision());
+            compare_->show(d->compare(), d->decision(), d->ask());
             if (d->compareScroll().have) {
                 const Document::CompareScroll& c = d->compareScroll();
                 compare_->setScroll({c.v, {c.h[0], c.h[1]}});

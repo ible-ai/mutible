@@ -70,7 +70,7 @@ GUI := src/main.cpp src/ClickCount.cpp src/FileTree.cpp src/TreeFollow.cpp src/T
        src/LspSessionSemantic.cpp src/SemanticColors.cpp src/WrapIndentTags.cpp \
        src/LspSessionSymbols.cpp src/LspSessionFolding.cpp src/LspSessionJsonCheck.cpp \
        src/GitPanel.cpp src/GitVerbs.cpp src/GitMenus.cpp src/GitRun.cpp src/GitTrash.cpp src/EnvLock.cpp \
-       src/GitDiffView.cpp src/CompareView.cpp src/ComparePanes.cpp src/CompareDecision.cpp src/GitGutter.cpp src/LineHistoryView.cpp src/TestGutter.cpp src/AgentNotes.cpp src/InlineAgentBar.cpp src/TerminalAttention.cpp src/TreeGitColors.cpp src/GitDirWatch.cpp \
+       src/GitDiffView.cpp src/CompareView.cpp src/ComparePanes.cpp src/CompareDecision.cpp src/GitGutter.cpp src/LineHistoryView.cpp src/TestGutter.cpp src/AgentNotes.cpp src/InlineAgentBar.cpp src/AcpProcess.cpp src/ConversationSession.cpp src/ConversationPane.cpp src/ConversationAsk.cpp src/TerminalAttention.cpp src/TreeGitColors.cpp src/GitDirWatch.cpp \
        src/WebImageRules.cpp src/WebImages.cpp src/Mermaid.cpp src/Math.cpp src/Keys.cpp src/HintsSearchBox.cpp src/HintsColumns.cpp \
        src/BackupStore.cpp src/Persistence.cpp src/RecentList.cpp src/DockMenu.cpp src/DesktopMode.cpp src/MigrationLinux.cpp src/WindowLayout.cpp \
        src/PalettePanel.cpp \

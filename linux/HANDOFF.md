@@ -10393,3 +10393,76 @@ homes for it (PARITY.md items 3.10 and 3.11, which list what was left).
 - **Not verified here.** A real agy, a real browser's desktop file, and
   which window has focus after a launch need a person on Linux
   (BUILD-LINUX.md).
+
+### 190. The Antigravity Conversation pane, part one (December 2026)
+
+PARITY.md item 3.12: the Mac's conversation pane (`mac/src/Conversation*`,
+`EditorController+Conversation.mm`, `AcpProcess.mm`, CompareView's ask
+mode) on GTK, over the core as it is (`AcpPane`, `AcpAsk`, `AcpRows`,
+`EditPlacement`, `RightArea`'s `sideIsConversation` and
+`conversationFraction`). Part two (context, past conversations, modes and
+models, the idle stop, the advance warning) comes later.
+
+- **The process.** `AcpProcess.{h,cpp}`: `$SHELL -l -c <Acp::launchLine>`
+  through GSubprocess pipes in the window's folder, PATH from
+  `LspSearchDirs`, `NO_COLOR=1`, `PR_SET_PDEATHSIG` so it never outlives
+  the app; stdout read on the main loop a line at a time, input written
+  through a buffer drained on G_IO_OUT, stderr's last 16 KB kept for the
+  not-installed message. `stop` is SIGTERM, then SIGKILL after 2 s;
+  `onExit` once, after stdout's end and the exit.
+- **The session.** `ConversationSession.{h,cpp}` owns `Acp::Pane` and one
+  process: the program is `AgentHarness::programName` of agent.command,
+  never a literal agy, with `--sandbox` when agent.conversation-sandbox is
+  on. `close` (the window closing) stops the process and keeps it in a
+  static set until it has exited, so it is always reaped.
+- **The pane.** `ConversationPane.{h,cpp}`: a header (name, title, context
+  meter, Start, a menu with Stop Antigravity), the status line, the
+  transcript as one GtkTextView on the editor's tag table (so Markdown is
+  drawn by `Markdown::renderRuns`, the preview's own runs) with rows kept
+  by key and rebuilt only when changed, the plan, and the composer (Enter
+  sends, Shift+Enter adds a line, Esc clears; Send is Stop while a turn
+  runs). Links are ranges of a row with what a click does: `AcpRows`
+  decides which are safe, a picture is a link, file links go to
+  `openLink` at their line, web links to browser.open-in, a finished
+  edit's row to a read-only comparison (`openConversationChange`).
+  Redraws are coalesced to one per 80 ms, as the Mac's.
+- **Requests.** `ConversationAsk.{h,cpp}`: the bar in the composer's
+  place (headline, code, warning, the agent's options with Allow and Deny
+  keyed, a reason field, Show Change, Stop Turn). Each request settles
+  0.4 s before a press counts, a second press of a double-click is
+  dropped, and a held key's repeats are dropped (`askKeyPressed` in
+  main.cpp, and the bar's own controller). An edit's whole file is read
+  on a thread, the unsaved text of any window's tab first, and placed by
+  `Acp::placeEdit`; its comparison opens in the comparisons' preview tab
+  with a `CompareAsk` (CompareDecision.h) that CompareView shows as Allow
+  and Deny. A press checks the file is still as shown, saves unsaved text
+  for Save and Allow, then answers; anything else answers nothing and
+  says why. The comparison is closed and made again when the request
+  changes (the Mac changes it in place).
+- **Layout.** WindowLayout has a conversation slot in the browser's
+  place: `side()` gives RightArea the state with the pane as the side
+  (`sideIsConversation`) and `takeSide` writes it back, so the drag,
+  maximize and collapse rules are RightArea's own, and the pane's width is
+  `conversationFraction`.
+- **Keys.** Ctrl+Alt+I is VS Code's Open Chat on Linux, so Open Chat
+  takes it and Show Hover moves to Ctrl+Alt+Shift+I (D1 in PARITY.md).
+  Allow (Ctrl+Enter), Deny (Ctrl+Backspace) and Stop Turn (Ctrl+.) are
+  `When::Request` and `When::Conversation`: `Keys::Place` gains `request`
+  and `conversation`, set by `updateKeyPlace`, and those commands get an
+  accelerator only there, outranking the editor's Ctrl+Enter and Quick
+  Fix's Ctrl+.; they are on no menu and not in the palette
+  (`Keys::onMenus`). Ctrl+Backspace in a reason with text in it deletes a
+  word, as in any field.
+- **Checks.** `acp`: the stand-in `tests/fake_acp.py --live` (moved from
+  mac/tests/gui, shared with the Mac's suite) started as
+  `corp-agent-live acp`: the action off under Claude Code, Ctrl+Alt+I, a
+  streamed reply and its tool row, Stop for the turn and for the agent,
+  hide and show, a restart, not installed, not signed in with the
+  sandbox's flag, then an edit's comparison allowed by Ctrl+Enter, a
+  command denied by its button, a reason, a finished edit's comparison,
+  two requests with a stale press, Stop Turn while one waits, and the
+  window closing ending the agent's pid. `keys` has the new keys and the
+  hover's.
+- **Not verified here.** The real agy, the look in both themes, real
+  keys and a held key on a real keyboard (BUILD-LINUX.md, "The
+  Antigravity Conversation pane").

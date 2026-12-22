@@ -124,21 +124,59 @@ WindowLayout::~WindowLayout() {
 
 // ------------------------------------------------------------ the state
 
+RightArea::State WindowLayout::side() const {
+    RightArea::State s = state_;
+    const bool conv = conversationShown();
+    s.browserVisible = (browser_ && state_.browserVisible) || conv;
+    // With the side empty in the middle of the bar's drag, the one it hid,
+    // so dragging back out sizes that one.
+    s.sideIsConversation = conv || (!s.browserVisible && dragging_ == Dragging::Browser &&
+                                    sideDragHidConversation_ && conversation_);
+    return s;
+}
+
+RightArea::Parts WindowLayout::sideParts() const {
+    RightArea::Parts p = parts_;
+    p.browser = browser_ != nullptr || conversation_ != nullptr;
+    return p;
+}
+
+void WindowLayout::takeSide(const RightArea::State& s) {
+    const RightArea::State was = side();
+    const bool conv = conversationShown();
+    const bool browserWas = state_.browserVisible;
+    state_ = s;
+    state_.browserVisible = browserWas;
+    state_.sideIsConversation = false;
+    if (s.browserVisible == was.browserVisible) return;
+    if (!s.browserVisible) {
+        sideDragHidConversation_ = conv;
+        if (conv) conversationWanted_ = false;
+        else state_.browserVisible = false;
+    } else if (conversation_ && (sideDragHidConversation_ || !browser_)) {
+        conversationWanted_ = true;
+    } else {
+        state_.browserVisible = true;
+    }
+}
+
 void WindowLayout::apply() {
     // A maximized pane hidden some other way (Close Tab hid the browser)
     // ends Maximize Pane, so showing it again does not bring that back.
-    if (state_.maximized && !RightArea::maximizedNow(state_, nullptr, parts_))
+    if (state_.maximized && !RightArea::maximizedNow(side(), nullptr, sideParts()))
         state_.maximized = false;
-    const RightArea::Frames f = RightArea::layout(state_, 0, 0, limits_, parts_);
+    const RightArea::Frames f = RightArea::layout(side(), 0, 0, limits_, sideParts());
+    const bool conv = conversationShown();
     gtk_widget_set_visible(editor_, f.editor);
-    if (browser_) gtk_widget_set_visible(browser_, f.browser);
+    if (browser_) gtk_widget_set_visible(browser_, f.browser && !conv);
+    if (conversation_) gtk_widget_set_visible(conversation_, f.browser && conv);
     if (terminal_) gtk_widget_set_visible(terminal_, f.terminal);
     // A bar that hides in the middle of its drag (a side dragged shut) takes
     // nothing with it: the gesture is the right side's, not the bar's.
     gtk_widget_set_visible(browserBar_, f.browserBar);
     gtk_widget_set_visible(terminalBar_, f.terminalBar);
     if (problems_)
-        gtk_widget_set_visible(problems_, problemsShown_ && !RightArea::maximizedNow(state_, nullptr, parts_));
+        gtk_widget_set_visible(problems_, problemsShown_ && !RightArea::maximizedNow(side(), nullptr, sideParts()));
     gtk_widget_queue_allocate(area_);
     if (onChanged) onChanged();
 }
@@ -166,9 +204,9 @@ void WindowLayout::setProblemsShown(bool shown) {
 // the top goes under its smallest height (and the terminal under 80); with
 // nothing above or below it, all of it.
 double WindowLayout::problemsHeight(double H) const {
-    if (!problems_ || !problemsShown_ || RightArea::maximizedNow(state_, nullptr, parts_)) return 0;
-    const bool top = RightArea::topShown(state_, parts_);
-    const bool term = RightArea::shows(state_, RightArea::Pane::Terminal, parts_);
+    if (!problems_ || !problemsShown_ || RightArea::maximizedNow(side(), nullptr, sideParts())) return 0;
+    const bool top = RightArea::topShown(side(), sideParts());
+    const bool term = RightArea::shows(side(), RightArea::Pane::Terminal, sideParts());
     if (!top && !term) return H;
     const double want = std::max(std::round(H * 0.3), 100.0);
     const double room = std::max(60.0, H - limits_.minTop - (term ? limits_.minTerminal : 0) -
@@ -185,12 +223,15 @@ bool WindowLayout::focusInside(GtkWidget* pane) const {
 
 void WindowLayout::focusAfterClosingPanel() {
     const bool browser = browserShown();
+    const bool conv = conversationShown() && RightArea::shows(side(), RightArea::Pane::Browser, sideParts());
     if (rightCollapsed()) {
         if (focusTree) focusTree();
-    } else if (!browser && editorShown()) {
+    } else if (!browser && !conv && editorShown()) {
         if (focusEditor) focusEditor();
     } else if (browser) {
         if (focusBrowser) focusBrowser();
+    } else if (conv) {
+        if (focusConversation) focusConversation();
     } else if (terminalShown()) {
         if (focusTerminal) focusTerminal();
     } else if (focusTree) {
@@ -200,16 +241,20 @@ void WindowLayout::focusAfterClosingPanel() {
 
 bool WindowLayout::toggleMaximized() {
     std::optional<RightArea::Pane> keyboard;
-    if (focusInside(browser_)) keyboard = RightArea::Pane::Browser;
+    if (focusInside(browser_) || focusInside(conversation_)) keyboard = RightArea::Pane::Browser;
     else if (focusInside(terminal_)) keyboard = RightArea::Pane::Terminal;
-    if (!RightArea::toggleMaximized(state_, keyboard, parts_)) return false;
+    RightArea::State s = side();
+    if (!RightArea::toggleMaximized(s, keyboard, sideParts())) return false;
+    takeSide(s);
     if (state_.maximized) showRightArea();
     apply();
     return true;
 }
 
 bool WindowLayout::leaveMaximizedFor(RightArea::Pane pane) {
-    if (!RightArea::leaveMaximizedFor(state_, pane, parts_)) return false;
+    RightArea::State s = side();
+    if (!RightArea::leaveMaximizedFor(s, pane, sideParts())) return false;
+    takeSide(s);
     apply();
     return true;
 }
@@ -232,6 +277,8 @@ void WindowLayout::toggleEditor() {
         if (focusTerminal) focusTerminal();
     } else if (browserShown()) {
         if (focusBrowser) focusBrowser();
+    } else if (conversationShown() && focusConversation) {
+        focusConversation();
     } else if (focusTree) {
         focusTree();
     }
@@ -301,7 +348,9 @@ void WindowLayout::toggleSidebar() {
 }
 
 void WindowLayout::revealEditor() {
-    const bool left = RightArea::leaveMaximizedFor(state_, RightArea::Pane::Editor, parts_);
+    RightArea::State s = side();
+    const bool left = RightArea::leaveMaximizedFor(s, RightArea::Pane::Editor, sideParts());
+    takeSide(s);
     const bool was = !editorShown() || rightCollapsed() || left;
     state_.editorHidden = false;
     showRightArea();
@@ -310,7 +359,12 @@ void WindowLayout::revealEditor() {
 
 void WindowLayout::showBrowser() {
     if (!browser_) return;
-    const bool left = RightArea::leaveMaximizedFor(state_, RightArea::Pane::Browser, parts_);
+    // The conversation maximized: the browser takes the slot, not the whole side.
+    RightArea::State s = side();
+    const bool left = RightArea::leaveMaximizedFor(s, RightArea::Pane::Browser, sideParts()) ||
+                      (conversationShown() && s.maximized);
+    if (conversationShown()) s.maximized = false;
+    takeSide(s);
     if (state_.browserVisible && !left) return;
     state_.browserVisible = true;
     showRightArea();
@@ -320,6 +374,40 @@ void WindowLayout::showBrowser() {
 void WindowLayout::hideBrowser() {
     if (!browser_ || !state_.browserVisible) return;
     state_.browserVisible = false;
+    apply();
+    collapseRightAreaIfEmpty();
+    focusAfterClosingPanel();
+}
+
+void WindowLayout::setConversationPane(GtkWidget* pane) {
+    conversation_ = pane;
+    gtk_widget_set_overflow(conversation_, GTK_OVERFLOW_HIDDEN);
+    gtk_widget_set_visible(conversation_, FALSE);
+    // Beside the browser, under the bars.
+    gtk_widget_insert_before(conversation_, area_, problems_ ? problems_ : browserBar_);
+    apply();
+}
+
+void WindowLayout::showConversation() {
+    if (!conversation_) return;
+    RightArea::State s = side();
+    // Another pane maximized gives the side back; the side's own stays.
+    if (RightArea::leaveMaximizedFor(s, RightArea::Pane::Browser, sideParts())) takeSide(s);
+    if (browser_ && state_.browserVisible) {
+        // The browser gives up the place (it keeps its tabs), and a
+        // maximized browser hands it over.
+        state_.browserVisible = false;
+    }
+    conversationWanted_ = true;
+    showRightArea();
+    apply();
+}
+
+void WindowLayout::hideConversation() {
+    if (!conversation_ || !conversationWanted_) return;
+    RightArea::State s = side();
+    if (RightArea::leaveMaximizedFor(s, RightArea::Pane::Browser, sideParts())) takeSide(s);
+    conversationWanted_ = false;
     apply();
     collapseRightAreaIfEmpty();
     focusAfterClosingPanel();
@@ -356,7 +444,7 @@ void WindowLayout::showRightArea() {
 }
 
 void WindowLayout::collapseRightAreaIfEmpty() {
-    if (!RightArea::empty(state_, parts_) || rightCollapsed() || problemsShown_) return;
+    if (!RightArea::empty(side(), sideParts()) || rightCollapsed() || problemsShown_) return;
     // The sidebar hidden too: a bare, empty area. A pane the user hid never
     // comes back to fill the window (PARITY.md R5), the sidebar included.
     if (!sidebarVisible_) return;
@@ -402,8 +490,9 @@ RightArea::Minimums WindowLayout::measureMinimums() const {
     RightArea::Minimums m;
     m.editorWidth = measureMin(editor_, GTK_ORIENTATION_HORIZONTAL);
     m.editorHeight = measureMin(editor_, GTK_ORIENTATION_VERTICAL);
-    m.browserWidth = measureMin(browser_, GTK_ORIENTATION_HORIZONTAL);
-    m.browserHeight = measureMin(browser_, GTK_ORIENTATION_VERTICAL);
+    GtkWidget* sidePane = conversationShown() ? conversation_ : browser_;
+    m.browserWidth = measureMin(sidePane, GTK_ORIENTATION_HORIZONTAL);
+    m.browserHeight = measureMin(sidePane, GTK_ORIENTATION_VERTICAL);
     m.terminalWidth = measureMin(terminal_, GTK_ORIENTATION_HORIZONTAL);
     m.terminalHeight = measureMin(terminal_, GTK_ORIENTATION_VERTICAL);
     return m;
@@ -433,10 +522,10 @@ void WindowLayout::areaMeasure(GtkWidget* w, GtkOrientation o, int, int* min, in
     if (!self) return;
     const RightArea::Minimums m = self->measureMinimums();
     double width = 0, height = 0;
-    RightArea::minimumSize(self->state_, self->limitsFor(m), m, &width, &height, self->parts_);
+    RightArea::minimumSize(self->side(), self->limitsFor(m), m, &width, &height, self->sideParts());
     // The Problems list's smallest share, and its own smallest width.
     if (self->problems_ && self->problemsShown_ &&
-        !RightArea::maximizedNow(self->state_, nullptr, self->parts_)) {
+        !RightArea::maximizedNow(self->side(), nullptr, self->sideParts())) {
         height += 60;
         width = std::max<double>(width, measureMin(self->problems_, GTK_ORIENTATION_HORIZONTAL));
     }
@@ -457,7 +546,7 @@ void WindowLayout::allocateArea(int W, int H) {
     // terminal and its bar move down below the list.
     problemsH_ = problemsHeight(H);
     const double rest = std::max(0.0, H - problemsH_);
-    frames_ = RightArea::layout(state_, W, rest, limits_, parts_);
+    frames_ = RightArea::layout(side(), W, rest, limits_, sideParts());
     double listTop = rest;
     if (frames_.terminal)
         listTop = frames_.terminalBar ? frames_.terminalBarRect.y : frames_.terminalRect.y;
@@ -472,6 +561,7 @@ void WindowLayout::allocateArea(int W, int H) {
     };
     place(editor_, frames_.editor, frames_.editorRect);
     place(browser_, frames_.browser, frames_.browserRect);
+    place(conversation_, frames_.browser, frames_.browserRect);
     place(terminal_, frames_.terminal, frames_.terminalRect);
     if (problems_ && gtk_widget_get_visible(problems_)) {
         int min = 0, nat = 0;
@@ -570,17 +660,20 @@ bool WindowLayout::nudgeTerminalBar(double delta) {
 }
 
 void WindowLayout::dragTo(double pos) {
-    const RightArea::State before = state_;
+    const RightArea::State before = side();
     const double W = gtk_widget_get_width(area_), H = gtk_widget_get_height(area_);
+    RightArea::State s = before;
     const RightArea::Hid hid =
         dragging_ == Dragging::Browser
-            ? RightArea::dragBrowserBar(state_, pos, W, limits_, parts_)
+            ? RightArea::dragBrowserBar(s, pos, W, limits_, sideParts())
             // The terminal's bar is laid out below the Problems list, in
             // what the list leaves.
-            : RightArea::dragTerminalBar(state_, pos - problemsH_, std::max(0.0, H - problemsH_),
-                                         limits_, parts_);
-    const bool shownChanged = before.editorHidden != state_.editorHidden ||
-                              before.browserVisible != state_.browserVisible;
+            : RightArea::dragTerminalBar(s, pos - problemsH_, std::max(0.0, H - problemsH_),
+                                         limits_, sideParts());
+    takeSide(s);
+    const RightArea::State after = side();
+    const bool shownChanged = before.editorHidden != after.editorHidden ||
+                              before.browserVisible != after.browserVisible;
     if (shownChanged) {
         apply();
     } else {
@@ -589,7 +682,11 @@ void WindowLayout::dragTo(double pos) {
     // The keyboard leaves what went, as the Mac's bars move it.
     switch (hid) {
     case RightArea::Hid::Editor:
-        if (focusBrowser) focusBrowser();
+        if (conversationShown()) {
+            if (focusConversation) focusConversation();
+        } else if (focusBrowser) {
+            focusBrowser();
+        }
         break;
     case RightArea::Hid::Browser:
         if (focusEditor) focusEditor();

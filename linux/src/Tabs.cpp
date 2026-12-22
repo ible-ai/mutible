@@ -523,7 +523,7 @@ bool Editor::comparisonPage(const Document* d, TabSessions::PageTab* out) {
     if (!d || !d->compare()) return false;
     const CompareSpec& sp = d->compare()->spec;
     if (sp.left.path.empty() || sp.right.path.empty() || !sp.decisionPrompt.empty() || sp.preview ||
-        d->decision() || !TabSessions::isComparedRev(sp.left.rev) ||
+        d->decision() || d->ask() || !TabSessions::isComparedRev(sp.left.rev) ||
         !TabSessions::isComparedRev(sp.right.rev))
         return false;
     TabSessions::PageTab p;
@@ -562,7 +562,7 @@ void Editor::openComparison(const CompareSpec& spec, bool remake, int at, bool s
     // is this computer's file and stays refused.
     GitRunnerPtr hostGit;
     if (remote()) {
-        if (!remoteWs_ || !spec.decisionPrompt.empty()) {
+        if (!remoteWs_ || !spec.decisionPrompt.empty() || spec.ask) {
             if (onOverSshRefusal) onOverSshRefusal("Comparing does not work in a window over SSH yet.");
             if (done) done(nullptr);
             return;
@@ -613,6 +613,7 @@ void Editor::openComparison(const CompareSpec& spec, bool remake, int at, bool s
                 if (!sp.decisionPrompt.empty())
                     d->setDecision(std::make_shared<CompareDecision>(
                         j->data, sp.decisionPrompt, sp.onDecision, sp.lastChoiceGrace));
+                if (sp.ask) d->setAsk(sp.ask);
                 if ((j->at >= 0 && !j->show) || sp.quiet) e->refreshStrip();
                 else e->activate(d);
                 if (Document* o = e->documentById(old)) e->letGo(o);

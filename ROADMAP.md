@@ -80,9 +80,12 @@ says what each built and what is left.
   after a restart, and the dots from the client. Left there: agy calling
   mutible's own tools (decided: not yet), New Agent Task and Request a
   Change in the pane (they stay in the terminal until the pane has been
-  used for a while), and the Linux app, whose core is shared (its idle
-  stop is `Acp::idleVerdict`, and its width `RightArea`'s
-  `conversationFraction`). Done 2026-12-21: the agent stopped after
+  used for a while), and the rest of the Linux app's pane. The GTK port
+  has the pane, the agent's process, the conversation and its permission
+  requests since 2026-12-22 (`linux/PARITY.md` 3.12); its part two is
+  context (the selection chip, @, pasted pictures, slash commands), past
+  conversations, modes and models, the idle stop (`Acp::idleVerdict`)
+  and the advance warning. Done 2026-12-21: the agent stopped after
   agent.conversation-idle-minutes (30) with nothing to do and resumed on
   the next message, and the pane's own width, kept per window. Worth a look: the
   same protocol for the inline agent, which might give a read-only run
@@ -181,7 +184,10 @@ agy's sessions with their Evidence, plan usage shows agy's figures, and a
 bar offers agy's hook. Still to do there: New Agent Task, Request a
 Change and @-mentions (Linux has none for Claude Code either), the hooks'
 menu items and the Agents panel's hooks line, hiding the Claude Code IDE
-Link item under Antigravity, and the Antigravity Conversation pane.
+Link item under Antigravity, and the Antigravity Conversation pane's
+part two (3.12 has its first part: the pane, the agent's process, the
+conversation, and answering permission requests, on Ctrl+Alt+I, with
+Show Hover moved to Ctrl+Alt+Shift+I).
 
 ## Android parity
 

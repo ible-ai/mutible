@@ -536,7 +536,7 @@ void PalettePanel::collectCommands() {
         const std::string id = a.id;
         if (id == "workbench.action.showCommands") continue;
         const Commands::Command* c = Commands::find(id);
-        if (!c) continue;
+        if (!c || !Keys::onMenus(*c)) continue;
         const std::string full = a.action;
         const size_t dot = full.find('.');
         if (dot == std::string::npos) continue;

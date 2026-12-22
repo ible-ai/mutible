@@ -143,8 +143,8 @@ std::string fontSizeRules(const Settings& s) {
         // (EvidencePage::kCssClass), the whole page: its title, the prose,
         // and the commands with their output, whose sizes all follow the
         // page's root.
-        {FontElement::Agents, ".minicode-agents, .minicode-evidence",
-         ".minicode-agents popover, .minicode-evidence popover"},
+        {FontElement::Agents, ".minicode-agents, .minicode-evidence, .minicode-conversation",
+         ".minicode-agents popover, .minicode-evidence popover, .minicode-conversation popover"},
         {FontElement::Processes, ".minicode-processes", ".minicode-processes popover"},
         {FontElement::Problems, ".minicode-problems", ".minicode-problems popover"},
     };
@@ -538,6 +538,41 @@ std::string stylesheet(const Settings& s) {
            "; padding: 4px; }";
     if (s.textIsSet(Surface::Browser))
         css += ".minicode-browser-bar entry { color: " + fg(Surface::Browser) + "; }";
+
+    // The Antigravity Conversation pane (ConversationPane.h), in the
+    // browser's place with the browser's colors, as the Mac's; its box and
+    // the request's reason on the editor's ground. The accents are the
+    // Mac's inline hex: the request's amber, Allow's green.
+    css += ".minicode-conversation, .minicode-conversation textview.minicode-conversation-transcript,"
+           " .minicode-conversation textview.minicode-conversation-transcript text { background-color: " +
+           bg(Surface::Browser) + "; color: " + fg(Surface::Browser) + "; }";
+    css += ".minicode-conversation-header { padding: 4px 6px 4px 10px; min-height: 30px; }";
+    css += ".minicode-conversation-name { font-weight: 600; }";
+    css += ".minicode-conversation-title, .minicode-conversation-dim,"
+           " .minicode-conversation-placeholder { color: alpha(" + fg(Surface::Browser) + ", 0.6); }";
+    css += ".minicode-conversation-status { padding: 6px 10px 4px 10px; color: alpha(" +
+           fg(Surface::Browser) + ", 0.6); }";
+    css += ".minicode-conversation-status.minicode-conversation-problem { color: #F14C4C; }";
+    css += ".minicode-conversation-plan { padding: 6px 10px; font-size: 0.92em; }";
+    css += ".minicode-conversation-composer-row { padding: 6px 10px 8px 10px; }";
+    css += ".minicode-conversation-box { border: 1px solid " + std::string(dark ? "#3C3C3C" : "#C8C8C8") +
+           "; border-radius: 5px; background-color: " + bg(Surface::Editor) + "; }";
+    css += ".minicode-conversation-box:focus-within { border-color: #007ACC; }";
+    css += ".minicode-conversation-box scrolledwindow, .minicode-conversation-box textview,"
+           " .minicode-conversation-box textview text { background-color: transparent; color: " +
+           fg(Surface::Editor) + "; }";
+    css += ".minicode-conversation-ask-slot { padding: 6px 10px 8px 10px; }";
+    css += ".minicode-conversation-ask { padding: 10px; border-radius: 5px;"
+           " border: 1px solid alpha(#E8A33D, 0.7); background-color: alpha(#E8A33D, 0.10); }";
+    css += ".minicode-conversation-ask:focus { outline: 1px solid #007ACC; }";
+    css += ".minicode-conversation-ask-headline { font-weight: 600; }";
+    css += ".minicode-conversation-warn { color: #E8A33D; font-size: 0.92em; }";
+    css += ".minicode-conversation-code, .minicode-conversation-code textview,"
+           " .minicode-conversation-code textview text { background-color: " + bg(Surface::Editor) +
+           "; color: " + fg(Surface::Editor) + "; }";
+    css += "button.minicode-conversation-allow { background-image: none; background-color: #2E7D4F;"
+           " color: #FFFFFF; }";
+    css += "button.minicode-conversation-allow:disabled { opacity: 0.5; }";
 
     // Pane dividers. GTK's default is a hairline in the desktop theme's color:
     // invisible against dark chrome, and a poor drag target. 4px in the divider

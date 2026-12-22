@@ -247,13 +247,21 @@ MC_GUI_SUITE(keys) {
         std::map<std::string, std::string> byAction;
         for (const auto& [label, action] : items)
             GCHECK(byAction.insert({action, label}).second);   // once each
-        GCHECK(items.size() == Keys::actions().size());
+        // The conversation's Allow, Deny and Stop Turn are on no menu
+        // (Keys::onMenus): they answer only where a request waits.
+        size_t onMenus = 0;
         for (const Keys::Action& a : Keys::actions()) {
             const Commands::Command* c = Commands::find(a.id);
+            if (c && !Keys::onMenus(*c)) {
+                GCHECK(!byAction.count(a.action));
+                continue;
+            }
+            onMenus++;
             GCHECK(c && byAction.count(a.action));
             if (c && byAction.count(a.action))
                 GCHECK_EQ_STR(byAction[a.action], Commands::titleOf(*c, Commands::Platform::Linux));
         }
+        GCHECK(items.size() == onMenus);
         // Linux's words and places: Quit in File, Settings in Edit, and no
         // command without an action anywhere.
         GCHECK_EQ_STR(byAction["win.reveal"], "Open Containing Folder");
@@ -269,7 +277,13 @@ MC_GUI_SUITE(keys) {
         GCHECK_EQ_STR(bound("win.newwindow"), canon("<Ctrl><Shift>n"));
         GCHECK_EQ_STR(bound("win.newfolder"), canon("<Ctrl><Alt>n"));
         GCHECK_EQ_STR(bound("win.close"), canon("<Ctrl><Shift>w"));
-        GCHECK_EQ_STR(bound("win.hoverinfo"), canon("<Ctrl><Alt>i"));
+        GCHECK_EQ_STR(bound("win.hoverinfo"), canon("<Ctrl><Alt><Shift>i"));
+        // VS Code's Open Chat key is the Antigravity Conversation's (D1).
+        GCHECK_EQ_STR(bound("win.conversation"), canon("<Ctrl><Alt>i"));
+        // A request's keys and the turn's Stop only where they apply.
+        GCHECK(accels("win.conversationallow").empty());
+        GCHECK(accels("win.conversationdeny").empty());
+        GCHECK(accels("win.conversationcancel").empty());
         GCHECK_EQ_STR(bound("win.findnext"), canon("F3"));
         GCHECK_EQ_STR(bound("app.showhidden"), canon("<Ctrl>greater"));
         // The zoom keys are the editor's outside a page and the terminal
@@ -288,7 +302,8 @@ MC_GUI_SUITE(keys) {
         for (const Keys::Action& a : Keys::actions()) {
             const Commands::Command* c = Commands::find(a.id);
             if (!c || c->language || c->when == Commands::When::Tree ||
-                c->when == Commands::When::Page || c->when == Commands::When::Terminal)
+                c->when == Commands::When::Page || c->when == Commands::When::Terminal ||
+                c->when == Commands::When::Request || c->when == Commands::When::Conversation)
                 continue;
             std::vector<std::string> want;
             for (const Commands::Key& k : Keys::keymap().keysOf(a.id)) {
@@ -500,9 +515,9 @@ MC_GUI_SUITE(keys) {
         MCGuiKey("ctrl+i");
     });
     MCGuiPause(0.3);   // a negative check
-    MCGuiStep("the hover did not run; Ctrl+Alt+I runs it", [] {
+    MCGuiStep("the hover did not run; Ctrl+Alt+Shift+I runs it", [] {
         GCHECK(gRuns["win.hoverinfo"] == 0);
-        MCGuiKey("ctrl+alt+i");
+        MCGuiKey("ctrl+alt+shift+i");
     });
     MCGuiWait("it ran", 10, [] { return gRuns["win.hoverinfo"] == 1; });
 
@@ -552,7 +567,7 @@ MC_GUI_SUITE(keys) {
     MCGuiStep("the plain Ctrl keys, old and new, and the editor's keys (not Ctrl+I, the inline agent's, Global)", [] {
         gBefore = gRuns;
         for (const char* k : {"ctrl+n", "ctrl+l", "ctrl+h", "ctrl+g", "ctrl+w", "ctrl+b",
-                              "ctrl+o", "ctrl+q", "ctrl+f", "ctrl+alt+l", "ctrl+alt+i", "f3"})
+                              "ctrl+o", "ctrl+q", "ctrl+f", "ctrl+alt+l", "ctrl+alt+shift+i", "f3"})
             MCGuiKey(k);
     });
     MCGuiWait("the program got them all", 20, [] {
@@ -671,7 +686,7 @@ MC_GUI_SUITE(keys) {
         GCHECK_EQ_STR(keyOf("New window"), "Ctrl\u2009⇧\u2009N");
         GCHECK_EQ_STR(keyOf("New folder"), "Ctrl\u2009Alt\u2009N");
         GCHECK_EQ_STR(keyOf("Close window"), "Ctrl\u2009⇧\u2009W");
-        GCHECK_EQ_STR(keyOf("Hover info"), "Ctrl\u2009Alt\u2009I");
+        GCHECK_EQ_STR(keyOf("Hover info"), "Ctrl\u2009Alt\u2009⇧\u2009I");
         GCHECK_EQ_STR(keyOf("Find next"), "F3");
         GCHECK_EQ_STR(keyOf("Hidden files\t"), "Ctrl\u2009⇧\u2009.");
         GCHECK_EQ_STR(keyOf("Rename (in the tree)"), "Ctrl\u2009Alt\u2009R");

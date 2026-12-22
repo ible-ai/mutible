@@ -23,6 +23,11 @@
 // on an undecided hunk's button decides it; a press on a decided hunk's own
 // button makes it undecided again. Once every hunk has its choice the bar says
 // the answer is about to go and offers Send Now (CompareDecision's grace).
+//
+// A comparison an agent asks permission for (CompareAsk, the Antigravity
+// Conversation pane's edit) shows the same bar with the request's words and
+// its Allow and Deny, and no gutter: the answer is for the whole change. The
+// second click of a double click on either answers nothing.
 #pragma once
 
 #include <gtk/gtk.h>
@@ -46,10 +51,13 @@ public:
 
     GtkWidget* widget() const { return outer_; }
     // What is on show, shared with its tab; at the top, no hunk current.
-    // `decision` is the tab's, or null for a plain comparison.
+    // `decision` is the tab's, or null for a plain comparison; `ask` the
+    // agent's request, or null.
     void show(std::shared_ptr<const CompareData> data,
-              std::shared_ptr<CompareDecision> decision = nullptr);
+              std::shared_ptr<CompareDecision> decision = nullptr,
+              std::shared_ptr<CompareAsk> ask = nullptr);
     const CompareData* data() const { return data_.get(); }
+    const CompareAsk* ask() const { return ask_.get(); }
     // The editor's colors (Editor::applySettings).
     void applySettings(const Settings& s);
     // F7 (forward) and Shift+F7: the next or previous run of changes after the
@@ -113,6 +121,9 @@ private:
     GtkWidget* reject_ = nullptr;
     GtkWidget* gutter_ = nullptr;
     std::shared_ptr<CompareDecision> decision_;
+    std::shared_ptr<CompareAsk> ask_;
+    int barPresses_ = 0;   // the latest press on the bar's: 2 for a double click's second
+    void pressAsk(bool allow);
     GtkAdjustment* vadj_ = nullptr;
     GtkAdjustment* hadj_[2] = {nullptr, nullptr};
     GtkWidget* area_[2] = {nullptr, nullptr};

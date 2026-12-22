@@ -42,6 +42,9 @@ class HintsColumns;
 class SidebarIcons;
 class SessionBrowser;
 class RemoteWorkspace;
+class ConversationSession;
+class ConversationPane;
+class ConversationAsk;
 
 // One editor window's parts. Pointers are the app's own and stay valid until
 // the window closes; terminal and browser are null in a build without them.
@@ -93,6 +96,11 @@ struct MCGuiAppWindow {
     GtkWidget*  sidebarStack = nullptr;
     bool        gitShown = false;
     SessionBrowser* sessionBrowser = nullptr;   // View > Session Browser's server; null until first used
+    // The Antigravity Conversation pane's session, pane and requests' bar
+    // (ConversationPane.h); null until it was first opened.
+    ConversationSession* conversation = nullptr;
+    ConversationPane* conversationPane = nullptr;
+    ConversationAsk* conversationAsk = nullptr;
     std::string rootDir;
 };
 

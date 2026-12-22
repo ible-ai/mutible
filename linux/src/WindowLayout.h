@@ -53,12 +53,14 @@ public:
 
     // Where the keyboard goes when the pane it was in hides, and what to do
     // when a pane shows or hides (the hints follow); set by the window.
-    std::function<void()> focusEditor, focusBrowser, focusTerminal, focusTree;
+    std::function<void()> focusEditor, focusBrowser, focusTerminal, focusTree, focusConversation;
     std::function<void()> onChanged;
 
     bool editorShown() const { return !state_.editorHidden; }
-    bool browserShown() const { return RightArea::shows(state_, RightArea::Pane::Browser, parts_); }
-    bool terminalShown() const { return RightArea::shows(state_, RightArea::Pane::Terminal, parts_); }
+    bool browserShown() const {
+        return !conversationShown() && RightArea::shows(side(), RightArea::Pane::Browser, sideParts());
+    }
+    bool terminalShown() const { return RightArea::shows(side(), RightArea::Pane::Terminal, sideParts()); }
     bool sidebarShown() const;
     // The sidebar's divider at the right edge: the right side has no room.
     bool rightCollapsed() const;
@@ -79,6 +81,23 @@ public:
     void hideBrowser();
     // The terminal hidden, for the last terminal tab closing.
     void hideTerminal();
+
+    // The Antigravity Conversation pane (ConversationPane.h), which the
+    // layout holds from now on: in the browser's place beside the editor,
+    // at a width of its own (RightArea's conversationFraction), as the
+    // Mac's. Showing it hides the browser, which keeps its tabs; the
+    // browser shown again takes the place over it, and the conversation
+    // comes back when the browser goes (it is still wanted). Maximize Pane
+    // and the side's bar treat it as the browser.
+    void setConversationPane(GtkWidget* pane);
+    void showConversation();
+    void hideConversation();
+    // On show: wanted, and no browser over it.
+    bool conversationShown() const {
+        return conversation_ && conversationWanted_ && !(browser_ && state_.browserVisible);
+    }
+    bool conversationWanted() const { return conversationWanted_; }
+    GtkWidget* conversationPane() const { return conversation_; }
     // The right side opened again if it was dragged or collapsed shut.
     void showRightArea();
     // The keyboard to what is left after a pane closed (the Mac's
@@ -93,7 +112,7 @@ public:
     // showBrowser), and a toggle of a pane hidden only by it shows that
     // pane rather than closing it, as on the Mac.
     bool toggleMaximized();
-    bool maximized() const { return RightArea::maximizedNow(state_, nullptr, parts_); }
+    bool maximized() const { return RightArea::maximizedNow(side(), nullptr, sideParts()); }
     // `pane` was shown or focused: Maximize Pane ends if it holds another.
     bool leaveMaximizedFor(RightArea::Pane pane);
 
@@ -118,6 +137,10 @@ public:
     GtkWidget* browserBar() const { return browserBar_; }
     GtkWidget* terminalBar() const { return terminalBar_; }
     const RightArea::State& state() const { return state_; }
+    // The state as laid out: the side slot shown when the browser or the
+    // conversation is (browserVisible), which of them (sideIsConversation).
+    RightArea::State side() const;
+    RightArea::Parts sideParts() const;
     const RightArea::Limits& limits() const { return limits_; }
 
     // How far a bar's grab area reaches past its drawn line on each side.
@@ -130,6 +153,9 @@ private:
 
     // Visibility from the state, a new layout, and the hints told.
     void apply();
+    // What a RightArea function did to side(), written back: the side slot
+    // hidden hides whichever showed, shown shows the one a drag hid.
+    void takeSide(const RightArea::State& s);
     // The right side empty: the sidebar's divider to the right edge.
     void collapseRightAreaIfEmpty();
     // Each pane's smallest size, measured, and the limits drawn from them.
@@ -162,6 +188,9 @@ private:
     GtkWidget* strip_ = nullptr;
     GtkWidget* browser_ = nullptr;
     GtkWidget* terminal_ = nullptr;
+    GtkWidget* conversation_ = nullptr;
+    bool conversationWanted_ = false;
+    bool sideDragHidConversation_ = false;   // which one the side bar's drag hid
     GtkWidget* browserBar_ = nullptr;
     GtkWidget* terminalBar_ = nullptr;
     GtkWidget* problems_ = nullptr;

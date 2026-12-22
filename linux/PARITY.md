@@ -136,8 +136,11 @@ Choices item 0.3 made where D1 left room, each by the rule:
   Option+Cmd+N. Close Window is Ctrl+Shift+W, VS Code's Linux key and the
   Mac's Shift+Cmd+W.
 - A Mac key with Option and Command and no VS Code key on Linux is Ctrl+Alt
-  with the same letter: Show Hover is Ctrl+Alt+I (VS Code's is a chord,
-  Ctrl+K Ctrl+I), and the task key Ctrl+Alt+L. Alt+C, markdown-all-in-one's
+  with the same letter: the task key Ctrl+Alt+L. Show Hover (VS Code's
+  is a chord, Ctrl+K Ctrl+I) was Ctrl+Alt+I until December 2026, when
+  that key went to VS Code's Open Chat on Linux, the Antigravity
+  Conversation (the Mac's Control+Command+I); Show Hover is
+  Ctrl+Alt+Shift+I (item 3.12). Alt+C, markdown-all-in-one's
   task key on every platform, stays as on the Mac, in Markdown files only.
 - Open Folder stays Ctrl+O: VS Code's Linux Open Folder is a chord, and its
   Ctrl+O opens a file, which mutible has no command for.
@@ -1469,8 +1472,8 @@ its server comes first here (2.0).
   Remove Antigravity Hooks menu items and the Agents panel's hooks line
   (Linux has neither for Claude Code's hooks either); New Agent Task's
   rows and the task bar's pending rows (the port types a task's line and
-  keeps no task list); Open in Conversation and the Antigravity
-  Conversation pane (a later PR); the IDE link's changes for agy (no
+  keeps no task list); Open in Conversation (the pane itself is item
+  3.12); the IDE link's changes for agy (no
   `/ide` for agy); Default's forecast of Antigravity editing without
   asking (it lives on the Mac's task bar).
 - [x] **3.11 browser.open-in.** The core's `WebOpenIn` rule, dispatched by
@@ -1491,6 +1494,37 @@ its server comes first here (2.0).
   other loads), so a redirect or a script's navigation to a remote page
   still loads in the pane. With no mutible running, the CLI's `open-url`
   falls back to `xdg-open`, not to the app the setting names.
+- [x] **3.12 The Antigravity Conversation pane, part one.** The Mac's
+  pane (`mac/src/Conversation*`, `EditorController+Conversation`,
+  `AcpProcess`, CompareView's ask mode) over the core's `AcpPane`,
+  `AcpAsk`, `AcpRows`, `EditPlacement` and RightArea's
+  `sideIsConversation`. Done, December 2026 (HANDOFF item 190): View >
+  Antigravity Conversation, Ctrl+Alt+I (VS Code's Open Chat), with
+  `agent.harness = antigravity`, shows the pane in the browser's place at
+  its own width (`conversationFraction`), the keyboard in its composer;
+  the key again with the keyboard there hides it. One process a window,
+  `Acp::launchLine` of `agent.command` through the login shell, its lines
+  on the main loop, stopped when the window closes. Not installed and not
+  signed in are said in the pane. The conversation: prompts, Markdown
+  messages with links that pass `AcpRows`' checks, thoughts folded, tool
+  rows with their output, a finished edit's row opening a read-only
+  comparison, file links at their line, the plan, the title and the
+  context meter. Permission requests in the composer's place, in order:
+  the agent's own options, an edit's whole file compared in the
+  comparisons' preview tab with Allow and Deny on its bar, Save and Allow
+  for unsaved text, a reason (Enter denies with it), a 0.4 s settle and a
+  stale-press guard, Ctrl+Enter and Ctrl+Backspace only where a request
+  waits (Ctrl+Backspace deletes a word in a reason with text), Stop Turn
+  (Ctrl+. in the pane) apart from the header menu's Stop Antigravity.
+  Checks: `acp` (with `tests/fake_acp.py`, shared with the Mac), `keys`.
+  Not ported yet (part two): the selection chip, @ mentions, pasted
+  pictures, slash commands, past conversations, modes and models, the
+  idle stop, the advance warning, and Open in Conversation. Differs from
+  the Mac: a request's comparison is closed and opened again when the
+  request changes rather than changed in place; a file link selects its
+  line, not a range of lines; a file changed on disk is read again when
+  the window is activated, not on every change; rows have chevrons and
+  no icons.
 
 ### Stage 4: documents and layout, 5,000 to 7,000 lines
 

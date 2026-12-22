@@ -393,6 +393,10 @@ public:
     // The comparison's decision (CompareDecision.h), or null.
     const std::shared_ptr<CompareDecision>& decision() const { return decision_; }
     void setDecision(std::shared_ptr<CompareDecision> d) { decision_ = std::move(d); }
+    // An agent's permission request the comparison asks (CompareDecision.h's
+    // CompareAsk), or null.
+    const std::shared_ptr<CompareAsk>& ask() const { return ask_; }
+    void setAsk(std::shared_ptr<CompareAsk> a) { ask_ = std::move(a); }
 
     // Text only; a message, a picture or a diff is never written, nor a file
     // still being read.
@@ -727,6 +731,7 @@ private:
     CompareScroll compareScroll_;
     std::shared_ptr<EditorPage> editorPage_;
     std::shared_ptr<CompareDecision> decision_;
+    std::shared_ptr<CompareAsk> ask_;
     bool        diffCommit_ = false;
 
     // How its file is written (FileEncoding), and save's note.

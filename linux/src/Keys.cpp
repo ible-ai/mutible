@@ -148,6 +148,10 @@ const std::vector<Action>& actions() {
         {"mutible.toggleHiddenFiles", "app.showhidden", false},
         {"workbench.action.terminal.toggleTerminal", "win.toggleterminal", false},
         {"mutible.toggleBrowser", "win.togglebrowser", false},
+        {"workbench.action.chat.open", "win.conversation", false},
+        {"mutible.conversation.allow", "win.conversationallow", false},
+        {"mutible.conversation.deny", "win.conversationdeny", false},
+        {"workbench.action.chat.cancel", "win.conversationcancel", false},
         {"mutible.browser.newTab", "win.newbrowsertab", false},
         {"mutible.togglePlayback", "win.playpause", true},
         {"mutible.terminal.nextWaiting", "win.nextwaiting", false},
@@ -365,6 +369,10 @@ namespace {
 // Does `k`, a key of `c`'s, run it where the keyboard is now?
 bool bound(const Command& c, const Key& k) {
     const State& s = S();
+    // The conversation pane's (ConversationPane.h): a request's keys only
+    // while one waits there, the turn's Stop only there.
+    if (c.when == When::Request) return s.place.request;
+    if (c.when == When::Conversation) return s.place.request || s.place.conversation;
     if (s.place.terminal) {
         if (!Commands::appliesIn(c.when, When::Terminal)) return false;
         return !Commands::linuxTerminalTakes(c, k, s.macStyle);
@@ -394,6 +402,7 @@ bool bound(const Command& c, const Key& k) {
 int rank(const Command& c) {
     const State& s = S();
     if (c.language && s.place.editor && s.place.language == c.language) return 0;
+    if (c.when == When::Request || c.when == When::Conversation) return 0;   // only where they apply
     if ((s.place.editor && c.when == When::Editor) ||
         (s.place.terminal && c.when == When::Terminal) || (s.place.page && c.when == When::Page))
         return 1;
@@ -469,6 +478,10 @@ void setTerminalMacStyle(bool on) {
 
 bool terminalMacStyle() { return S().macStyle; }
 
+bool onMenus(const Command& c) {
+    return c.when != When::Request && c.when != When::Conversation;
+}
+
 bool within(GtkWidget* focus, GtkWidget* area) {
     for (GtkWidget* w = focus; w; w = gtk_widget_get_parent(w)) {
         if (w == area) return true;
@@ -514,7 +527,7 @@ GMenu* buildMenu(const std::string& top) {
     std::vector<Item> own, moved;
     for (const Command& c : Commands::all()) {
         const Action* a = actionFor(c.id);
-        if (!a || !Commands::available(c, Platform::Linux)) continue;
+        if (!a || !Commands::available(c, Platform::Linux) || !onMenus(c)) continue;
         if (topOf(Commands::menuOf(c, Platform::Linux)) != top) continue;
         const Commands::LinuxRow* row = Commands::linuxRow(c.id);
         (row && row->menu ? moved : own).push_back({&c, a});

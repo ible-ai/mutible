@@ -1614,7 +1614,7 @@ MC_GUI_SUITE(agents) {
             @"\"content\": {\"type\": \"text\", \"text\": \"Read a.py, as before\"}}]}}", agyProj]);
         MCGuiWriteFile(agent, [NSString stringWithFormat:@"#!/bin/sh\nexec python3 '%@' --live '%@'\n",
             [MCGuiBuildDir().stringByDeletingLastPathComponent
-                stringByAppendingPathComponent:@"mac/tests/gui/fake_acp.py"], talk]);
+                stringByAppendingPathComponent:@"tests/fake_acp.py"], talk]);
         chmod(agent.fileSystemRepresentation, 0755);
         MCGuiSetSettings([agyHomeSettings stringByAppendingFormat:
             @"\nagent.harness = antigravity\nagent.command = %@\n", agent]);
