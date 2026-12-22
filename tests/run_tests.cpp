@@ -11977,6 +11977,7 @@ static void testMultiCaretOccurrences() {
 #include "terminal_marks_tests.inc"
 #include "latex_safety_tests.inc"
 #include "gui_retry_tests.inc"
+#include "gui_split_tests.inc"
 #include "latex_tests.inc"
 #include "markdown_gfm_tests.inc"
 #include "markdown_html_tests.inc"
@@ -12092,6 +12093,7 @@ int main() {
     testPpaWait();
     testCiTimeouts();
     testGuiRetry();
+    testGuiSplit();
     testTerminalMarks();
     testTerminalDraw();
     testTerminalVt();

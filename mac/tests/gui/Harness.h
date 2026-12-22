@@ -65,9 +65,15 @@
 // gets a picture of the test window at each of the first ten failures.
 //
 // `make guitest` runs every suite; `make guitest SUITES="control"` some.
-// MC_GUI_SKIP_SUITES="a b" leaves suites out (CI runs the list as two
-// processes at once, one naming its half, the other skipping it); a name
-// in either list that no suite has fails the run. MC_GUI_SHUFFLE=<seed>
+// MC_GUI_SKIP_SUITES="a b" leaves suites out (CI's GUI_ALONE); a name in
+// either list that no suite has fails the run. MC_GUI_SHARD=<k>/<n> runs
+// the k-th of n shares of the suites when none is named (a retry and a
+// "_" child app name theirs), split by each suite's time on CI
+// (mac/tests/gui/suite-times.txt, or MC_GUI_SUITE_TIMES; tests/GuiSplit.h):
+// CI runs n such processes at once, and each suite's line ends with its
+// seconds, which scripts/gui-suite-times.sh makes the table from. A main thread that does not come back to the runner for
+// MC_GUI_STUCK_SECONDS (120, times MC_GUI_WAIT_SCALE) ends the run as
+// failed, with a sample of where it is stuck. MC_GUI_SHUFFLE=<seed>
 // plays the chosen suites in an order drawn from the seed, the same on
 // every machine (the soak workflow's rounds; tests/GuiRetry.h).
 // MC_GUI_RETRIES=<n> (CI sets 3): the first stage, which now waits for the

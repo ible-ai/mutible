@@ -337,7 +337,13 @@ struct ReadingPlace {
     tv.textContainer.widthTracksTextView = YES;
     tv.layoutManager.allowsNonContiguousLayout = YES;
     scroll.hasVerticalScroller = YES;
-    scroll.autohidesScrollers = YES;
+    // The scroll bar stays. With scroll bars that take room (a mouse, no
+    // trackpad), one that came and went with the text's height gave the
+    // wrapped rows a new width, and under non-contiguous layout the new
+    // width's height is only what is laid out: the text no longer reached
+    // past the page and could not be scrolled to its commands. Overlay
+    // scroll bars take no room either way.
+    scroll.autohidesScrollers = NO;
     scroll.drawsBackground = NO;
     scroll.documentView = tv;
     return tv;
@@ -1520,7 +1526,7 @@ static std::u16string U16Of(NSString *s) {
     _text.linkTextAttributes = @{NSCursorAttributeName: NSCursor.pointingHandCursor,
                                  NSForegroundColorAttributeName: Accent()};
     _scroll.hasVerticalScroller = YES;
-    _scroll.autohidesScrollers = YES;
+    _scroll.autohidesScrollers = NO;   // stays, as the Evidence page's (textViewIn:)
     _scroll.drawsBackground = NO;
     _scroll.documentView = _text;
     [_view addSubview:_scroll];

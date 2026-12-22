@@ -96,8 +96,16 @@
     const BOOL wrap = MCEditorWordWrap() || !tv.editable;
     NSTextContainer *tc = tv.textContainer;
     [self applyWrappingIndent];
-    if (wrap == !tv.horizontallyResizable && tc.widthTracksTextView == wrap) return;
     NSScrollView *sv = self.editorScroll;
+    // Wrapping, the vertical scroll bar stays and there is no horizontal
+    // one, as in the other group (EditorMirror.mm, setWraps:). With scroll
+    // bars that take room (a mouse, no trackpad), bars that came and went
+    // gave the rows new widths after a jump had placed them, and in
+    // large-file mode, with non-contiguous layout's estimates, the line
+    // jumped to then moved out of the pane.
+    if (sv.hasHorizontalScroller == wrap) sv.hasHorizontalScroller = !wrap;
+    if (sv.autohidesScrollers == wrap) sv.autohidesScrollers = !wrap;
+    if (wrap == !tv.horizontallyResizable && tc.widthTracksTextView == wrap) return;
     if (wrap) {
         tv.horizontallyResizable = NO;
         tv.autoresizingMask = NSViewWidthSizable;

@@ -108,6 +108,20 @@ container (PanelHost, laid out by hand in layoutContainer)
   renders opaque; NSScrollView never resizes extra subviews (an autoresizing
   backdrop stays 0x0); the backdrop stops where the gutter starts, which paints
   its own. Property checks passed every time; only pixels caught these.
+- **Wrapped text keeps its vertical scroll bar** (2026-12-21): a text view
+  that wraps has a scroll bar that does not autohide and no horizontal one
+  (the editor, `applyWordWrap`; the split editor's other group,
+  `setWraps:`; the agents' Evidence and session pages, all under
+  non-contiguous layout, the editor in large-file mode). Trap: with scroll
+  bars that take room (a mouse, no trackpad; CI's runners;
+  `MC_GUI_SCROLLBARS=always`), an autohiding bar came and went with the
+  text's height and gave the rows a new width, and under non-contiguous
+  layout the new width's height is only what is laid out: the text fit,
+  the bar went, the rows widened, the text grew past the pane, the bar came
+  back. The other group spun in `drawRect:` for good (split_editor hung),
+  and the Evidence page's text could not be scrolled to its commands.
+  Overlay scroll bars take no room, so a trackpad never shows it; check
+  scroll views with `MC_GUI_SCROLLBARS=always`.
 - **Manual frames**, not Auto Layout. Flags: `sidebarCollapsed`,
   `editorHidden`, `terminalVisible`, `browserVisible`, plus NSSplitView's
   collapse of `rightArea`. Position the sidebar divider only after the window
@@ -194,4 +208,5 @@ text is in place in its section.
 
 - UI map (read this before UI work): Traps: a clip view's translucent `backgroundColor` renders opaque;
 - UI map (read this before UI work): the sidebar's icon row would draw past a 0-wide host, which does not clip, so the host hides it under a point wide.
+- UI map (read this before UI work): with scroll bars that take room (a mouse, no trackpad; CI's runners; `MC_GUI_SCROLLBARS=always`), an autohiding bar came and went with the text's height and gave the rows a new width, and under non-contiguous layout the new width's height is only what is laid out: the text fit, the bar went, the rows widened, the text grew past the pane, the bar came back.
 - UI map (read this before UI work): NSTextView refuses the first mouse, so a click into a window that is not key only brought it forward; CodeTextView says YES.

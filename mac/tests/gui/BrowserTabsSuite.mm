@@ -734,6 +734,11 @@ MC_GUI_SUITE(browser_tabs) {
                 done();
             }];
     });
+    // The typed page done loading (its title and stylesheet come before
+    // the end: three GUI processes at once on 2026-12-22 found it still
+    // loading at the next step's "nothing loads"), so that check is of the
+    // missing name alone.
+    MCGuiWait(@"the typed page has finished loading", 10, ^BOOL { return !ShownWeb(c.browser).isLoading; });
     __block NSString *beforeMissing = nil;
     MCGuiStep(@"a file name that is not there is said so, and nothing loads", ^{
         beforeMissing = ShownWeb(c.browser).URL.absoluteString;

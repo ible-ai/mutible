@@ -115,9 +115,9 @@ minutes, build 1.9, GUI checks 10.3) and the GTK job (core tests 3.5, build
   through Gradle and are not on the critical path, so they have none.
 - **The core tests beside the GUI checks** in the macOS job: one make
   builds the app, the tests and the GUI checks, then
-  `scripts/ci-together.sh` runs `build/run_tests` and the two halves of
+  `scripts/ci-together.sh` runs `build/run_tests` and the three shares of
   the GUI checks at once, each into its own log (`core-tests`,
-  `gui-checks-1`, `gui-checks-2` in ci-logs, which the summary reads), then
+  `gui-checks-1` to `gui-checks-3` in ci-logs, which the summary reads), then
   the suites with tight CPU-time bounds (`GUI_ALONE`: keystroke, large_file,
   foldperf, terminal_draw, lsp_progress, processes) alone (`gui-checks-alone`,
   since beside other processes a thread's CPU time rises too: keystroke
@@ -125,18 +125,51 @@ minutes, build 1.9, GUI checks 10.3) and the GTK job (core tests 3.5, build
   sanitizers job builds the same tests with the same g++ and libstdc++
   and runs every group, timing bounds included, and the macOS job runs
   them plainly with clang.
-- **The GUI checks as two processes on one runner**, in both GUI jobs.
-  The step's `GUI_SECOND_HALF` names the second half's suites and the
-  first half runs every other suite (`MC_GUI_SKIP_SUITES`), so a new suite
-  runs in the first unlisted; a name in the list that no suite has fails
-  the run, so a rename cannot drop a suite from both. The halves were
-  split by each suite's time on CI (from a run's "Suite x" timestamps):
-  about 290 s each on the Mac, 240 s on GTK. On GTK they are two
-  `meson test --no-rebuild --logbase gui-first-half|gui-second-half` runs.
-  Each half's failure pictures go in a folder of their own in the
-  artifact, and the summary's NEAR list is the closest ten across both.
+- **The Mac's GUI checks as three processes on one runner** (since
+  2026-12-22; two halves before). Each runs with `MC_GUI_SHARD=k/3` and
+  takes its share of the suites from `mac/tests/gui/suite-times.txt`,
+  each suite's seconds on CI: the suites by time, longest first, each to
+  the share with the least so far (`tests/GuiSplit.h`, tested by
+  `gui-split:*`). Every process reads the same table and draws the same
+  split, so no list in ci.yml names a share's suites, and a suite the
+  table lacks goes, after the rest, to the share with the least time
+  then, counted at the table's median. The halves before were one named
+  list and "the rest", so every new suite went to the rest: by
+  2026-12-22 the halves took 571 s and about 330 s, from about 290 s each
+  in November. Each suite's result line ends with its seconds ("acp: 619
+  passed, 0 failed (36.3 s)"), and each share starts with what the table
+  promises ("Share 2 of 3: 38 of 114 suites, 290 s by their times on
+  CI"); when the shares' "GUI checks: ... (s)" totals drift apart, remake
+  the table from a run's log: `gh run view <run> --job <job> --log
+  >/tmp/mac.log`, then `scripts/gui-suite-times.sh --keep
+  mac/tests/gui/suite-times.txt /tmp/mac.log` (a failed suite's time is
+  left out, as its waits ran to their limits). `gui-split:table` fails
+  when the table names a suite that is no more, or lacks more than eight.
+  Why three, not two: the runner has three cores and a GUI process uses
+  about half of one (mostly it waits on timers and child processes:
+  4.5 minutes of CPU in 9.3 of wall here, 2026-12-21), so three beside
+  the core tests (one core, about seven minutes) fit; the GUI suites
+  outside GUI_ALONE took 903 s of CI time on 2026-12-22, so three shares
+  of about 300 s leave the core tests the longest of the four, with room
+  for the suites to grow by half. On GTK the checks are still two
+  halves, `meson test --no-rebuild --logbase
+  gui-first-half|gui-second-half` runs, the step's `GUI_SECOND_HALF`
+  naming the second's suites and the first running the rest
+  (`MC_GUI_SKIP_SUITES`). Each process's failure pictures go in a folder
+  of their own in the artifact, and the summary's NEAR list is the
+  closest ten across all of them.
+- **A stuck main thread ends its run** (Mac, since 2026-12-22). A step
+  that never returns (split_editor's layout spinning with scroll bars
+  that take room, as the runner's do, on 2026-12-21 and 22) holds the
+  run loop, where every wait's limit and the run's own 25 minutes are
+  kept, so the share sat until the job's 40 minutes ran out and said
+  nothing. A thread of the harness's own now watches the runner's beat:
+  none for `MC_GUI_STUCK_SECONDS` (120, times the waits' 1.5 on CI) is a
+  FAIL line naming the suite and step, then the main thread's sampled
+  stack (its trunk and this program's functions in it), and the run ends
+  as failed, without a retry (it would stick again).
 
-What the two harness processes could share, and why they do not (`docs/notes/verification.md`,
+What the harness processes could share, and why they do not (`docs/notes/verification.md`,
 "Two harnesses at once"): each makes its own scratch world (mkdtemp), with
 its own home, TMPDIR (and so its control sockets), defaults suite and
 pasteboard named by its pid, and on GTK its own Xvfb (the server picks the
@@ -149,7 +182,7 @@ process released is not given to the other before the range wraps. Launch
 Services is never asked anything (openURL: is swizzled), and the recent
 folders the app notes go to a system list no check reads.
 
-A check that fails only when the halves run together is a sharing bug,
+A check that fails only when the processes run together is a sharing bug,
 or a check that reads a place before it has settled (on a loaded runner it
 settles later): fix the sharing or the wait, or, only when the product's
 own timing is the cause, move the suite so it runs alone, and say so here.
@@ -287,8 +320,8 @@ Every night (03:17 UTC), and by hand from the Actions tab (`gh workflow
 run Soak -f rounds=2 [-f suites="tree git_panel"]`), the GUI suites of
 both apps run several rounds (3 by default, 10 at most), never on a
 pull request and never gating a merge. `scripts/soak.sh` runs each round
-as CI does (the Mac's two halves at once then `GUI_ALONE`, GTK's two
-halves, the lists read from ci.yml; with `suites`, those names in one
+as CI does (the Mac's `GUI_SHARES` shares at once then `GUI_ALONE`,
+GTK's two halves, read from ci.yml; with `suites`, those names in one
 process), with no retries, each round in its own order: a seed drawn per
 round and printed (`MC_GUI_SHUFFLE=<seed>`, which both harnesses take:
 the suites they selected in an order drawn from the seed, the same on

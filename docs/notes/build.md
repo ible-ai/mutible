@@ -71,16 +71,20 @@ found through that list.
   compiler's `--version`, and no build folder is cached, so make and
   Meson decide what to build as on a fresh checkout). The macOS job runs
   `build/run_tests` beside the GUI checks, and both GUI jobs run their
-  checks as two harness processes at once (`scripts/ci-together.sh`, one
-  log each: core-tests, gui-checks-1, gui-checks-2): the step's
-  `GUI_SECOND_HALF` names the second half's suites, and the first half
-  skips them and the macOS job's `GUI_ALONE` (the tight CPU-time bounds:
-  keystroke, large_file, foldperf, terminal_draw, lsp_progress, processes),
-  which run alone afterwards, log gui-checks-alone (`MC_GUI_SKIP_SUITES`,
-  both harnesses), so a new suite runs
-  in the first unlisted; a name no suite has fails the run. Rebalance
-  the list from a run's "Suite x" timestamps when one half grows well
-  past the other. The GTK job runs no plain `make test` (the sanitizers
+  checks as several harness processes at once (`scripts/ci-together.sh`,
+  one log each: core-tests, gui-checks-1, gui-checks-2, ...). The Mac's
+  are three shares (`MC_GUI_SHARD=k/3`, since 2026-12-22) split by each
+  suite's time on CI in `mac/tests/gui/suite-times.txt`
+  (`tests/GuiSplit.h`; a suite the table lacks goes to the share with
+  the least time), skipping `GUI_ALONE` (the tight CPU-time bounds:
+  keystroke, large_file, foldperf, terminal_draw, lsp_progress,
+  processes), which run alone afterwards, log gui-checks-alone. Remake
+  the table with `scripts/gui-suite-times.sh` from a run's log when the
+  shares' totals drift apart (`docs/ci.md`, "What makes a run quick").
+  GTK's are two halves: the step's `GUI_SECOND_HALF` names the second
+  half's suites and the first skips them (`MC_GUI_SKIP_SUITES`); a name
+  no suite has fails the run. Rebalance that list from a run's "Suite x"
+  timestamps when one half grows well past the other. The GTK job runs no plain `make test` (the sanitizers
   job's g++ build runs the same groups).
 
 ## The environment and starting programs (Mac, 2026-11-17)

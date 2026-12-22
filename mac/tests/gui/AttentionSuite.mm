@@ -876,6 +876,10 @@ MC_GUI_SUITE(attention) {
                         Quote([bin stringByAppendingPathComponent:@"corp-agent"])]];
     });
     MCGuiWait(@"corp-agent's bar comes over the terminals", 10, ^BOOL { return Panel(c).noticeBar != nil; });
+    // The terminal knows corp-agent holds it once the foreground says so:
+    // with the session's host owning the pty (CI's session-host step) that
+    // comes over the wire after the command line the bar was made from.
+    MCGuiWait(@"the terminal runs Antigravity", 4, ^BOOL { return t1.runsAntigravity; });
     MCGuiStep(@"it names Antigravity, its hooks file and what it cannot report; Turn On, then Cancel", ^{
         MCInstallBar *bar = (MCInstallBar *)Panel(c).noticeBar;
         GCHECK_EQ_STR(bar.text, @"mutible can show which Antigravity session has finished or asks "
