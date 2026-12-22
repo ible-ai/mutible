@@ -21,6 +21,14 @@
 // `activity` moves or the user types in the box (`noteUse`). The check is
 // a dispatch_after held weakly with a token, as language servers' is
 // (Lsp+Idle.mm), and a settings change looks again at once.
+//
+// Where the agent writes without asking (Acp::Pane::setGrants,
+// AntigravityGrants.h): for Antigravity, each start gives the pane the temp
+// folder that process gets (MCAcpProcess temporaryFolder) and the rules of
+// agy's settings.json (MCAntigravitySettingsWatch, read again then), and a
+// change to that file gives them again, so Default is marked up front in a
+// folder where it will edit without asking. Nothing about agy's start or
+// settings is changed to make it ask.
 #import <Foundation/Foundation.h>
 
 #include "AcpPane.h"

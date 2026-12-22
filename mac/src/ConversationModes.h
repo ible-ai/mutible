@@ -6,7 +6,10 @@
 //
 // The mode is always on show while the agent runs, under a permission
 // request too. One that does not ask before every edit and command is drawn
-// in the warning color with a triangle, and says so when pointed at. While
+// in the warning color with a triangle, and says so when pointed at; so is
+// one that says it asks but was seen editing without asking, or that the
+// agent's own settings say will edit files in the folder without asking
+// (Picker::foreseen: the tooltip, and its menu item's, gives the reason). While
 // a change is on its way the row says both, "Default → Plan".
 //
 // They wrap onto as many lines as they need, so a narrow pane never hides

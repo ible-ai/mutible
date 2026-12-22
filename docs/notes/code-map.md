@@ -247,7 +247,9 @@ goes here first, with tests; the GUI only displays it.
   transcript path, the catalog AgentIndex lists instead of Claude Code's
   projects folder; `AgentTranscript::antigravity()` reads the transcripts),
   `AntigravityUsage` (agy's plan usage: `agy usage --json` read and put
-  in lines, the shell line that asks it),
+  in lines, the shell line that asks it), `AntigravityGrants` (whether
+  agy's Default will edit files in a folder without asking: its temp
+  folder, its settings.json's rules, first match wins),
   `LineHistory` (blame porcelain, the lines a session's edits wrote, each
   line's answer), `ClaudeUsage` (the plan usage forecast: transcript
   tokens, prices, blocks, burn rate, status line samples, the fit) and
@@ -368,7 +370,9 @@ goes here first, with tests; the GUI only displays it.
   `StatusLineOffer` and `UsageView` (the plan usage forecast in the
   Agents panel, and its status line log's install and undo),
   `AntigravityUsageModel` (agy's figures for that view, `agy usage` run
-  at most once a minute),
+  at most once a minute), `AntigravitySettingsWatch` (agy's settings.json
+  under agent.antigravity-home, read only and watched, for the
+  Conversation pane's forecast),
   `AcpProcess` (an agent's ACP server as a child process: lines in and
   out off the main thread), `ConversationSession` (a window's
   conversation: the process and the core's `Acp::Pane`, and the idle

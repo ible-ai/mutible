@@ -34,6 +34,8 @@ const Choice *Picker::choice(const std::string &value) const {
 bool Picker::asks(const Choice &mode) const {
     for (const std::string &id : actedUnasked)
         if (id == mode.id) return false;
+    for (const std::string &id : foreseenUnasked)
+        if (id == mode.id) return false;
     return modeAsks(mode);
 }
 

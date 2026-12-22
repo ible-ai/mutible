@@ -15,7 +15,8 @@
 // 1.6.1's Default ("Ask before edits and commands, per your permission
 // settings") edited files in its folder without asking, depending on the
 // user's settings and on presets agy fetches, so the pane also marks a
-// mode it has seen do that (Acp::Pane, `actedUnasked`).
+// mode it has seen do that (Acp::Pane, `actedUnasked`), and one the agent's
+// settings say will do it in the folder (`foreseenUnasked`).
 #pragma once
 
 #include "AcpConversation.h"
@@ -39,10 +40,17 @@ struct Picker {
     // say they ask; `seenUnasked` when the one on is among them.
     std::vector<std::string> actedUnasked;
     bool seenUnasked = false;
+    // The modes foreseen to edit files in the folder without asking, before
+    // any has (the agent's own settings and the folder: AntigravityGrants.h),
+    // and why in plain words; `foreseen` when the one on is among them.
+    std::vector<std::string> foreseenUnasked;
+    std::string foreseenWhy;
+    bool foreseen = false;
     std::vector<Choice> choices;
     std::string nameOf(const std::string &value) const;   // the value itself when not offered
     const Choice *choice(const std::string &value) const;
-    // modeAsks, unless the mode was seen editing without asking.
+    // modeAsks, unless the mode was seen, or is foreseen, editing without
+    // asking.
     bool asks(const Choice &mode) const;
 };
 

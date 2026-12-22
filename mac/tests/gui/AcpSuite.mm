@@ -31,8 +31,10 @@
 // killed, and the window closed while one waits; and Command+Return and
 // Command+Delete in the pane, the comparison, the reason, the editor and
 // the tree. What was answered is read from the stand-in's log.
-// Then what the pane draws (AcpRendering.mm), and what goes with a message
-// (AcpContext.mm). Never the real agy.
+// Then what the pane draws (AcpRendering.mm), what goes with a message
+// (AcpContext.mm), its modes and sessions (AcpSessions.mm), its idle stop
+// (AcpIdle.mm), and Default marked up front where it will edit without
+// asking (AcpForecast.mm). Never the real agy.
 #import "Harness.h"
 #import "AcpProcess.h"
 #import "AppSettings.h"
@@ -113,6 +115,8 @@ void AcpContextSteps(NSString *dir, NSString *live, NSString *command);
 void AcpSessionSteps(NSString *dir, NSString *live, NSString *command);
 // AcpIdle.mm: the idle stop and the pane's own width.
 void AcpIdleSteps(NSString *dir, NSString *live, NSString *command);
+// AcpForecast.mm: Default marked up front where it will edit unasked.
+void AcpForecastSteps(NSString *dir, NSString *live, NSString *command);
 
 // The permission requests of the conversation pane (ConversationAsk.h), in a
 // window of their own, the stand-in asking what `Ask` writes for it.
@@ -946,6 +950,7 @@ MC_GUI_SUITE(acp) {
     AcpContextSteps(dir, live, liveAgent);
     AcpSessionSteps(dir, live, liveAgent);
     AcpIdleSteps(dir, live, liveAgent);
+    AcpForecastSteps(dir, live, liveAgent);
 
     MCGuiStep(@"cleared away", ^{
         [[NSFileManager defaultManager] removeItemAtPath:dir error:nil];

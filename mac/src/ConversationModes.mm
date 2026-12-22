@@ -43,7 +43,8 @@ static NSString *TipOf(const Acp::Picker &p) {
     if (on && !on->description.empty()) [s appendFormat:@". %@", CMNS(on->description)];
     if (p.seenUnasked)
         [s appendString:@"\nIt edited a file without asking you here, though it says it asks."];
-    else if (p.standsOut)
+    if (p.foreseen) [s appendFormat:@"\n%@.", CMNS(p.foreseenWhy)];
+    if (!p.seenUnasked && !p.foreseen && p.standsOut)
         [s appendString:@"\nIt may edit files or run commands without asking you."];
     [s appendString:@"\n⇧⇥ in the box goes to the next one."];
     return s;
@@ -136,6 +137,8 @@ static NSString *TipOf(const Acp::Picker &p) {
             NSImage *image = [NSImage imageWithSystemSymbolName:@"exclamationmark.triangle"
                                        accessibilityDescription:@"Does not always ask"];
             it.image = image;
+            for (const std::string &id : p.foreseenUnasked)
+                if (id == c.id) it.toolTip = [CMNS(p.foreseenWhy) stringByAppendingString:@"."];
         }
         if (c.description.empty()) continue;
         NSMutableAttributedString *t = [[NSMutableAttributedString alloc]

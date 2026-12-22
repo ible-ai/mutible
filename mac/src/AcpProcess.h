@@ -28,6 +28,12 @@ NS_ASSUME_NONNULL_BEGIN
 // stderr. Set before -start.
 @property(nonatomic, copy, nullable) void (^onExit)(int status, NSString *stderrTail);
 
+// The temp folder an agent started now sees: TMPDIR of the environment it is
+// given (mutible's own, MCEnvironment), "/tmp" when that is empty, symlinks
+// resolved (AntigravityGrants::tempGrant). A login profile that sets TMPDIR
+// itself is not seen.
++ (NSString *)temporaryFolder;
+
 // Starts it. NO, with the reason in *error, when it could not be.
 - (BOOL)start:(NSString *_Nullable *_Nullable)error;
 // Writes one line to its stdin (a "\n" is added when the line lacks one).

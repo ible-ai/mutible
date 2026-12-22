@@ -171,6 +171,7 @@ std::vector<std::string> Pane::started(const PaneAgent &agent) {
     notes_.clear();
     client_ = std::make_unique<Client>("mutible", clientVersion_);
     agent_ = agent;
+    forecastFor_.clear();
     sessionId_.clear();
     failure_.clear();
     state_ = State::Starting;
@@ -186,6 +187,7 @@ std::vector<std::string> Pane::started(const PaneAgent &agent) {
 
 void Pane::couldNotStart(const PaneAgent &agent, const std::string &why) {
     agent_ = agent;
+    forecastFor_.clear();
     processRunning_ = false;
     state_ = State::Failed;
     failure_ = agent.program + " could not be started: " + why;
@@ -669,9 +671,20 @@ std::vector<Picker> Pane::pickers() const {
     for (Picker &p : out) {
         if (p.isMode) {
             p.actedUnasked = unasked_;
+            const AntigravityGrants::Forecast f = forecast();
+            if (f.unasked) {
+                for (const Choice &c : p.choices)
+                    if (modeAsks(c) && (f.everyMode || c.id == AntigravityGrants::kReviewMode))
+                        p.foreseenUnasked.push_back(c.id);
+                p.foreseenWhy = f.reason;
+            }
             const Choice *on = p.choice(p.current);
-            p.seenUnasked = on && !p.asks(*on) && modeAsks(*on);
-            p.standsOut = p.standsOut || p.seenUnasked;
+            auto among = [&](const std::vector<std::string> &ids) {
+                return on && std::find(ids.begin(), ids.end(), on->id) != ids.end();
+            };
+            p.seenUnasked = among(unasked_) && modeAsks(*on);
+            p.foreseen = among(p.foreseenUnasked);
+            p.standsOut = p.standsOut || p.seenUnasked || p.foreseen;
         }
         const std::string want = wantedOf(p.id);
         if (want.empty() || want == p.current) continue;
@@ -680,6 +693,33 @@ std::vector<Picker> Pane::pickers() const {
         if (p.isMode && w && !p.asks(*w)) p.standsOut = true;
     }
     return out;
+}
+
+void Pane::setGrants(const EditGrants &grants,
+                     std::function<std::string(const std::string &)> resolve) {
+    resolve_ = std::move(resolve);
+    forecastFor_.clear();
+    if (grants == grants_) return;
+    grants_ = grants;
+    ++version_;
+}
+
+AntigravityGrants::Forecast Pane::forecast() const {
+    if (!grants_.known) return {};
+    const std::string &f = folder();
+    if (f.empty()) return {};
+    if (forecastFor_ != f) {
+        AntigravityGrants::Inputs in;
+        in.folder = resolve_ ? resolve_(f) : f;
+        if (in.folder.empty()) in.folder = f;
+        in.tempDir = grants_.tempDir;
+        in.home = grants_.home;
+        in.rules = grants_.rules;
+        in.agentName = agent_.name.empty() ? "Antigravity" : agent_.name;
+        forecast_ = AntigravityGrants::foresee(in);
+        forecastFor_ = f;
+    }
+    return forecast_;
 }
 
 void Pane::wantPick(const std::string &id, const std::string &value, bool byUser) {
@@ -805,9 +845,18 @@ void Pane::judgeTools() {
         for (const ToolContent &k : t.content)
             if (k.type == ToolContent::Type::Diff) files.push_back(k.diff.path);
         for (const Location &l : t.locations) files.push_back(l.path);
-        std::string inside;
-        for (const std::string &f : files)
+        // A file in the folder; else one the agent's temp grant covers
+        // (agy writes there unasked wherever the folder is), but not in its
+        // own data folder, where Plan writes its plan unasked.
+        std::string inside, granted;
+        for (const std::string &f : files) {
             if (inside.empty() && inFolder(f, folder())) inside = f;
+            else if (granted.empty() && grants_.known && !grants_.tempDir.empty() &&
+                     AntigravityGrants::within(f, grants_.tempDir) &&
+                     !(!grants_.ownDir.empty() && AntigravityGrants::within(f, grants_.ownDir)))
+                granted = f;
+        }
+        if (inside.empty()) inside = granted;
         if (!files.empty() && inside.empty()) continue;
         for (const Picker &p : pickersOf(*c)) {
             const Choice *on = p.isMode ? p.choice(p.current) : nullptr;

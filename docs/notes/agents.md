@@ -1000,7 +1000,9 @@ decided). PR 2 is the bare pane:
   asking you. In Default mode it does not ask before every edit, so the
   mode is marked."), the button stands out with its own tip, and the menu
   marks it, for the pane's life. Files outside the folder do not count
-  (Plan wrote its plan in agy's own folder unasked), nor do commands (one
+  (Plan wrote its plan in agy's own folder unasked), but for one under
+  agy's temp grant since 2026-12-21 ("Default marked up front", below),
+  nor do commands (one
   run unasked was let through by the user's own rules), nor a replayed
   history.
 - **What the real agy 1.6.1 did** (2026-12-21, `acp/live-*.jsonl`,
@@ -1068,10 +1070,11 @@ decided). PR 2 is the bare pane:
   update after it, and it may have changed the mode itself meanwhile: an
   answer must not hide a mode that does not ask.
 - **Trap**: a mode's words do not say what it asks about. agy's Default
-  edited files in the folder without asking, depending on settings and
-  presets the pane cannot read, and the stand-in and the first
-  recordings (made where it asked) hid it; only what the agent did tells,
-  so a mode is marked once seen.
+  edited files in the folder without asking, depending on where the
+  folder is and on agy's settings, and the stand-in and the first
+  recordings (made where it asked) hid it; a mode is marked once seen,
+  and since 2026-12-21 also foreseen from agy's rule ("Default marked up
+  front", below).
 - **Trap**: the first tab a window shows writes the folder's session again,
   so whatever is brought back after `restoreSession` must be read before
   it (`recallConversationFromSession`), or it is saved as gone.
@@ -1136,6 +1139,90 @@ decided). PR 2 is the bare pane:
   record brought back.
 - Trap: a prompt sent between the stop and the process's exit must not
   go to the process that is ending; it waits for the next start.
+
+### Default marked up front where it will edit unasked (2026-12-21)
+
+- **The evidence** (`.grades/agy-default-mode.md`: twelve runs of agy
+  1.6.1, each a case in `agygrants:runs`): Default asks before writing a
+  file unless a write grant covers it. The grants: agy's temp folder (Go's
+  os.TempDir(): $TMPDIR as agy's process got it, /tmp when empty, the
+  whole tree, symlinks resolved, whether or not in the workspace, and that
+  one folder only), and a `write_file(...)` allow rule in
+  `<antigravity home>/antigravity-cli/settings.json`. First match wins:
+  `"toolPermission": "strict"` asks; an ask or deny rule for write_file or
+  read_file covering the folder asks; `"always-proceed"` never asks; then
+  the temp folder, then an allow rule. trustedWorkspaces, --sandbox and
+  allowNonWorkspaceAccess change nothing. session/new tells nothing (byte
+  for byte the same either way), so it is foreseen from local inputs.
+- **Core** `AntigravityGrants.{h,cpp}` (`agygrants:*`): `parseSettings`
+  (no rules for a missing, unreadable or non-object file), `tempGrant`,
+  `covers` (a rule against a folder: Yes, Maybe, No), `within`, and
+  `foresee`, which gives `unasked`, `partly`, `everyMode` and the reason
+  in plain words. agy's path patterns are documented only by example, so
+  a rule covers the folder plainly only as `*`, `**`, the folder or one
+  above it, alone or with `/**`; a glob reaching into it, a path inside
+  it, a relative path or the tool's name alone is Maybe, and a forecast
+  leans towards warning: a Maybe allow rule warns ("may allow writing some
+  files here"), a Maybe ask rule does not stop a warning. Not read: saved
+  project grants (`<antigravity home>/config/projects/*.json`, format not
+  examined) and an organization's admin policy; the after-the-fact mark
+  covers those.
+- **The pane** (`Acp::Pane::setGrants`, `EditGrants`, `forecast`): the
+  port gives the temp folder, agy's own folder, the home and the rules,
+  and a resolver for the folder's symlinks; the forecast is made for the
+  conversation's folder (`folder()`, so a past conversation's or a new
+  one's) and kept until the folder or the grants change. `pickers()` puts
+  the foreseen modes in `Picker::foreseenUnasked` (only
+  `AntigravityGrants::kReviewMode`, the agent's "default" id, or every
+  mode that says it asks under always-proceed), `foreseenWhy`, and
+  `foreseen` for the one on; `asks` counts them, so the button and the
+  menu mark them as a mode seen editing unasked is marked. Nothing is
+  foreseen while `EditGrants::known` is false (Claude Code, or before a
+  start).
+- **The gap closed**: `judgeTools` also counts a file outside the folder
+  that is under the temp grant and not under agy's own folder (Plan writes
+  its plan there unasked, and the folder may itself be under $TMPDIR), in
+  one of the pane's turns, unasked. #457's rules hold otherwise: no
+  replayed history, no commands, and the after-the-fact mark and its
+  notice stay beside the forecast.
+- **Mac**: `MCAcpProcess temporaryFolder` (TMPDIR of the environment the
+  agent is given, /tmp when empty, realpath'd; a login profile that sets
+  TMPDIR is not seen) is taken at each start; `MCAntigravitySettingsWatch`
+  (one per app, made by the first Antigravity start) reads `<MCAgentModel
+  defaultAntigravityDir>/settings.json` (agent.antigravity-home, so the
+  work build's file too) and watches it by kqueue: the file for a write in
+  place, the nearest existing folder above it for creation, deletion and
+  an atomic save; agy's own files beside it fire that folder's events, so
+  it re-reads only when the file's inode, size or time moved. A change
+  posts `MCAntigravitySettingsDidChangeNotification`, and each
+  `MCConversationSession` gives its pane the grants again. The tooltip
+  (`ConversationModes`) adds the reason, and Default's menu item carries
+  it as its own tooltip.
+- **Not done, on purpose**: mutible never changes agy's environment or
+  settings to make it ask. A user who wants Default to ask in a temp
+  folder adds an ask rule, `{"permissions": {"ask":
+  ["write_file(<folder>)"]}}`, to that settings.json (REFERENCE.md says
+  so).
+- Checked by `agygrants:*`, `acp-modes:foreseen`,
+  `acp-pane:temp-grant-judged`, and the `acp` suite's `AcpForecastSteps`
+  (`AcpForecast.mm`): marked before the first message in a folder under
+  the harness's TMPDIR (its scratch world's `t/`) with the tooltip and
+  the menu item's; not marked in the suite's own folder (the scratch
+  root's `acp/`, beside `t/`, not under it); marked once a settings.json
+  under a scratch agent.antigravity-home (with a space in it) appears
+  with an allow rule, unmarked when it is written over in place without
+  it, marked again after an atomic save, unmarked when it is deleted; and
+  an edit completed unasked on a file under `t/`, outside the folder,
+  marks the mode as seen.
+- **Trap**: the harness's TMPDIR is not `NSTemporaryDirectory()`, which
+  is the user's own `/var/folders/.../T` whatever TMPDIR says (Cocoa asks
+  confstr). A check of the agent's temp grant takes `getenv("TMPDIR")`, as
+  the agent's environment does; the first run of these checks made its
+  folder in the user's real temp folder (removed by the step after).
+- **Trap**: the harness's folders are not under the agent's temp grant:
+  TMPDIR is `/tmp/mcgui-*/t/` and the suites' folders are beside `t/`, so
+  the other acp checks (a Default that does not stand out) hold as they
+  were.
 
 ## The Claude Code IDE link (Mac, agent.ide-link)
 
@@ -1513,10 +1600,12 @@ text is in place in its section.
 - The Antigravity Conversation pane: Trap: TextKit breaks a line between an attachment and the word after it; the layout manager's delegate keeps a chip's icon with its name.
 - The Antigravity Conversation pane: Trap: a text view that takes no pictures leaves Edit > Paste off for one, so `validateUserInterfaceItem:` answers for it.
 - The Antigravity Conversation pane: Trap: agy answers session/set_mode with `{}` and says the mode in an update after it; an answer must not hide a mode that does not ask.
-- The Antigravity Conversation pane: Trap: a mode's words do not say what it asks about; agy's Default edited files in the folder without asking, depending on settings and presets the pane cannot read.
+- The Antigravity Conversation pane: Trap: a mode's words do not say what it asks about; agy's Default edited files in the folder without asking, depending on where the folder is and on agy's settings, so a mode is marked once seen, and also foreseen from agy's rule.
 - The Antigravity Conversation pane: Trap: the first tab a window shows writes the folder's session again, so whatever is brought back after `restoreSession` must be read before it.
 - The waiting dots with Antigravity: Trap: agy has no hook event for a permission prompt, and Stop carries no reply, so with agy a session at a permission prompt shows no dot and a turn that ends by asking in prose shows done; say so wherever the dots are offered for it.
 - The plan usage forecast (Mac, A13, 2026-11-18): Trap: the status line runs every few seconds, so `mutible statusline` is handled before the command line's parse and reads no more than the last 512 bytes of its log.
 - The agent workspace (Mac): Trap: two attributed strings with text blocks never compare equal unless they hold the same `NSTextBlock` objects, so compare the data a part was made from, not its text.
 - The agent workspace (Mac): Trap: with non-contiguous layout, asking for the glyph at a point can lay out lines above the view and scroll it, so a scroll position read before the question is stale after it.
 - The Antigravity Conversation pane's idle stop: Trap: a prompt sent between the idle stop and the process's exit must wait for the next process (`sendPending` holds while stopping), or it is written into the one that is ending and lost.
+- Default marked up front where it will edit unasked: Trap: the harness's TMPDIR is not `NSTemporaryDirectory()`, which is the user's own `/var/folders/.../T` whatever TMPDIR says; a check of the agent's temp grant takes `getenv("TMPDIR")`.
+- Default marked up front where it will edit unasked: Trap: the harness's folders are not under the agent's temp grant (TMPDIR is `/tmp/mcgui-*/t/`, the suites' folders beside `t/`), so the other acp checks hold as they were.
