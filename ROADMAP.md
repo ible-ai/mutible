@@ -54,10 +54,11 @@ says what each built and what is left.
   would be a choice the user makes); Safari's and Arc's dictionaries
   (`WebDrive::chromiumFamily` names the family; Safari's `document` and
   `current tab` would be a second set of scripts); remembering the tabs
-  across a restart of mutible. **Linux**: the GTK port has no
-  browser.open-in yet; the core's `WebOpenIn` (the rule, the setting
-  read) is shared, and the port would open with GIO's
-  `g_app_info_launch_default_for_uri` or the named app's desktop file.
+  across a restart of mutible. **Linux** (2026-12-21,
+  `linux/PARITY.md` 3.11): browser.open-in opens through GIO (the
+  default, a name, a desktop file's id or a path); its pane refuses only
+  typed addresses and clicked links, and the AppleScript driving
+  (`.drive`, `.place`) stays the Mac's.
 - **Antigravity as the agent, the rest of the way** (2026-12-20: the
   owner's employer asks for Google's Antigravity CLI, `agy`, for agentic
   work). The first change made the harness a choice (`agent.harness`,
@@ -173,12 +174,14 @@ untried.
 Real key presses and a person's eyes on the Linux-only pieces are listed in
 `BUILD-LINUX.md` under "Not verified".
 
-The agent harness (2026-12-20, `AgentHarness.h`) is the Mac's: the GTK
-port's inline agent picks Antigravity's flags and stream by agent.command's
-program (`agy`), and its tasks start `agy -i`, but it does not read
-agent.harness, has no New Agent Task or Request a Change, and its
-@-mention and the hidden Claude-only parts are still to do. Its change was
-written blind (no GTK here) and is checked by the Linux build alone.
+The agent harness and Antigravity (2026-12-21, `linux/PARITY.md` 3.10):
+the GTK port's inline agent and its tasks follow agent.harness and
+agent.command, with Antigravity's read-only rules; the Agents panel lists
+agy's sessions with their Evidence, plan usage shows agy's figures, and a
+bar offers agy's hook. Still to do there: New Agent Task, Request a
+Change and @-mentions (Linux has none for Claude Code either), the hooks'
+menu items and the Agents panel's hooks line, hiding the Claude Code IDE
+Link item under Antigravity, and the Antigravity Conversation pane.
 
 ## Android parity
 

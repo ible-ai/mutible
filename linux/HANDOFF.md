@@ -10344,3 +10344,52 @@ pane", and the handler's own comment says the same.
   checks, as before the fix, only out of sight now); the Mac makes its pane
   for an agent with no home page, so nothing loads from off the machine
   first.
+
+### 189. The agent harness, Antigravity, and browser.open-in (December 2026)
+
+The Mac's work of 2026-12-20 and 21, ported as far as the GTK app has
+homes for it (PARITY.md items 3.10 and 3.11, which list what was left).
+
+- **The harness.** `InlineAgentBar` asks `harness` (the settings'
+  `agentKind()`) and builds its run with `AgentHarness::inlineShellLine`;
+  for Antigravity, `antigravitySettings` reads agy's `settings.json` from
+  `AgentModel::defaultAntigravityDir()` so the user's deny rules join the
+  read-only ones (the allow rules never do). A task's line is
+  `withFirstPrompt`, so agy gets `-i`.
+- **Sessions.** `AgentModel`'s worker builds a second `AgentIndex::Index`
+  over agy's catalog (`AntigravitySessions::catalogReader`) with
+  `AgentTranscript::antigravity()`, merges the rows, and names them by
+  `Work::agent`. The folder comes from `agent.antigravity-home`
+  (`$MUTIBLE_ANTIGRAVITY_DIR` first) and is followed on the 2 s poll, so a
+  changed setting shows without reopening the panel. The model watches the
+  folder and its `brain`, or the folder above while it is missing, never
+  further.
+- **Usage.** `AntigravityUsageModel` (UsageView.h) runs
+  `AntigravityUsage::shellLine` through `$SHELL -l -c` on a thread of its
+  own with a 30 s limit, and asks again no sooner than a minute unless the
+  command changed. `UsageView` shows its lines and hides the status line
+  action while the harness is Antigravity.
+- **The hook's bar.** `Terminal::lookForClaude` also looks for
+  Antigravity (`startsAgent`, then the foreground program's binary after a
+  second); `AntigravityHooksOffer` is ClaudeHooksOffer's bar with one hook.
+- **browser.open-in.** `BrowserOpenIn::sendOutside` splits a list of
+  addresses by the core's rule and launches the ones that go out; every
+  path that showed a web address in the pane (`showWebAddresses`,
+  `openLink`, bookmarks, the session page, `host.openUrl`) goes through
+  it, the control channel's `browse` and `open-url` ask `host.sendOutside`
+  first, and the pane's `leaves` hook refuses the bar's address and
+  user-initiated link clicks. "default" goes to `Editor::launchUriHook`
+  when the harness has set it, so the checks start no browser.
+- **Checks.** `agent_panel` (a stand-in under another name with
+  `agent.harness = antigravity`: the flags, the deny rule carried, the
+  allow rule not, the answer from `tests/fixtures/antigravity/stream`, the
+  placeholder, the task's `-i`), `plan_usage` (agy 1.6.1's `usage --json`
+  from a stand-in, the tip, no action, one run a minute, the failure's
+  line), `agents` (the fixtures' catalog built into a scratch
+  `agent.antigravity-home`, rows by name with counts, Evidence, the
+  setting moved back), `antigravity_hooks_offer`, and `browser_open_in`
+  (a program, a desktop file, "default", a name not found; open-url,
+  browse, and the bar).
+- **Not verified here.** A real agy, a real browser's desktop file, and
+  which window has focus after a launch need a person on Linux
+  (BUILD-LINUX.md).

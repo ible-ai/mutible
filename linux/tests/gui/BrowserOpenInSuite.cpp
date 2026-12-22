@@ -209,13 +209,25 @@ MC_GUI_SUITE(browser_open_in) {
         openIn("No Such Browser Anywhere");
         gRun = client({"open-url", "http://127.0.0.1:9/missing"}, appEnv());
     });
+    // The note is made before the answer goes back, and the status bar
+    // keeps it for a few seconds: read it as soon as the answer is in.
     MCGuiWait("answered", 30, [] { return gRun->done; });
-    MCGuiWait("the pane took it", 30, [] { return has(browser()->userProbe()->url(), "127.0.0.1:9/missing"); });
     MCGuiStep("the status bar says the browser was not found", [] {
         MCGuiNote("status: %s", status().c_str());
         GCHECK(has(status(), "No Such Browser Anywhere"));
         GCHECK(has(status(), "was not found"));
         GCHECK(!MCGuiFileExists(gFallbackGot));
+    });
+    MCGuiWait("the pane took it", 20, [] {
+        for (int i = 0; i < browser()->tabCount(); i++)
+            if (has(browser()->tabUrl(i), "127.0.0.1:9/missing")) return true;
+        return has(browser()->userProbe()->url(), "127.0.0.1:9/missing");
+    });
+    MCGuiStep("(what the pane holds)", [] {
+        for (int i = 0; i < browser()->tabCount(); i++)
+            MCGuiNote("tab %d%s: %s", i, i == browser()->activeTab() ? " (active)" : "",
+                      browser()->tabUrl(i).c_str());
+        MCGuiNote("the user's page: %s", browser()->userProbe()->url().c_str());
     });
 
     MCGuiStep("(cleanup: the setting and the files as they were)", [] {

@@ -169,6 +169,7 @@ void clickRow(int i) {
 
 std::string gFixturesBefore, gWt;
 std::string gAgyCli, gAgySettings, gAgySettingsWere;   // part four, Antigravity's sessions
+bool gAgyShowed = false;
 
 // HOME is the harness's scratch home, so ~/.gemini and the folder the suite
 // names are never the user's.
@@ -783,6 +784,13 @@ MC_GUI_SUITE(agents) {
     // antigravity-cli folder built from tests/fixtures/antigravity/cli (the
     // transcripts, and conversation_summaries.db made from its .sql), its
     // sessions moved to this project.
+    // The panel was hidden in part one; its model follows the setting only
+    // while it shows (the slow poll) or on its next refresh.
+    MCGuiStep("the Agents panel on show again", [] {
+        gAgyShowed = !MCGuiApp().agentsShown;
+        if (gAgyShowed) MCGuiKey("ctrl+shift+a");
+    });
+    MCGuiWait("the panel shows", 5, [] { return panel() && MCGuiApp().agentsShown; });
     MCGuiStep("agent.antigravity-home names another folder, filled from the fixtures", [] {
         GCHECK_EQ_STR(AgentModel::defaultAntigravityDir(), std::string(g_get_home_dir()) + "/.gemini/antigravity-cli");
         GCHECK(scratchHome());
@@ -862,12 +870,14 @@ MC_GUI_SUITE(agents) {
         return rowWhere("Change a.py to print hello", AgentsPanel::RowInfo::Session) < 0 &&
                rowWhere("Read a.py and say what it prints", AgentsPanel::RowInfo::Session) < 0;
     });
-    MCGuiStep("(cleanup: the other folder gone)", [] {
+    MCGuiStep("(cleanup: the other folder gone, the panel hidden if this part showed it)", [] {
         if (scratchHome()) {
             const std::string dir = std::string(g_get_home_dir()) + "/Corp Agent";
             GCHECK(system(("rm -rf '" + dir + "'").c_str()) == 0);
         }
+        if (gAgyShowed && MCGuiApp().agentsShown) MCGuiKey("ctrl+shift+a");
     });
+    MCGuiWait("the panel is as it was", 5, [] { return !gAgyShowed || !MCGuiApp().agentsShown; });
     // The X focus given back to the window that stayed (the harness's LEFT line).
     MCGuiStep("the first window has the keyboard again", [] { MCGuiSetKeyWindow(nullptr); });
 }
