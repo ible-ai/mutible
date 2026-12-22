@@ -41,6 +41,15 @@
 @property(nonatomic, readonly) NSUInteger runCount;
 @end
 
+// How many characters of piece texts' originals the calling thread has read
+// so far (MCPieceString and MCPieceSnapshot: layout, a comparison, a scan,
+// any reader). The original is the large file's text as first read, so
+// work on the whole text shows here as about its length, whatever the
+// machine's speed: the large_file suite checks with it that lines appended
+// to a large log are taken in without a pass over the text, where a CPU
+// bound also counted whatever else the main thread did meanwhile.
+NSUInteger MCPieceOriginalCharactersRead(void);
+
 // Whether `a` and `b` hold the same characters: a block at a time (never a
 // copy of either), and in no time for a piece string against its original.
 BOOL MCSameText(NSString *a, NSString *b);
