@@ -15,7 +15,12 @@
 //     with the same input;
 //   - "Stop logging plan usage…" asks, then puts the file back byte for byte;
 //   - a settings file that is a symbolic link (a dotfiles checkout) stays a
-//     link through install and undo, its target written and put back.
+//     link through install and undo, its target written and put back;
+//   - with agent.harness = antigravity, agy's own figures (a stand-in under
+//     another name prints agy 1.6.1's `usage --json`): what is left, agy's
+//     description as the tip, no action, `usage --json` as its arguments,
+//     asked no more than once a minute, its failure's line naming the
+//     configured program, and Claude Code's forecast back after.
 // Nothing here reaches the real ~/.claude: CLAUDE_CONFIG_DIR, the
 // transcripts folder and the usage folder are scratch folders of this
 // suite's, checked to be under the harness's scratch root before anything
@@ -45,6 +50,8 @@ namespace {
 
 std::string gBase, gUsageDir, gCfg, gSettings, gProjects, gReal;
 std::string gOriginal;
+std::string gAgyDir, gAgySettingsWere;   // Antigravity's figures
+int gAgyRuns = 0;
 bool gOpened = false;    // this suite showed the panel
 bool gSafe = false;      // every path checked to be scratch
 bool gRead = false;
@@ -403,6 +410,76 @@ MC_GUI_SUITE(plan_usage) {
         GCHECK(isLink(gSettings));
         GCHECK_EQ_STR(MCGuiReadFile(gReal), gOriginal);
         GCHECK(!StatusLineOffer::installed());
+    });
+
+    // ---- Antigravity's figures (agent.harness = antigravity): a stand-in
+    // called corp-agent, by its full path and with arguments, prints agy
+    // 1.6.1's own `usage --json` (tests/fixtures/antigravity/usage/weekly.json).
+    MCGuiStep("the harness is a stand-in under another name that answers `usage --json`", [] {
+        gAgyDir = MCGuiScratch() + "/plan-usage-agy";
+        const std::string fixture = MCGuiBuildDir() + "/../../tests/fixtures/antigravity/usage/weekly.json";
+        const std::string agy = gAgyDir + "/corp-agent";
+        MCGuiWriteFile(agy, "#!/bin/sh\nprintf '%s\\n' \"$@\" > '" + gAgyDir + "/args.txt'\necho run >> '" +
+                                gAgyDir + "/runs.txt'\ncat '" + fixture + "'\n");
+        chmod(agy.c_str(), 0755);
+        const char* file = g_getenv("MUTIBLE_SETTINGS");
+        gAgySettingsWere = file ? MCGuiReadFile(file) : std::string();
+        if (gAgySettingsWere.empty()) gAgySettingsWere = "lsp.enabled = false\n";
+        MCGuiSetSettings(gAgySettingsWere + "\nagent.harness = antigravity\nagent.command = CORP_PROFILE=work " +
+                         agy + " --profile work\n");
+        GCHECK(AntigravityUsageModel::isActive());
+        GCHECK_EQ_STR(AntigravityUsageModel::programName(), "corp-agent");
+        gRead = false;
+        AntigravityUsageModel::shared().refreshThen([] { gRead = true; });
+    });
+    MCGuiWait("agy's usage is read", 20, [] { return gRead; });
+    MCGuiStep("PLAN USAGE shows what agy says is left, agy's description as the tip, no action", [] {
+        GCHECK(usage() != nullptr);
+        if (!usage()) return;
+        usage()->refresh();
+        const std::string text = usage()->forecastText();
+        const std::string tip = usage()->fitText();
+        MCGuiNote("agy usage: %s (tip: %s)", text.c_str(), tip.c_str());
+        // "; it resets in ..." until the fixture's reset time (2026-12-27) passes.
+        GCHECK(text.rfind("Gemini Models: 92% of the weekly limit left", 0) == 0);
+        GCHECK(!has(text, "Burn rate"));
+        GCHECK(tip.rfind("Within each group, models share a weekly limit.", 0) == 0);
+        GCHECK(!gtk_widget_get_visible(usage()->actionButton()));
+        // The configured program was run, with `usage --json` alone (the
+        // session's --profile is not a flag of `usage`).
+        GCHECK_EQ_STR(MCGuiReadFile(gAgyDir + "/args.txt"), "usage\n--json\n");
+        gAgyRuns = AntigravityUsageModel::shared().runs();
+        // The panel asks on every refresh; agy is asked at most once a minute.
+        for (int i = 0; i < 5; i++) usage()->refresh();
+    });
+    MCGuiPause(1.0);   // negative check: a run that should not have started is given time to show
+    MCGuiStep("five refreshes ran agy no more", [] {
+        const std::string runs = MCGuiReadFile(gAgyDir + "/runs.txt");
+        MCGuiNote("runs: %d, the stand-in's: %zu", AntigravityUsageModel::shared().runs(), runs.size() / 4);
+        GCHECK(AntigravityUsageModel::shared().runs() == gAgyRuns);
+        GCHECK((int)(runs.size() / 4) == gAgyRuns);
+        // Next, the program fails.
+        const std::string agy = gAgyDir + "/corp-agent";
+        MCGuiWriteFile(agy, "#!/bin/sh\necho 'Error: authentication required' >&2\nexit 1\n");
+        chmod(agy.c_str(), 0755);
+        gRead = false;
+        AntigravityUsageModel::shared().refreshThen([] { gRead = true; });
+    });
+    MCGuiWait("agy's failure is read", 20, [] { return gRead; });
+    MCGuiStep("the panel says why the usage could not be read, naming the configured program", [] {
+        if (!usage()) return;
+        usage()->refresh();
+        const std::string text = usage()->forecastText();
+        MCGuiNote("agy failure: %s", text.c_str());
+        GCHECK_EQ_STR(text, "Antigravity's usage could not be read: corp-agent exited with status 1 "
+                            "(Error: authentication required).");
+        // Back to Claude Code: its forecast and its action again.
+        MCGuiSetSettings(gAgySettingsWere);
+        GCHECK(!AntigravityUsageModel::isActive());
+        usage()->refresh();
+        GCHECK(gtk_widget_get_visible(usage()->actionButton()));
+        GCHECK(!has(usage()->forecastText(), "Antigravity"));
+        GCHECK(!has(usage()->forecastText(), "Gemini"));
     });
 
     MCGuiStep("(cleanup: the environment as it was, the panel hidden if this suite showed it)", [] {

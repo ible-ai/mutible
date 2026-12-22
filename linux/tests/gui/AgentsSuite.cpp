@@ -10,9 +10,15 @@
 //     shows adds the file; a file deleted is struck through (its row says so);
 //   - nothing under the fixtures' folder is written (a listing with sizes and
 //     dates is the same before and after the panel read it all);
-//   - the transcripts folder removed empties the panel with its message.
+//   - the transcripts folder removed empties the panel with its message;
+//   - Antigravity's sessions: agent.antigravity-home names a scratch folder
+//     filled from tests/fixtures/antigravity/cli; its sessions in this
+//     folder are listed by Antigravity's name, with their counts, the
+//     Evidence of the edit reads agy's transcript, and they leave when the
+//     setting goes back to ~/.gemini.
 #include "Harness.h"
 
+#include "AgentModel.h"
 #include "AgentsPanel.h"
 #include "AgentWorktrees.h"
 #include "CompareDecision.h"
@@ -32,6 +38,7 @@
 #include "Editor.h"
 
 #include <glib.h>
+#include <sqlite3.h>
 #include <sys/stat.h>
 #include <sys/time.h>
 #include <unistd.h>
@@ -161,6 +168,14 @@ void clickRow(int i) {
 
 
 std::string gFixturesBefore, gWt;
+std::string gAgyCli, gAgySettings, gAgySettingsWere;   // part four, Antigravity's sessions
+
+// HOME is the harness's scratch home, so ~/.gemini and the folder the suite
+// names are never the user's.
+bool scratchHome() {
+    const std::string root = MCGuiScratch(), home = g_get_home_dir() ? g_get_home_dir() : "";
+    return !root.empty() && home.compare(0, root.size(), root) == 0;
+}
 EvidencePage* evidence() { return dynamic_cast<EvidencePage*>(MCGuiApp().editor->currentPage()); }
 // The Evidence page on show, or a failed check (as havePanel).
 bool haveEvidence() {
@@ -762,6 +777,96 @@ MC_GUI_SUITE(agents) {
     });
     MCGuiWait("the tree has no repository and no Worktrees node", 15, [] {
         return !MCGuiApp().treeColors->inRepository() && treeLabel("Worktrees") == nullptr;
+    });
+    // ---- Part four: Antigravity's sessions. agent.antigravity-home names a
+    // folder in the scratch HOME other than ~/.gemini, which gets an
+    // antigravity-cli folder built from tests/fixtures/antigravity/cli (the
+    // transcripts, and conversation_summaries.db made from its .sql), its
+    // sessions moved to this project.
+    MCGuiStep("agent.antigravity-home names another folder, filled from the fixtures", [] {
+        GCHECK_EQ_STR(AgentModel::defaultAntigravityDir(), std::string(g_get_home_dir()) + "/.gemini/antigravity-cli");
+        GCHECK(scratchHome());
+        if (!scratchHome()) return;
+        const char* file = g_getenv("MUTIBLE_SETTINGS");
+        gAgySettingsWere = file ? MCGuiReadFile(file) : std::string();
+        if (gAgySettingsWere.empty()) gAgySettingsWere = "lsp.enabled = false\n";
+        gAgySettings = gAgySettingsWere + "\nagent.antigravity-home = ~/Corp Agent # a work build's\n";
+        MCGuiSetSettings(gAgySettings);
+        gAgyCli = std::string(g_get_home_dir()) + "/Corp Agent/antigravity-cli";
+        GCHECK(!MCGuiFileExists(gAgyCli));
+        GCHECK_EQ_STR(AgentModel::defaultAntigravityDir(), gAgyCli);
+        const std::string fixtures = MCGuiBuildDir() + "/../../tests/fixtures/antigravity/cli";
+        auto fill = [](std::string text) {
+            return replaceAll(replaceAll(text, "@FOLDER@", gProj), "@OTHER@", MCGuiScratch() + "/agy-elsewhere");
+        };
+        int copied = 0;
+        for (const char* id : {"7ec2b6ba-9d49-467b-b8ac-4f2a7ad7407e", "5b1c0e2a-7d3f-4c1e-9a6b-2f8e4d0c9b31",
+                               "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d", "0f9e8d7c-6b5a-4938-8271-605f4e3d2c1b",
+                               "a3d5fea4-a1b2-47fb-bb05-8e56cb205ab5"}) {
+            const std::string rel = std::string("brain/") + id + "/.system_generated/logs/transcript.jsonl";
+            const std::string text = MCGuiReadFile(fixtures + "/" + rel);
+            GCHECK(!text.empty());
+            MCGuiWriteFile(gAgyCli + "/" + rel, fill(text));
+            copied++;
+        }
+        GCHECK(copied == 5);
+        const std::string sql = fill(MCGuiReadFile(fixtures + "/conversation_summaries.sql"));
+        GCHECK(!sql.empty());
+        sqlite3* db = nullptr;
+        GCHECK(sqlite3_open((gAgyCli + "/conversation_summaries.db").c_str(), &db) == SQLITE_OK);
+        sqlite3_exec(db, "PRAGMA journal_mode=WAL", nullptr, nullptr, nullptr);
+        GCHECK(sqlite3_exec(db, sql.c_str(), nullptr, nullptr, nullptr) == SQLITE_OK);
+        sqlite3_close(db);
+    });
+    MCGuiWait("agy's sessions in the folder are listed", 15, [] {
+        return rowWhere("Change a.py to print hello", AgentsPanel::RowInfo::Session) >= 0 &&
+               rowWhere("Read a.py and say what it prints", AgentsPanel::RowInfo::Session) >= 0;
+    });
+    MCGuiStep("newest first, named Antigravity, the edit and the refused command counted; not the other folder's", [] {
+        if (!havePanel()) return;
+        const int edit = rowWhere("Change a.py", AgentsPanel::RowInfo::Session);
+        const int read = rowWhere("Read a.py", AgentsPanel::RowInfo::Session);
+        for (const auto& r : panel()->rows()) MCGuiNote("row: %s | %s", r.text.c_str(), r.detail.c_str());
+        GCHECK(edit >= 0 && read >= 0 && edit < read);
+        GCHECK(has(rowAt(edit).detail, "Antigravity"));
+        GCHECK(has(rowAt(edit).detail, "1 file, 1 command"));
+        GCHECK(rowWhere("Fix the build", AgentsPanel::RowInfo::Session) < 0);
+        GCHECK(rowWhere("inline agent", AgentsPanel::RowInfo::Session) < 0);
+        panel()->showEvidenceFor(edit);
+    });
+    MCGuiWait("agy's evidence and its outputs are read", 10, [] {
+        return evidence() && evidence()->loaded() && evidence()->outputsLoaded();
+    });
+    MCGuiStep("the refused command from agy's transcript, by Antigravity", [] {
+        if (!haveEvidence()) return;
+        GCHECK(evidence()->commandCount() == 1);
+        const std::string c = evidence()->commandsText();
+        MCGuiNote("agy's evidence: %s", c.substr(0, 400).c_str());
+        GCHECK(has(c, "python3 a.py"));
+        GCHECK(has(c, "user denied permission"));
+        GCHECK(has(c, "Change a.py to print hello"));
+        // The line under the title: the session's folder (agy's lines name
+        // none), never Claude Code's version.
+        const std::string info = evidence()->infoText();
+        MCGuiNote("its line: %s", info.c_str());
+        GCHECK(has(info, gProj));
+        GCHECK(!has(info, "Claude Code"));
+    });
+    // The setting changed while the window is open: the model reads the
+    // folder it names from then on.
+    MCGuiStep("agent.antigravity-home back to ~/.gemini, where there is nothing", [] {
+        MCGuiSetSettings(gAgySettingsWere);
+        GCHECK(has(AgentModel::defaultAntigravityDir(), "/.gemini/antigravity-cli"));
+    });
+    MCGuiWait("Antigravity's sessions leave the list", 15, [] {
+        return rowWhere("Change a.py to print hello", AgentsPanel::RowInfo::Session) < 0 &&
+               rowWhere("Read a.py and say what it prints", AgentsPanel::RowInfo::Session) < 0;
+    });
+    MCGuiStep("(cleanup: the other folder gone)", [] {
+        if (scratchHome()) {
+            const std::string dir = std::string(g_get_home_dir()) + "/Corp Agent";
+            GCHECK(system(("rm -rf '" + dir + "'").c_str()) == 0);
+        }
     });
     // The X focus given back to the window that stayed (the harness's LEFT line).
     MCGuiStep("the first window has the keyboard again", [] { MCGuiSetKeyWindow(nullptr); });

@@ -30,7 +30,7 @@ CORE := ../src/SyntaxHighlighter.cpp ../src/MarkdownParser.cpp ../src/MarkdownEm
         ../src/SessionWeb.cpp ../src/SessionWebPage.cpp ../src/SessionWebViewers.cpp ../src/SessionWebTypeset.cpp ../src/SessionWebGit.cpp ../src/SessionWebAccess.cpp ../src/SessionFiles.cpp ../src/SessionSearch.cpp ../src/SessionGit.cpp ../src/SessionLsp.cpp ../src/SessionFormat.cpp ../src/SessionTypeset.cpp ../src/SqliteRead.cpp \
         ../src/HostPty.cpp ../src/HostIntegration.cpp ../src/DiskWatch.cpp ../src/TerminalStream.cpp ../src/TerminalScreen.cpp \
         ../src/LatexDoc.cpp ../src/LatexLog.cpp ../src/LatexScratch.cpp ../src/SyncTex.cpp \
-        ../src/Csv.cpp ../src/JsonOutline.cpp ../src/Notebook.cpp ../src/FileSniff.cpp ../src/RemoteCache.cpp ../src/HtmlPage.cpp ../src/Json.cpp ../src/LspClient.cpp ../src/TermLinks.cpp ../src/ControlProtocol.cpp ../src/IdeLink.cpp ../src/PageCheck.cpp ../src/ClaudeHooks.cpp ../src/AntigravityHooks.cpp ../src/AntigravityReview.cpp ../src/AcpConversation.cpp ../src/AcpModes.cpp ../src/AntigravityGrants.cpp ../src/AcpClient.cpp ../src/EditPlacement.cpp ../src/AcpAsk.cpp ../src/AcpRows.cpp ../src/AcpContext.cpp ../src/AcpPane.cpp ../src/ClaudeUsage.cpp ../src/ClaudeStatusLine.cpp ../src/AttentionBoard.cpp ../src/AgentIndex.cpp ../src/AgentTranscript.cpp ../src/ProcessTable.cpp ../src/RunFile.cpp ../src/Runnables.cpp ../src/ProcFs.cpp ../src/AgentEvidence.cpp ../src/AgentView.cpp ../src/InlineAgent.cpp \
+        ../src/Csv.cpp ../src/JsonOutline.cpp ../src/Notebook.cpp ../src/FileSniff.cpp ../src/RemoteCache.cpp ../src/HtmlPage.cpp ../src/Json.cpp ../src/LspClient.cpp ../src/TermLinks.cpp ../src/ControlProtocol.cpp ../src/IdeLink.cpp ../src/PageCheck.cpp ../src/ClaudeHooks.cpp ../src/AntigravityHooks.cpp ../src/AntigravitySessions.cpp ../src/AntigravityUsage.cpp ../src/AntigravityReview.cpp ../src/AcpConversation.cpp ../src/AcpModes.cpp ../src/AntigravityGrants.cpp ../src/AcpClient.cpp ../src/EditPlacement.cpp ../src/AcpAsk.cpp ../src/AcpRows.cpp ../src/AcpContext.cpp ../src/AcpPane.cpp ../src/ClaudeUsage.cpp ../src/ClaudeStatusLine.cpp ../src/AttentionBoard.cpp ../src/AgentIndex.cpp ../src/AgentTranscript.cpp ../src/ProcessTable.cpp ../src/RunFile.cpp ../src/Runnables.cpp ../src/ProcFs.cpp ../src/AgentEvidence.cpp ../src/AgentView.cpp ../src/InlineAgent.cpp \
         ../src/LspProtocol.cpp ../src/LspText.cpp ../src/LspServers.cpp \
         ../src/LspDiagnostics.cpp ../src/LspCompletion.cpp ../src/LspSync.cpp \
         ../src/LspFeatures.cpp ../src/LspEdits.cpp ../src/LspSharing.cpp \
@@ -55,7 +55,7 @@ GUI := src/main.cpp src/ClickCount.cpp src/FileTree.cpp src/TreeFollow.cpp src/T
        src/TabStrip.cpp src/CodeView.cpp src/Gutter.cpp src/BufferLines.cpp src/Markdown.cpp src/CsvTable.cpp src/HtmlView.cpp src/SqliteView.cpp src/JsonOutlineView.cpp src/MarkdownSide.cpp \
        src/BracketView.cpp src/BracketColors.cpp src/EditorUrls.cpp src/AutoCloseInput.cpp src/BufferText.cpp \
        src/Carets.cpp src/CaretEdits.cpp src/SnippetSession.cpp src/Folds.cpp src/EditorConflicts.cpp \
-       src/Terminal.cpp src/TerminalFrame.cpp src/TerminalDock.cpp src/TerminalGroup.cpp src/Browser.cpp src/Bookmarks.cpp src/BrowserPages.cpp src/AppSettings.cpp src/Appearance.cpp src/MenuBarFocus.cpp \
+       src/Terminal.cpp src/TerminalFrame.cpp src/TerminalDock.cpp src/TerminalGroup.cpp src/Browser.cpp src/BrowserOpenIn.cpp src/Bookmarks.cpp src/BrowserPages.cpp src/AppSettings.cpp src/Appearance.cpp src/MenuBarFocus.cpp \
        src/ThemeCss.cpp \
        src/Search.cpp src/FindBar.cpp src/MultiEdit.cpp src/MediaView.cpp src/PdfView.cpp src/PageWords.cpp \
        src/LatexClick.cpp src/Latex.cpp src/TermLinkPath.cpp \
@@ -63,7 +63,7 @@ GUI := src/main.cpp src/ClickCount.cpp src/FileTree.cpp src/TreeFollow.cpp src/T
        src/LspSessionDiagnostics.cpp src/LspSessionCompletion.cpp src/LspSessionSignature.cpp \
        src/LspSessionNavigation.cpp \
        src/LspSessionActions.cpp src/LspSessionEdits.cpp src/LspPicker.cpp \
-       src/LspSessionFolderTools.cpp src/FolderConsent.cpp src/ConsentBar.cpp src/FormatOffer.cpp src/ClaudeHooksOffer.cpp src/Question.cpp src/InstallView.cpp \
+       src/LspSessionFolderTools.cpp src/FolderConsent.cpp src/ConsentBar.cpp src/FormatOffer.cpp src/ClaudeHooksOffer.cpp src/AntigravityHooksOffer.cpp src/Question.cpp src/InstallView.cpp \
        src/Formatting.cpp src/FormatRunner.cpp src/LspSessionFormatting.cpp \
        src/LspSessionProblems.cpp src/ProblemsPanel.cpp src/LspSessionAlso.cpp \
        src/LspSessionWatch.cpp src/LspWatcher.cpp src/LspSessionImports.cpp \
@@ -81,7 +81,7 @@ GUI := src/main.cpp src/ClickCount.cpp src/FileTree.cpp src/TreeFollow.cpp src/T
 
 SRCS := $(GUI) $(CORE)
 
-PKGS   := gtk4 sqlite3
+PKGS   := gtk4 gio-unix-2.0 sqlite3
 # The version the User-Agent of web picture fetches carries, from the Mac's
 # Info.plist, which the release script stamps.
 VERSION := $(shell sed -n '/CFBundleShortVersionString/{n;s/.*<string>\(.*\)<\/string>.*/\1/p;}' ../Info.plist)

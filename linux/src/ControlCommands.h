@@ -14,6 +14,7 @@
 
 #include "ControlProtocol.h"
 #include "ShellIntegration.h"
+#include "WebOpenIn.h"
 
 class Editor;
 class Browser;
@@ -61,6 +62,11 @@ struct ControlHost {
     std::function<bool()> pageAnyOrigin;
     // A web address in the user's page, as a link from the terminal opens it.
     std::function<void(const ControlWindow&, const std::string& url)> openUrl;
+    // browser.open-in (BrowserOpenIn.h): sends the address to the browser
+    // the setting names when the rule says it goes there, and returns that
+    // browser's name; "" when the pane is to take it.
+    std::function<std::string(const ControlWindow&, const std::string& url, WebOpenIn::From from)>
+        sendOutside;
     // The window's terminal (PARITY.md 3.1): shown, then `line` typed and
     // entered at its prompt; `done` gets "" or why nothing was typed.
     std::function<void(const ControlWindow&, const std::string& line,

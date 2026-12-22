@@ -59,6 +59,15 @@ public:
     bool starFilled() const { return starOn_; }
     // Go to a URL, or to what the URL bar would make of text typed into it.
     void load(const std::string& url);
+    // What load() makes of text: the address as it is when it has a scheme
+    // (http, https, file, about:blank), https:// before what looks like a
+    // domain, else a web search; "" for blank text.
+    static std::string addressFor(const std::string& raw);
+    // browser.open-in (BrowserOpenIn.h, the window's paneAddressesOf with
+    // From::Pane): asked for an address typed in the bar and a link
+    // followed (or a GET form sent) in a page; true when the address went
+    // to another browser, and the pane then leaves it alone.
+    std::function<bool(const std::string& url)> leaves;
     // Page Zoom on Safari's steps (ViewZoom::pageStep): in (+1), out (-1),
     // back to 100% (0). Kept per site (the address's host; "file" for local
     // files) in $XDG_STATE_HOME/mutible/browser-zoom.txt, so a page of that

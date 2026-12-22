@@ -10,6 +10,7 @@
 
 #include "Appearance.h"
 #include "BackupStore.h"
+#include "AgentHarness.h"
 #include "ClaudeHooks.h"
 #include "Commands.h"
 #include "Rename.h"
@@ -308,27 +309,49 @@ const std::string& Terminal::integrationFolder() {
     return gIntegrationFolder;
 }
 
-// Claude Code starting here: the typed command names it, or a second later,
-// with the command still running, the foreground process is its binary.
+// Claude Code or Antigravity starting here: the typed command names it
+// (its default program, or the one agent.command or develop.command names
+// for that harness: Settings::agentProgramNames), or a second later, with
+// the command still running, the foreground process is its binary.
 void Terminal::lookForClaude() {
     if (claudeTimer_) { g_source_remove(claudeTimer_); claudeTimer_ = 0; }
-    if (ClaudeHooks::startsClaude(shell_.command)) {
+    using AgentHarness::Kind;
+    const std::vector<std::string> claudeNames =
+        settings_ ? settings_->agentProgramNames(Kind::ClaudeCode) : std::vector<std::string>();
+    const std::vector<std::string> agyNames =
+        settings_ ? settings_->agentProgramNames(Kind::Antigravity) : std::vector<std::string>();
+    if (onClaudeStarted && AgentHarness::startsAgent(Kind::ClaudeCode, shell_.command, claudeNames)) {
         onClaudeStarted();
+        return;
+    }
+    if (onAntigravityStarted && AgentHarness::startsAgent(Kind::Antigravity, shell_.command, agyNames)) {
+        onAntigravityStarted();
         return;
     }
     claudeLookFor_ = shell_.started;
     claudeTimer_ = g_timeout_add(1000, [](gpointer p) -> gboolean {
         Terminal* self = static_cast<Terminal*>(p);
         self->claudeTimer_ = 0;
-        if (!self->onClaudeStarted || !self->shell_.busy || self->shell_.started != self->claudeLookFor_ ||
-            !self->busy())
+        if ((!self->onClaudeStarted && !self->onAntigravityStarted) || !self->shell_.busy ||
+            self->shell_.started != self->claudeLookFor_ || !self->busy())
             return G_SOURCE_REMOVE;
         const int fg = self->host_.foreground;
         if (fg <= 0) return G_SOURCE_REMOVE;
         char* exe = g_file_read_link(("/proc/" + std::to_string(fg) + "/exe").c_str(), nullptr);
-        const bool is = exe && ClaudeHooks::isClaudeProgramPath(exe);
+        const std::string path = exe ? exe : "";
         g_free(exe);
-        if (is) self->onClaudeStarted();
+        if (path.empty()) return G_SOURCE_REMOVE;
+        const Settings* s = self->settings_.get();
+        const std::vector<std::string> claudeNames =
+            s ? s->agentProgramNames(AgentHarness::Kind::ClaudeCode) : std::vector<std::string>();
+        const std::vector<std::string> agyNames =
+            s ? s->agentProgramNames(AgentHarness::Kind::Antigravity) : std::vector<std::string>();
+        if (self->onClaudeStarted &&
+            AgentHarness::isAgentProgramPath(AgentHarness::Kind::ClaudeCode, path, claudeNames))
+            self->onClaudeStarted();
+        else if (self->onAntigravityStarted &&
+                 AgentHarness::isAgentProgramPath(AgentHarness::Kind::Antigravity, path, agyNames))
+            self->onAntigravityStarted();
         return G_SOURCE_REMOVE;
     }, this);
 }
@@ -1824,7 +1847,7 @@ void Terminal::applyShell(const Shared::TermShell& s) {
     if (ended) finished_ = sh.command;   // the line seen with its start, if it was
     sh.command = s.busy ? s.command : std::string();
     sh.status = s.status;
-    if (began && t->onClaudeStarted) t->lookForClaude();
+    if (began && (t->onClaudeStarted || t->onAntigravityStarted)) t->lookForClaude();
     if (t->onShellStateChanged) t->onShellStateChanged();
     // The finishing mark ends the command: no polling for an integrated shell.
     t->giveLineBack();

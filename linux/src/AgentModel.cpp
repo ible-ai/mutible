@@ -14,8 +14,10 @@
 #include <set>
 #include <thread>
 
+#include "AgentHarness.h"
 #include "AgentTranscript.h"
 #include "AgentView.h"
+#include "AntigravitySessions.h"
 
 using namespace AgentModelData;
 
@@ -45,15 +47,25 @@ std::string AgentModel::defaultTmpRoot() {
     return "/tmp/claude-" + std::to_string((unsigned)getuid());
 }
 
+std::function<std::string()> AgentModel::antigravityHome;
+
+std::string AgentModel::defaultAntigravityDir() {
+    if (const char* e = getenv("MUTIBLE_ANTIGRAVITY_DIR"); e && *e) return e;
+    std::string home = antigravityHome ? antigravityHome() : std::string();
+    if (home.empty()) home = AgentHarness::antigravityHome("", homeDir());
+    return AntigravitySessions::cliDir(home);
+}
+
 struct AgentModel::Impl {
     AgentModel* owner = nullptr;
     std::string projects, tmp;
+    std::string agyDir;   // main thread; the worker's copy is queueAgyDir
 
     // Worker thread state.
     std::mutex m;
     std::condition_variable cv;
-    bool quit = false, want = false, folderChanged = false;
-    std::string folder;
+    bool quit = false, want = false, folderChanged = false, agyChanged = false;
+    std::string folder, queueAgyDir;
     std::thread worker;
 
     // Published snapshot.
@@ -74,6 +86,9 @@ struct AgentModel::Impl {
     void startWatching();
     void stopWatching();
     void request();
+    // On the main loop: agent.antigravity-home followed (a new folder is
+    // read from the start).
+    void followAntigravityDir();
     static void onEvent(GFileMonitor*, GFile*, GFile*, GFileMonitorEvent, gpointer p);
 };
 
@@ -92,11 +107,27 @@ void AgentModel::Impl::request() {
     cv.notify_one();
 }
 
+void AgentModel::Impl::followAntigravityDir() {
+    const std::string dir = AgentModel::defaultAntigravityDir();
+    if (dir == agyDir) return;
+    agyDir = dir;
+    {
+        std::lock_guard<std::mutex> l(m);
+        queueAgyDir = dir;
+        agyChanged = true;
+        want = true;
+    }
+    cv.notify_one();
+}
+
 void AgentModel::Impl::run() {
     AgentIndex::Options opt;
     opt.projectsDir = projects;
     opt.tmpRoot = tmp;
     AgentIndex::Index index(AgentTranscript::posixFs(), opt);
+    // Antigravity's: its conversation list says each session's folders.
+    std::unique_ptr<AgentIndex::Index> agy;
+    std::string agyAt;
     const std::string home = realPath(homeDir());
     std::string real;
     for (;;) {
@@ -105,6 +136,16 @@ void AgentModel::Impl::run() {
             cv.wait(l, [this] { return quit || want; });
             if (quit) return;
             want = false;
+            const bool remakeAgy = agyChanged || !agy;
+            if (remakeAgy) {
+                agyChanged = false;
+                agyAt = queueAgyDir;
+                AgentIndex::Options o;
+                o.catalog = AntigravitySessions::catalogReader(agyAt);
+                agy.reset(new AgentIndex::Index(AgentTranscript::posixFs(), o,
+                                                AgentTranscript::antigravity()));
+                lastSig.clear();
+            }
             if (folderChanged) {
                 folderChanged = false;
                 real = realPath(folder);
@@ -112,14 +153,22 @@ void AgentModel::Impl::run() {
                 index.setFolder(AgentView::indexesFolder(real, home) ? real : std::string());
                 lastSig.clear();
             }
+            if (remakeAgy || lastSig.empty())
+                agy->setFolder(AgentView::indexesFolder(real, home) ? real : std::string());
         }
         struct stat st;
         const bool missing = stat(projects.c_str(), &st) != 0;
+        const bool agyMissing = stat(agyAt.c_str(), &st) != 0;
         index.refresh();
+        agy->refresh();
         const double now = nowSeconds();
         auto s = std::make_shared<Snapshot>();
-        std::string sig = missing ? "M" : "P";
-        std::vector<AgentIndex::Index::Row> rows = index.rows();
+        std::string sig = std::string(missing ? "M" : "P") + (agyMissing ? "m" : "p");
+        // Claude Code's and Antigravity's together, newest first.
+        const std::vector<AgentIndex::Index::Row> agyRows = agy->rows();
+        std::set<const AgentIndex::Session*> fromAgy;
+        for (const AgentIndex::Index::Row& r : agyRows) fromAgy.insert(r.session);
+        std::vector<AgentIndex::Index::Row> rows = AgentIndex::mergeRows(index.rows(), agyRows);
         // Rows are each session followed by its own subagents; build flat
         // first, then nest by depth.
         std::vector<Work> flat;
@@ -146,6 +195,8 @@ void AgentModel::Impl::run() {
             w.filesTouched = x.filesTouched();
             w.bashCommands = x.bashCommands;
             w.depth = r.depth;
+            if (fromAgy.count(r.session))
+                w.agent = AgentHarness::info(AgentHarness::Kind::Antigravity).name;
             for (const AgentView::FileGroup& g : AgentView::groupFiles(x.files)) {
                 Group fg;
                 fg.place = g.place;
@@ -169,7 +220,7 @@ void AgentModel::Impl::run() {
             sig += x.transcript + '|' + std::to_string(x.lastActivity) + '|' +
                    std::to_string(x.written) + '|' + std::to_string(x.files.size()) + '|' +
                    std::to_string(x.bashCommands) + '|' + (x.finished ? "f" : "") +
-                   x.description + x.scratchpad + '\n';
+                   x.description + x.scratchpad + '|' + x.cwd + '|' + w.agent + '\n';
             flat.push_back(std::move(w));
         }
         // Nest from the end: a row's parent is the nearest row above it one
@@ -193,9 +244,11 @@ void AgentModel::Impl::run() {
         s->scratchpads = index.scratchpads();
         for (const std::string& p : s->scratchpads) sig += p + '\n';
         s->projectsMissing = missing;
+        s->antigravityMissing = agyMissing;
         s->loaded = true;
         s->projectsDir = projects;
         s->tmpRoot = tmp;
+        s->antigravityDir = agyAt;
         (void)now;
         publish(std::move(s), sig);
     }
@@ -224,6 +277,7 @@ void AgentModel::Impl::onEvent(GFileMonitor*, GFile*, GFile*, GFileMonitorEvent,
     self->coalesceId = g_timeout_add(300, +[](gpointer q) -> gboolean {
         auto* i = static_cast<Impl*>(q);
         i->coalesceId = 0;
+        i->followAntigravityDir();
         i->startWatching();   // a new project folder, or the folder returning
         i->request();
         return G_SOURCE_REMOVE;
@@ -251,6 +305,21 @@ void AgentModel::Impl::startWatching() {
             p = cut == 0 || cut == std::string::npos ? std::string("/") : p.substr(0, cut);
         }
         if (p.size() > 1) want.push_back(p);
+    }
+    // Antigravity's folder and its brain folder (a new conversation's
+    // folder appears there), or the folder above it while agy has made none
+    // (agent.antigravity-home, ~/.gemini); never further up, where a
+    // computer without agy would have the whole home folder watched.
+    if (!agyDir.empty()) {
+        const size_t cut = agyDir.find_last_of('/');
+        const std::string above = cut == std::string::npos || cut == 0 ? std::string() : agyDir.substr(0, cut);
+        if (access(agyDir.c_str(), F_OK) == 0) {
+            want.push_back(agyDir);
+            const std::string brain = AntigravitySessions::brainDir(agyDir);
+            if (access(brain.c_str(), F_OK) == 0) want.push_back(brain);
+        } else if (above.size() > 1 && access(above.c_str(), F_OK) == 0) {
+            want.push_back(above);
+        }
     }
     if (access(projects.c_str(), F_OK) == 0) {
         if (GDir* d = g_dir_open(projects.c_str(), 0, nullptr)) {
@@ -284,6 +353,8 @@ AgentModel::AgentModel(const std::string& folder)
     impl_->folder = folder;
     impl_->folderChanged = true;
     impl_->want = true;
+    impl_->agyDir = defaultAntigravityDir();
+    impl_->queueAgyDir = impl_->agyDir;
     impl_->worker = std::thread([this] { impl_->run(); });
     impl_->startWatching();
 }
@@ -318,14 +389,18 @@ void AgentModel::setFolder(const std::string& folder) {
 }
 
 void AgentModel::refresh() {
+    impl_->followAntigravityDir();
     impl_->startWatching();
     impl_->request();
 }
+
+std::string AgentModel::antigravityDir() const { return impl_->agyDir; }
 
 void AgentModel::setPanelShown(bool shown) {
     if (shown && !impl_->pollId) {
         impl_->pollId = g_timeout_add_seconds(2, +[](gpointer p) -> gboolean {
             auto* i = static_cast<Impl*>(p);
+            i->followAntigravityDir();
             i->startWatching();
             i->request();
             return G_SOURCE_CONTINUE;

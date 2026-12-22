@@ -117,6 +117,48 @@ static void testWebOpenIn() {
                std::vector<std::string>{"-a", "/Users/me/Applications/C.app"}));
     }
 
+    GROUP("webopenin:linux");
+    {
+        using V = std::vector<std::string>;
+        // Desktop files: as written, a known browser's ids, then a guess.
+        CHECK(isDesktopFile("google-chrome.desktop") && isDesktopFile("X.DESKTOP"));
+        CHECK(!isDesktopFile(".desktop") && !isDesktopFile("Google Chrome"));
+        Choice c = parse("google-chrome.desktop");
+        CHECK(c.kind == Kind::Name);
+        CHECK(desktopIds(c) == V{"google-chrome.desktop"});
+        CHECK(label(c) == "Google Chrome");
+        c = parse("org.mozilla.firefox.desktop");   // dotted: an id, as written
+        CHECK(c.kind == Kind::BundleId && desktopIds(c) == V{"org.mozilla.firefox.desktop"});
+        CHECK(label(c) == "Firefox");
+        CHECK(label(parse("work-browser.desktop")) == "work-browser");
+        // A Flatpak's id, and the Mac's id of a known browser.
+        CHECK(desktopIds(parse("org.example.Browser")) == V{"org.example.Browser.desktop"});
+        CHECK((desktopIds(parse("com.google.Chrome")) ==
+               V{"com.google.Chrome.desktop", "google-chrome.desktop", "google-chrome-stable.desktop"}));
+        // Names: the known browser's ids first, then the guess.
+        CHECK((desktopIds(parse("Google Chrome")) ==
+               V{"google-chrome.desktop", "google-chrome-stable.desktop", "com.google.Chrome.desktop"}));
+        CHECK((desktopIds(parse("firefox")) ==
+               V{"firefox.desktop", "firefox-esr.desktop", "org.mozilla.firefox.desktop",
+                 "firefox_firefox.desktop"}));
+        CHECK(desktopIds(parse("Work Browser")) == V{"work-browser.desktop"});
+        CHECK(desktopIds(parse("Safari")) == V{"safari.desktop"});
+        // None for the pane, the default or a path.
+        CHECK(desktopIds(parse("")).empty() && desktopIds(parse("default")).empty());
+        CHECK(desktopIds(parse("/usr/bin/firefox")).empty());
+        CHECK(label(parse("/usr/share/applications/firefox.desktop")) == "Firefox");
+        CHECK(label(parse("/opt/work/bin/browser")) == "browser");
+        // An installed app's name, and a program on the PATH.
+        CHECK(namesApplication(parse("Google Chrome"), " google chrome "));
+        CHECK(!namesApplication(parse("Google Chrome"), "Chromium"));
+        CHECK(!namesApplication(parse("com.google.Chrome"), "com.google.Chrome"));
+        CHECK(programName(parse("firefox")) == "firefox");
+        CHECK(programName(parse("google-chrome-stable")) == "google-chrome-stable");
+        CHECK(programName(parse("Google Chrome")).empty());
+        CHECK(programName(parse("google-chrome.desktop")).empty());
+        CHECK(programName(parse("/usr/bin/firefox")).empty() && programName(parse("default")).empty());
+    }
+
     GROUP("webopenin:setting");
     {
         std::vector<SettingsError> e;

@@ -83,4 +83,33 @@ bool goesOutside(const Choice& choice, const std::string& url, From from);
 // mutible answers.
 std::vector<std::string> openArguments(const Choice& choice, const std::string& home);
 
+// ---- Linux (the GTK port's BrowserOpenIn, linux/src): an app there is a
+// desktop file, found by its id (GIO's g_desktop_app_info_new), and
+// "default" is the desktop's default for https (GIO, else xdg-open). The
+// setting is read as above; on Linux a bundle-id-shaped value is a desktop
+// file's id (a Flatpak's is "org.mozilla.firefox"), and a value ending in
+// ".desktop" is one as written ("google-chrome.desktop", or a path to the
+// file).
+
+// Whether a value names a desktop file: it ends in ".desktop" (any case).
+bool isDesktopFile(const std::string& value);
+// The desktop-file ids to look for, in order, for a name or an id: the
+// value itself when it ends in ".desktop"; for an id, the id with
+// ".desktop" added, then the Linux ids of the browser this file knows by
+// that bundle id; for a name, the Linux ids of the browser this file knows
+// by that name ("Google Chrome": google-chrome.desktop,
+// com.google.Chrome.desktop, ...), then the name in lower case with its
+// spaces as '-' and ".desktop" added ("Brave Browser":
+// brave-browser.desktop). None for the pane, the default or a path; no id
+// twice.
+std::vector<std::string> desktopIds(const Choice& choice);
+// Whether an installed application's name (a desktop file's Name=) is the
+// app a name choice names: equal with case and outer spaces ignored. False
+// for any other kind.
+bool namesApplication(const Choice& choice, const std::string& applicationName);
+// The program a name choice may be run as when no desktop file answers
+// ("firefox", "google-chrome-stable"): the name when it is one word, with
+// no slash, and not a desktop file's id; else "".
+std::string programName(const Choice& choice);
+
 }  // namespace WebOpenIn

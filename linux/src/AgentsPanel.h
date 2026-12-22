@@ -17,6 +17,7 @@
 #include <string>
 #include <vector>
 
+#include "AgentHarness.h"
 #include "AgentModel.h"
 
 class UsageView;
@@ -37,6 +38,12 @@ public:
     std::function<void(const std::string&)> onRevealFolder;           // a scratchpad, in the file manager
     std::function<void()> onModelChange;                      // the sessions changed
     std::function<void(const std::string&)> onNote;           // the status bar
+    // The harness agent.harness resolves to: whose folder the empty panel's
+    // note names (Antigravity's sessions show beside Claude Code's).
+    std::function<AgentHarness::Kind()> harness;
+    // A session's folder as its list has it ("" for none): for a transcript
+    // whose lines name none (Antigravity's), its Evidence page's folder.
+    std::string folderOf(const std::string& transcript) const;
 
     void setActive(bool active);
     void focus();

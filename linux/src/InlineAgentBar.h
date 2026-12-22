@@ -23,7 +23,8 @@
 // never run); anything else, or Ctrl+Enter in the bar, a Task: the prompt
 // (InlineAgent::taskPrompt) goes to a 0600 file in $TMPDIR/Mutible-agent
 // (the files of a process that quit, or a day old, removed as the next is
-// written) and `cd <root> && <agent.command> "$(cat <file>)"` is typed into
+// written) and `cd <root> && <agent.command> "$(cat <file>)"` (`-i
+// "$(cat <file>)"` for Antigravity, AgentHarness::withFirstPrompt) is typed into
 // the window's terminal for the user to read and run. The Linux port has one
 // terminal, not tabs. Focus leaving the editor closes the bar (focusMoved).
 #pragma once
@@ -36,6 +37,7 @@
 #include <string>
 #include <vector>
 
+#include "AgentHarness.h"
 #include "InlineAgent.h"
 
 class Editor;
@@ -51,6 +53,15 @@ public:
     // What the window gives it: agent.command, the folder to run in, and a
     // line for the status bar.
     std::function<std::string()> command;
+    // The harness agent.harness resolves to for that command
+    // (Settings::agentKind, AgentHarness.h): its flags, the prompt it is
+    // given, the stream it prints and the words of the bar. By the
+    // command's program alone when unset.
+    std::function<AgentHarness::Kind()> harness;
+    // The text of Antigravity's own settings.json ("" for none), whose deny
+    // and ask rules the bar's read-only run keeps (AgentHarness::
+    // inlineSettings). Read only, and only while the harness is Antigravity.
+    std::function<std::string()> antigravitySettings;
     std::function<std::string()> folder;
     std::function<void(const std::string&)> note;
 
@@ -88,6 +99,11 @@ public:
     const std::vector<std::string>& previewLog() const { return previewLog_; }   // what they said
 
 private:
+    // agent.command (the harness's program when unset) and its harness.
+    std::string agentCommand() const;
+    AgentHarness::Kind agentKind() const;
+    // The harness of the run out now, for its messages.
+    AgentHarness::Kind runKind_ = AgentHarness::Kind::ClaudeCode;
     struct Run;
     void build();
     void reposition();

@@ -164,6 +164,15 @@ gboolean InlineAgentBar::onKeyPressed(GtkEventControllerKey*, guint key, guint, 
     return TRUE;
 }
 
+std::string InlineAgentBar::agentCommand() const {
+    if (command) return command();
+    return AgentHarness::info(AgentHarness::Kind::ClaudeCode).program;
+}
+
+AgentHarness::Kind InlineAgentBar::agentKind() const {
+    return harness ? harness() : AgentHarness::kindOfCommand(agentCommand());
+}
+
 void InlineAgentBar::focusText() {
     if (GtkWidget* v = ed_->textView()) gtk_widget_grab_focus(v);
 }
@@ -173,10 +182,14 @@ bool InlineAgentBar::open(Kind kind, const std::string& where) {
         return false;
     if (mode_ != Mode::Closed && (kind != kind_ || doc_ != ed_->active())) close();
     build();
+    const AgentHarness::Kind agent = agentKind();
+    const std::string who = agent == AgentHarness::Kind::Antigravity ? "Antigravity" : "Claude";
+    const std::string editHint = "Ask " + who + " to change this file";
+    const std::string taskHint = std::string("Describe a task for ") + AgentHarness::info(agent).name;
     gtk_entry_set_placeholder_text(
-        GTK_ENTRY(entry_), kind == Kind::Edit      ? "Ask Claude to change this file"
+        GTK_ENTRY(entry_), kind == Kind::Edit      ? editHint.c_str()
                            : kind == Kind::Command ? "Describe a command; it is typed, not run"
-                                                   : "Describe a task for Claude Code");
+                                                   : taskHint.c_str());
     if (mode_ == Mode::Closed) {
         kind_ = kind;
         where_ = where;
@@ -428,16 +441,20 @@ void InlineAgentBar::submit(bool asTask) {
 }
 
 void InlineAgentBar::start(const std::string& prompt) {
-    const std::string cmd = command ? command() : std::string("claude");
+    const std::string cmd = agentCommand();
     const char* sh = g_getenv("SHELL");
     const std::string shell = sh && *sh ? sh : "/bin/sh";
-    // A login shell, so the PATH the user's profile sets finds claude; exec,
-    // so the task is Claude itself and stopping it stops Claude.
-    // The agent by its program (agy is Antigravity, AgentHarness.h): its
-    // flags, the prompt it is given and the stream it prints. agent.harness
-    // itself is the Mac's for now (ROADMAP.md).
-    const AgentHarness::Kind kind = AgentHarness::kindOfCommand(cmd);
-    const std::string line = AgentHarness::inlineShellLine(kind, cmd);
+    // A login shell, so the PATH the user's profile sets finds the agent;
+    // exec, so the task is the agent itself and stopping it stops it.
+    // The agent agent.harness names (AgentHarness.h): its flags, the prompt
+    // it is given and the stream it prints. Antigravity's run is held to
+    // reading by deny rules for this run alone, the user's own deny and ask
+    // rules from its settings.json kept in them (AgentHarness::inlineSettings).
+    const AgentHarness::Kind kind = agentKind();
+    runKind_ = kind;
+    const std::string agySettings =
+        kind == AgentHarness::Kind::Antigravity && antigravitySettings ? antigravitySettings() : "";
+    const std::string line = AgentHarness::inlineShellLine(kind, cmd, agySettings);
     lastPrompt_ = prompt;
     lastCommand_ = line;
     std::string cwd = folder ? folder() : std::string();
@@ -569,7 +586,8 @@ void InlineAgentBar::start(const std::string& prompt) {
         stream.finish();
         const int code = WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
         if (timedOut) {
-            post("", "Claude Code did not answer within five minutes, so it was stopped.", false);
+            post("", std::string(AgentHarness::info(kind).name) +
+                         " did not answer within five minutes, so it was stopped.", false);
         } else if (code == 127 || err.find("command not found") != std::string::npos) {
             post("", "", true);
         } else if (code != 0 || stream.failed()) {
@@ -584,7 +602,8 @@ void InlineAgentBar::start(const std::string& prompt) {
                 lines++;
             }
             if (cut > 0) reason = reason.substr(cut + 1);
-            post("", reason.empty() ? "Claude Code stopped with status " + std::to_string(code) + "."
+            post("", reason.empty() ? std::string(AgentHarness::info(kind).name) + " stopped with status " +
+                                          std::to_string(code) + "."
                                     : reason, false);
         } else {
             post(stream.reply(), "", false);
@@ -617,10 +636,11 @@ void InlineAgentBar::ended(const std::string& reply, const std::string& error, b
     const bool had = !rounds_.empty();
     if (notFound || !error.empty()) {
         setMode(had ? Mode::Pending : Mode::Message);
-        const std::string cmd = command ? command() : std::string("claude");
-        say(notFound ? "Claude Code (" + cmd + ") was not found. Install it from "
-                       "claude.com/claude-code, or name the command in the settings file's "
-                       "agent.command."
+        const std::string cmd = agentCommand();
+        const AgentHarness::Info& agent = AgentHarness::info(runKind_);
+        say(notFound ? std::string(agent.name) + " (" + cmd + ") was not found. Install it from " +
+                           agent.installHint +
+                           ", or name the command in the settings file's agent.command."
                      : error, true);
         if (!had) gtk_widget_grab_focus(entry_);
         return;
@@ -630,7 +650,8 @@ void InlineAgentBar::ended(const std::string& reply, const std::string& error, b
         const std::string line = InlineAgent::commandFrom(reply, &why);
         if (line.empty()) {
             setMode(Mode::Message);
-            say(why.empty() ? "Claude Code gave no command." : why, false);
+            say(why.empty() ? std::string(AgentHarness::info(runKind_).name) + " gave no command." : why,
+                false);
             return;
         }
         lastTypedLine_ = line;
@@ -648,7 +669,8 @@ void InlineAgentBar::ended(const std::string& reply, const std::string& error, b
     const InlineAgent::Reply parsed = InlineAgent::parseReply(reply);
     if (parsed.edits.empty()) {
         setMode(had ? Mode::Pending : Mode::Message);
-        say(parsed.answer.empty() ? "Claude Code gave no answer." : parsed.answer, false);
+        say(parsed.answer.empty() ? std::string(AgentHarness::info(runKind_).name) + " gave no answer."
+                                  : parsed.answer, false);
         return;
     }
     const InlineAgent::Applied ap = InlineAgent::applyEdits(askedText_, parsed.edits, askedA_, askedB_);
@@ -899,7 +921,7 @@ void removeStalePromptFiles(const std::string& dir) {
 
 }  // namespace
 
-// A task for Claude Code: the prompt in a file, one line typed in the terminal.
+// A task for the agent: the prompt in a file, one line typed in the terminal.
 void InlineAgentBar::runTask(const std::string& request) {
     InlineAgent::TaskRequest t;
     t.request = request;
@@ -943,16 +965,18 @@ void InlineAgentBar::runTask(const std::string& request) {
         return;
     }
     lastTaskFile_ = file;
-    const std::string cmd = command ? command() : std::string("claude");
+    const std::string cmd = agentCommand();
+    const AgentHarness::Kind kind = agentKind();
     std::string cwd = root;
     if (cwd.empty()) cwd = g_get_home_dir();
     const std::string line = "cd " + shQuote(cwd) + " && " +
-                             AgentHarness::withFirstPrompt(AgentHarness::kindOfCommand(cmd), cmd,
+                             AgentHarness::withFirstPrompt(kind, cmd,
                                                            "\"$(cat " + shQuote(file) + ")\"");
     lastTypedLine_ = line;
     close();   // before typing: the terminal takes the keyboard
     const bool typed = typeLine && typeLine(line);
     if (note)
-        note(typed ? "Task typed in the terminal, not run: press Return to start Claude Code"
+        note(typed ? std::string("Task typed in the terminal, not run: press Return to start ") +
+                         AgentHarness::info(kind).name
                    : "The terminal could not take the task; its prompt is in " + file);
 }

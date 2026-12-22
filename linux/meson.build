@@ -114,6 +114,8 @@ core_sources = [
   # Waiting for you: the hooks' JSON and the settings merge, and the board.
   core_dir / 'ClaudeHooks.cpp',
   core_dir / 'AntigravityHooks.cpp',
+  core_dir / 'AntigravitySessions.cpp',
+  core_dir / 'AntigravityUsage.cpp',
   core_dir / 'AntigravityReview.cpp',
   # The Agent Client Protocol's client (AcpClient.h) and the conversation
   # pane's logic (AcpPane.h); no GTK code uses them yet.
@@ -287,6 +289,7 @@ gui_sources = [
   'src/TerminalGroup.cpp',
   'src/Bookmarks.cpp',
   'src/Browser.cpp',
+  'src/BrowserOpenIn.cpp',
   'src/BrowserPages.cpp',
   'src/AppSettings.cpp',
   # Adjust Settings… in every right click menu, View > Theme, and what
@@ -326,6 +329,7 @@ gui_sources = [
   'src/ConsentBar.cpp',
   'src/FormatOffer.cpp',
   'src/ClaudeHooksOffer.cpp',
+  'src/AntigravityHooksOffer.cpp',
   # Questions whose text holds a path or a command (wrapped inside it).
   'src/Question.cpp',
   'src/InstallView.cpp',
@@ -468,7 +472,8 @@ gui_sources = [
 inc = include_directories('src', '../src')
 
 # The session's host runs on a thread of its own (SessionLink.cpp).
-deps = [gtk_dep, dependency('sqlite3'), dependency('threads')]
+# gio-unix-2.0 for GDesktopAppInfo (browser.open-in, BrowserOpenIn.cpp).
+deps = [gtk_dep, dependency('gio-unix-2.0'), dependency('sqlite3'), dependency('threads')]
 cpp_args = []
 
 # --- optional: terminal panel via VTE (vte-2.91-gtk4) ----------------------

@@ -281,10 +281,15 @@ void AgentsPanel::rebuild() {
     }
     gtk_label_set_text(GTK_LABEL(summary_), sum.c_str());
     std::string home = g_get_home_dir() ? g_get_home_dir() : "";
-    std::string dir = snap->projectsDir;
+    // Whose folder it names: the harness's.
+    const AgentHarness::Kind kind = harness ? harness() : AgentHarness::Kind::ClaudeCode;
+    const bool agy = kind == AgentHarness::Kind::Antigravity;
+    std::string dir = agy ? snap->antigravityDir : snap->projectsDir;
     if (!home.empty() && dir.compare(0, home.size(), home) == 0) dir = "~" + dir.substr(home.size());
     gtk_label_set_text(GTK_LABEL(notice_),
-                       AgentView::emptyText(snap->projectsMissing, snap->loaded, dir).c_str());
+                       AgentView::emptyText(agy ? snap->antigravityMissing : snap->projectsMissing,
+                                            snap->loaded, dir, AgentHarness::info(kind).name)
+                           .c_str());
     gtk_widget_set_visible(notice_, snap->sessions.empty());
     gtk_widget_set_visible(list_, !snap->sessions.empty());
     // The forecast follows the same reloads while the panel shows (at most
@@ -352,6 +357,20 @@ void AgentsPanel::activateRow(int i) {
 }
 
 // A click on a session shows what it did (the Mac's Show Evidence).
+std::string AgentsPanel::folderOf(const std::string& transcript) const {
+    using AgentModelData::Work;
+    auto snap = model_.snapshot();
+    std::vector<const Work*> stack;
+    for (const Work& s : snap->sessions) stack.push_back(&s);
+    while (!stack.empty()) {
+        const Work* w = stack.back();
+        stack.pop_back();
+        if (w->transcript == transcript) return w->cwd;
+        for (const Work& c : w->subagents) stack.push_back(&c);
+    }
+    return "";
+}
+
 void AgentsPanel::showEvidence(const RowInfo& r) {
     if (r.kind == RowInfo::Session && !r.key.empty() && onShowEvidence) onShowEvidence(r.key, r.text);
 }
