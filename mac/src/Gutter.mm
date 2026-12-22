@@ -208,13 +208,21 @@ static const NSUInteger kMinDigits = 3;
 
 // Not from inside the storage's edit: the layout manager has not heard of
 // it yet, and the scroll view's tile asks it to lay out text that is gone.
+// settleThickness may run it sooner, once the edit is over.
 - (void)updateThicknessLater {
     if (_thicknessQueued) return;
     _thicknessQueued = YES;
     dispatch_async(dispatch_get_main_queue(), ^{
+        if (!self->_thicknessQueued) return;   // settled already
         self->_thicknessQueued = NO;
         [self updateThickness];
     });
+}
+
+- (void)settleThickness {
+    if (!_thicknessQueued) return;
+    _thicknessQueued = NO;
+    [self updateThickness];
 }
 
 - (void)selectionChanged:(NSNotification *)note {

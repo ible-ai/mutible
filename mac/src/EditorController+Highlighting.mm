@@ -94,6 +94,13 @@ struct MCOverlay {
     } else {
         [self.textView.textStorage setAttributedString:attr];
     }
+    // The line numbers as wide as this text needs (six digits for 300,001
+    // lines) before anything lays it out or places it, not on the next turn:
+    // a jump far down a large file in this turn (Go to Line, a link, the
+    // tab's own place) was laid out for the narrower text, and the new width
+    // then moved the line it had placed, with non-contiguous layout's
+    // estimates, the last line below the pane (Gutter.h).
+    [self.gutter settleThickness];
     self.textView.typingAttributes = base;      // typed text stays monospaced
     self.textView.editable = YES;
     [self applyWordWrap];   // a preview always wraps; the source as the setting says

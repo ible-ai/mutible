@@ -61,6 +61,14 @@ typedef NS_ENUM(NSInteger, MCLineNumbers) {
 @property(nonatomic, readonly) NSUInteger lineCount;
 // Whether it is showing now.
 @property(nonatomic, readonly) BOOL shown;
+// The width for the text as it is now, at once. An edit changes it on the
+// next turn of the run loop (never inside the storage's edit), so whoever
+// puts a whole new text in (displaySourceEditable) settles it before
+// anything lays the text out or places it: the width changing after a jump
+// far down a large file moved the line it had placed, with non-contiguous
+// layout's estimates, and the last line below the pane. Never call it from
+// inside a storage edit.
+- (void)settleThickness;
 // The width of its lanes beside the digits (dots, change bars, folds), for
 // the split editor's other group (EditorMirror.h), which matches it.
 @property(nonatomic, readonly) CGFloat laneWidth;
