@@ -362,6 +362,16 @@ static const NSUInteger kMirrorMinDigits = 3;
         ((MCWrapIndentContainer *)_box).codeBreaks = YES;
     }
     _gutter.needsDisplay = YES;
+    // Wrapping, the vertical scroll bar stays and there is no horizontal
+    // one. With scroll bars that take room (a mouse, no trackpad), one that
+    // came and went with the text's height gave the rows a new width, and
+    // under non-contiguous layout the new width's height is only what is
+    // laid out: the text fit, the bar went, the rows widened, the text grew
+    // past the pane, the bar came back, and so on for good inside
+    // drawRect: (a wrapped file in a narrow other group hung the app).
+    // Overlay scroll bars take no room either way.
+    _scrollView.hasHorizontalScroller = !wraps;
+    _scrollView.autohidesScrollers = !wraps;
     if (wraps) {
         _tv.horizontallyResizable = NO;
         _box.widthTracksTextView = YES;
