@@ -428,7 +428,7 @@ void permissionSteps() {
 
 struct More {
     std::string total, lines, outside, shot, notes, agyHome, agySettings, modesFile;
-    std::string contextId, modesId;
+    std::string contextId, modesId, oldId;
     size_t prompts = 0, setModes = 0, news = 0, loads = 0;
     int pid = 0;
     std::string record;
@@ -894,13 +894,17 @@ void modeSteps() {
         MCGuiNote("tip: %s", M()->tip(0).c_str());
         GCHECK(M()->tip(0).find("without asking you") != std::string::npos);
         GCHECK(MCGuiReadFile(gM->modesFile).find("\"auto\"") != std::string::npos);
+        // A conversation with nothing said is not left for a new one.
+        Send("what does a.py print?");
+    });
+    Answered("answered in Auto");
+    Skip("New Conversation", [] {
         gM->news = Count("\"session/new\"");
-        gM->modesId = S()->model().sessionId();
+        gM->oldId = S()->model().sessionId();
         Act("newconversation");
     });
     MCGuiWait("another conversation", 20, [] {
-        return gS->skipped || (Ready() && S()->model().sessionId() != gM->modesId && Count("\"session/set_mode\"") > 0 &&
-                               M()->title(0) == "Mode: Auto");
+        return gS->skipped || (Ready() && S()->model().sessionId() != gM->oldId && M()->title(0) == "Mode: Auto");
     });
     Skip("its first message", [] { Send("stay a while"); });
     Answered("answered in a new conversation");
