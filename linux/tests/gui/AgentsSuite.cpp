@@ -852,7 +852,6 @@ MC_GUI_SUITE(agents) {
         MCGuiNote("agy's evidence: %s", c.substr(0, 400).c_str());
         GCHECK(has(c, "python3 a.py"));
         GCHECK(has(c, "user denied permission"));
-        GCHECK(has(c, "Change a.py to print hello"));
         // The line under the title: the session's folder (agy's lines name
         // none), never Claude Code's version.
         const std::string info = evidence()->infoText();

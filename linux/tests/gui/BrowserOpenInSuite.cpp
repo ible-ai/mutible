@@ -10,9 +10,9 @@
 //     pane's page kept;
 //   - a desktop file's path: it is launched through GIO with the address;
 //   - "default": the desktop's handler (the harness's recorder);
-//   - a name nothing on this machine has: the pane opens the page, and the
-//     status bar says the browser was not found;
-//   - the setting gone: open-url's local page is the pane's again.
+//   - a name nothing on this machine has: the pane opens the page (one
+//     served from this process), and the status bar says the browser was
+//     not found.
 #include "Harness.h"
 
 #include "AppSeam.h"
@@ -78,6 +78,27 @@ std::shared_ptr<Run> client(const std::vector<std::string>& args, const std::map
     return run;
 }
 
+// A page on 127.0.0.1 for the browser that is not found: the pane loads
+// it (a refused connection left WebKitGTK's tab at about:blank in a full
+// run, and on its address in a run alone).
+GSocketService* gServer = nullptr;
+int gPort = 0;
+
+gboolean onIncoming(GThreadedSocketService*, GSocketConnection* conn, GObject*, gpointer) {
+    GInputStream* in = g_io_stream_get_input_stream(G_IO_STREAM(conn));
+    char buf[4096];
+    if (g_input_stream_read(in, buf, sizeof buf - 1, nullptr, nullptr) <= 0) return TRUE;
+    const std::string body = "<title>Served here</title><p>the pane's</p>";
+    const std::string all = "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nConnection: close\r\n"
+                            "Content-Length: " + std::to_string(body.size()) + "\r\n\r\n" + body;
+    g_output_stream_write_all(g_io_stream_get_output_stream(G_IO_STREAM(conn)), all.data(), all.size(),
+                              nullptr, nullptr, nullptr);
+    g_io_stream_close(G_IO_STREAM(conn), nullptr, nullptr);
+    return TRUE;
+}
+
+std::string served() { return "http://127.0.0.1:" + std::to_string(gPort) + "/missing"; }
+
 std::shared_ptr<Run> gRun;
 std::string gSettingsWere, gBrowser, gGot, gFallback, gFallbackGot, gDesktop, gDesktopGot, gUserUrl;
 size_t gLaunched = 0;
@@ -127,6 +148,11 @@ MC_GUI_SUITE(browser_open_in) {
         MCGuiWriteFile(gDesktop, "[Desktop Entry]\nType=Application\nName=Corp Browser\nExec=" + desktopExec +
                                      " %U\nMimeType=x-scheme-handler/https;\n");
         MCGuiWriteFile(MCGuiProjectFile("open-in.html"), "<title>Kept</title><p>kept in the pane</p>");
+        gServer = g_threaded_socket_service_new(2);
+        gPort = g_socket_listener_add_any_inet_port(G_SOCKET_LISTENER(gServer), nullptr, nullptr);
+        GCHECK(gPort > 0);
+        g_signal_connect(gServer, "run", G_CALLBACK(onIncoming), nullptr);
+        g_socket_service_start(gServer);
         openIn(gBrowser);
     });
     MCGuiWait("the user's page is made", 30, [] { return browser() && browser()->userProbe() != nullptr; });
@@ -207,7 +233,7 @@ MC_GUI_SUITE(browser_open_in) {
         GCHECK_EQ_STR(browser()->userProbe()->url(), gUserUrl);
         // A browser nothing here has: the pane opens it, and says why.
         openIn("No Such Browser Anywhere");
-        gRun = client({"open-url", "http://127.0.0.1:9/missing"}, appEnv());
+        gRun = client({"open-url", served()}, appEnv());
     });
     // The note is made before the answer goes back, and the status bar
     // keeps it for a few seconds: read it as soon as the answer is in.
@@ -219,9 +245,7 @@ MC_GUI_SUITE(browser_open_in) {
         GCHECK(!MCGuiFileExists(gFallbackGot));
     });
     MCGuiWait("the pane took it", 20, [] {
-        for (int i = 0; i < browser()->tabCount(); i++)
-            if (has(browser()->tabUrl(i), "127.0.0.1:9/missing")) return true;
-        return has(browser()->userProbe()->url(), "127.0.0.1:9/missing");
+        return has(browser()->userProbe()->url(), served()) && browser()->userProbe()->title() == "Served here";
     });
     MCGuiStep("(what the pane holds)", [] {
         for (int i = 0; i < browser()->tabCount(); i++)
@@ -232,6 +256,11 @@ MC_GUI_SUITE(browser_open_in) {
 
     MCGuiStep("(cleanup: the setting and the files as they were)", [] {
         MCGuiSetSettings(gSettingsWere);
+        if (gServer) {
+            g_socket_service_stop(gServer);
+            g_object_unref(gServer);
+            gServer = nullptr;
+        }
         for (const std::string& f : {gGot, gFallbackGot, gDesktopGot, gBrowser, gFallback, gDesktop,
                                      MCGuiProjectFile("desktop-browser"), MCGuiProjectFile("open-in.html")})
             unlink(f.c_str());
