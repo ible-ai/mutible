@@ -23,6 +23,12 @@
 // points between panes for its bars; the Mac keeps its own code, whose bars
 // overlap the panes (bar 0), and which this follows.
 //
+// The browser's place holds the browser or, on the Mac, the conversation
+// pane (EditorController+Conversation.mm), whichever was shown last; each
+// keeps its own share of the width, so a wide conversation beside a narrow
+// browser (or the other way) is each as it was left (`sideIsConversation`,
+// `conversationFraction`).
+//
 // Maximize Pane (the Mac's Ctrl+Cmd+M, toggleMaximizedPane:) gives one pane
 // the whole right side while it shows, with no bars; the others keep what
 // the user asked of them and come back as they were when it ends. Showing
@@ -46,6 +52,9 @@ struct State {
     bool browserVisible = false;
     bool terminalVisible = false;
     double browserFraction = 0.5;   // the browser's share of the width
+    // The browser's place holds the conversation pane, at its own share.
+    bool sideIsConversation = false;
+    double conversationFraction = 0.5;
     double terminalHeight = 220;    // the dock's height while the top shows
     // Maximize Pane: `maximizedPane` alone, while it shows (the Mac's
     // _maximizedPane).
@@ -68,6 +77,10 @@ struct Parts {
     bool browser = true;
     bool terminal = true;
 };
+
+// The share of the width the browser's place has now: the conversation
+// pane's when it holds that, else the browser's.
+double sideFraction(const State &s);
 
 // Whether a pane shows: what the user asked to see, Maximize Pane aside.
 bool shows(const State &s, Pane p, const Parts &parts = {});

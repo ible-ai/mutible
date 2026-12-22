@@ -232,7 +232,8 @@ goes here first, with tests; the GUI only displays it.
   conversation as session/update builds it), `AcpPane` (a conversation
   pane's logic: the handshake, prompts and cancel, its rows and which
   of them changed, the status line with not installed and not signed in, which
-  permission request waits), `AcpAsk` (a permission request as the user
+  permission request waits, and when its agent may be stopped for being
+  idle, `idleVerdict`), `AcpAsk` (a permission request as the user
   is asked it: its words, buttons, and an edit placed in its file),
   `AcpRows` (what the pane's rows say: a message's safe Markdown runs,
   where a link may go, a tool call's line and detail, the plan, the
@@ -370,7 +371,8 @@ goes here first, with tests; the GUI only displays it.
   at most once a minute),
   `AcpProcess` (an agent's ACP server as a child process: lines in and
   out off the main thread), `ConversationSession` (a window's
-  conversation: the process and the core's `Acp::Pane`) and
+  conversation: the process and the core's `Acp::Pane`, and the idle
+  stop's clock) and
   `ConversationPane` (the Antigravity Conversation pane, Ctrl+Cmd+I, in
   the browser's place), `ConversationTranscript` (the conversation in it,
   changed a row or a Markdown piece at a time), `ConversationPlan` (its

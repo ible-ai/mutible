@@ -183,6 +183,7 @@ Json encodeSession(const Session &s) {
         if (!s.conversation.title.empty()) c.set("title", s.conversation.title);
         if (!s.conversation.cwd.empty()) c.set("cwd", s.conversation.cwd);
         c.set("shown", s.conversation.shown);
+        if (s.conversation.fraction > 0) c.set("fraction", s.conversation.fraction);
         e.set("conversation", c);
     }
     return e;
@@ -267,6 +268,8 @@ bool decodeSession(const Json &e, Session *out) {
         s.conversation.title = c["title"].asString();
         s.conversation.cwd = c["cwd"].asString();
         s.conversation.shown = c["shown"].asBool(false);
+        const double fr = c["fraction"].asNumber(0);
+        s.conversation.fraction = fr > 0 && fr < 1 ? fr : 0;
     }
     *out = s;
     return true;

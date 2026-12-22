@@ -12,6 +12,15 @@
 // acp`, with `--sandbox` (AgentHarness::acpSandboxArguments) while
 // agent.conversation-sandbox is on. A harness with no ACP server (Claude
 // Code) leaves the pane saying it needs agent.harness = antigravity.
+//
+// The idle stop (agent.conversation-idle-minutes, Acp::idleVerdict): once
+// the pane has had nothing to do for that long, and no message is being
+// written in its box (`hasDraft`), the process is stopped to save its
+// memory; the conversation stays, and the next message starts the agent
+// again and goes on with it. The clock starts again whenever the pane's
+// `activity` moves or the user types in the box (`noteUse`). The check is
+// a dispatch_after held weakly with a token, as language servers' is
+// (Lsp+Idle.mm), and a settings change looks again at once.
 #import <Foundation/Foundation.h>
 
 #include "AcpPane.h"
@@ -64,6 +73,13 @@ NS_ASSUME_NONNULL_BEGIN
 // Shift+Tab: the next mode, asked for a moment after the last press, so the
 // ones gone past are not turned on.
 - (BOOL)cycleMode;
+
+// Whether the box holds a message not sent (words, or chips the user
+// added): the agent is not stopped for being idle while it does.
+@property(nonatomic, copy, nullable) BOOL (^hasDraft)(void);
+// The user did something in the pane the model does not see (typed in the
+// box): the idle clock starts again.
+- (void)noteUse;
 
 // Stops the running turn (session/cancel), or takes back a waiting prompt.
 - (void)cancel;

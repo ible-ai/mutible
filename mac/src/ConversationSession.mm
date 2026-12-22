@@ -8,6 +8,7 @@
 #include "Settings.h"
 
 #include <memory>
+#include <time.h>
 
 static NSString *CSNS(const std::string &s) {
     return [[NSString alloc] initWithBytes:s.data() length:s.size()
@@ -32,6 +33,12 @@ static NSString *ModeKey(void) {
 // How long after a Shift+Tab the mode it came to is asked for.
 static const NSTimeInterval kCycleSettles = 0.35;
 
+// The idle clock: CLOCK_MONOTONIC, which runs through sleep, so a Mac that
+// slept through the minutes stops the agent when it wakes.
+static double IdleNow(void) {
+    return (double)clock_gettime_nsec_np(CLOCK_MONOTONIC) / 1e9;
+}
+
 @implementation MCConversationSession {
     NSString *_folder;
     std::unique_ptr<Acp::Pane> _pane;
@@ -39,6 +46,12 @@ static const NSTimeInterval kCycleSettles = 0.35;
     pid_t _pid;
     BOOL _closed;
     NSString *_launchLine;
+    // The idle stop: when the pane was last used, the model's activity seen
+    // then, and the check on its way (its token; 0 for none).
+    double _lastUse;
+    uint64_t _seenActivity;
+    NSUInteger _idleToken;
+    BOOL _idleArmed;
 }
 
 - (instancetype)initWithFolder:(NSString *)folder {
@@ -48,6 +61,9 @@ static const NSTimeInterval kCycleSettles = 0.35;
             [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"";
         _pane = std::make_unique<Acp::Pane>(_folder.UTF8String ?: "", version.UTF8String ?: "");
         _launchLine = @"";
+        _lastUse = IdleNow();
+        [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(settingsChanged:)
+                                                   name:MCSettingsDidChangeNotification object:nil];
         _pane->setModeMemory(
             [] {
                 NSString *m = [MCAppDefaults() stringForKey:ModeKey()];
@@ -59,6 +75,7 @@ static const NSTimeInterval kCycleSettles = 0.35;
 }
 
 - (void)dealloc {
+    [NSNotificationCenter.defaultCenter removeObserver:self];
     [self close];
 }
 
@@ -68,7 +85,58 @@ static const NSTimeInterval kCycleSettles = 0.35;
 - (NSString *)launchLine { return _launchLine; }
 
 - (void)changed {
-    if (!_closed && self.onChange) self.onChange();
+    if (_closed) return;
+    if (_pane->activity() != _seenActivity) {
+        _seenActivity = _pane->activity();
+        _lastUse = IdleNow();
+    }
+    if (!_idleArmed) [self idleCheck];
+    if (self.onChange) self.onChange();
+}
+
+// ---- the idle stop
+
+- (void)noteUse {
+    _lastUse = IdleNow();
+}
+
+- (void)settingsChanged:(NSNotification *)note {
+    (void)note;
+    // Fewer minutes than the check waits for: looked at again now.
+    _idleArmed = NO;
+    ++_idleToken;
+    [self idleCheck];
+}
+
+// Stops the agent when the pane has had nothing to do for the setting's
+// minutes; else looks again when it next might have.
+- (void)idleCheck {
+    if (_closed || !_process.running) return;
+    Acp::IdleCheck c;
+    c.minutes = [AppSettings shared].settings.conversationIdleMinutes();
+    c.idleSeconds = IdleNow() - _lastUse;
+    c.canRest = _pane->canRest();
+    c.draft = self.hasDraft && self.hasDraft();
+    const Acp::IdleVerdict v = Acp::idleVerdict(c);
+    if (v.stop) {
+        MCAcpProcess *p = _process;
+        if (!_pane->stoppingIdle(c.minutes)) return;
+        [p closeInput];
+        [p stop];
+        if (self.onChange) self.onChange();
+        return;
+    }
+    if (v.checkAfter < 0) return;
+    const NSUInteger token = ++_idleToken;
+    _idleArmed = YES;
+    __weak MCConversationSession *weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(MAX(0.05, v.checkAfter) * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        MCConversationSession *me = weakSelf;
+        if (!me || me->_idleToken != token) return;
+        me->_idleArmed = NO;
+        [me idleCheck];
+    });
 }
 
 - (void)send:(const std::vector<std::string> &)lines {
@@ -124,6 +192,8 @@ static const NSTimeInterval kCycleSettles = 0.35;
 - (void)process:(MCAcpProcess *)p exited:(int)status tail:(NSString *)tail {
     if (!p || p != _process) return;
     _process = nil;
+    _idleArmed = NO;
+    ++_idleToken;
     _pane->exited(status, tail.UTF8String ?: "");
     // A conversation asked for while the last process was ending.
     [self startIfNeeded];
@@ -249,6 +319,7 @@ static const NSTimeInterval kCycleSettles = 0.35;
 - (void)close {
     if (_closed) return;
     _closed = YES;
+    ++_idleToken;
     [NSObject cancelPreviousPerformRequestsWithTarget:self];
     self.onChange = nil;
     MCAcpProcess *p = _process;

@@ -55,6 +55,10 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)focusComposer;
 // Whether the keyboard is in the pane (the composer, the conversation, a button).
 - (BOOL)hasKeyboard;
+// The box holds a message not sent: words, or chips the user added (the
+// editor's selection's own chip is not one). The agent is not stopped for
+// being idle meanwhile (ConversationSession.h).
+- (BOOL)hasDraft;
 - (void)setBackground:(NSColor *)background text:(NSColor *)text field:(NSColor *)field;
 
 // For the GUI checks.

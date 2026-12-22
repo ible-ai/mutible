@@ -1425,6 +1425,14 @@ const std::vector<Settings::KeyRule>& Settings::keyTable() {
         MC_KEY("agent.ide-link", Word, false, return boolValue(v, s.ideLink_, e);),
         MC_KEY("agent.conversation-sandbox", Word, false,
                return boolValue(v, s.conversationSandbox_, e);),
+        MC_KEY("agent.conversation-idle-minutes", Word, false,
+               double m;
+               if (!parseDecimal(v, m) || m < 0 || m > kMaxConversationIdleMinutes) {
+                   e = "'" + v + "' is not a number of minutes from 0 (never) to 10080";
+                   return false;
+               }
+               s.conversationIdleMinutes_ = m;
+               return true;),
     };
     return table;
 }
@@ -2548,6 +2556,12 @@ const char* Settings::defaultFileText() {
 # Set agent.conversation-sandbox to on to run it in Antigravity's sandbox
 # (agy's --sandbox, which restricts what its commands may do).
 # agent.conversation-sandbox = off
+# The pane's agent is stopped, to save its memory, once the pane has had
+# nothing to do for this many minutes: no reply coming, no request of the
+# agent's or message of yours waiting. The conversation stays on show, and
+# your next message starts the agent again and goes on with it. 0 never
+# stops it.
+# agent.conversation-idle-minutes = 30
 
 # The Claude Code IDE link: Claude Code's /ide command, which VS Code and
 # JetBrains answer, answered by each mutible window (macOS only for now).

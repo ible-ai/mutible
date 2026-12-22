@@ -5,8 +5,11 @@
 // opened, which starts the agent; closing the window stops it. The slot is
 // the browser's: showing the pane hides the browser, and the browser shown
 // later takes the slot over the pane, which comes back when the browser
-// goes. The rest follows the browser's rules (EditorController+Layout.mm:
-// its width, the bar between it and the editor, Maximize Pane).
+// goes. It has a width of its own, kept with the window's session
+// (sideFraction); the rest follows the browser's rules
+// (EditorController+Layout.mm: the bar between it and the editor, Maximize
+// Pane). Its agent is stopped after agent.conversation-idle-minutes with
+// nothing to do, and the next message starts it (ConversationSession.h).
 //
 // A message's Markdown is drawn by the window's own renderer, and what a
 // click in the conversation opens (a file at its lines, a web page by
@@ -97,6 +100,7 @@
     if (!_conversationRecord.id.empty())
         [_conversation restore:{_conversationRecord.id, _conversationRecord.title,
                                 _conversationRecord.cwd}];
+    _conversation.hasDraft = ^BOOL { return [weakPane hasDraft]; };
     _conversation.onChange = ^{
         [weakAsk sessionChanged];
         [weakPane sessionChanged];
@@ -152,6 +156,19 @@
     [_conversationContext editorChanged];   // what it missed while hidden
 }
 
+- (CGFloat)conversationFraction {
+    return _conversationFraction > 0 ? _conversationFraction : 0.5;
+}
+
+- (CGFloat)sideFraction {
+    return [self conversationShown] ? [self conversationFraction] : self.browserFraction;
+}
+
+- (void)setSideFraction:(CGFloat)fraction {
+    if ([self conversationShown]) _conversationFraction = fraction;
+    else self.browserFraction = fraction;
+}
+
 - (void)applyConversationColors {
     if (!_conversationPane) return;
     AppSettings *cfg = [AppSettings shared];
@@ -185,6 +202,7 @@ static NSString *ConversationText(const std::string &s) {
         c.cwd = now.cwd == (self.rootPath.UTF8String ?: "") ? "" : now.cwd;
     }
     c.shown = _conversationWanted;
+    c.fraction = _conversationFraction;
     return c;
 }
 
@@ -209,6 +227,8 @@ static EditorController *WindowWithSession(const std::string &sessionId) {
     if (!_conversationRecalled) return;
     _conversationRecalled = NO;
     const TabSessions::Conversation c = _conversationRecord;
+    // Its own width, whichever window has the conversation.
+    if (c.fraction > 0.05 && c.fraction < 0.95) _conversationFraction = c.fraction;
     // Two windows on one folder: the conversation is the one's that has it,
     // since two agents would write one session.
     _conversationRecord = TabSessions::Conversation();   // not this window's yet

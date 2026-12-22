@@ -685,6 +685,15 @@ public:
     // AgentHarness::acpSandboxArguments). Off by default (the owner's
     // decision, 2026-12-21); read each time the pane starts its agent.
     bool conversationSandbox() const { return conversationSandbox_; }
+    // agent.conversation-idle-minutes: the conversation pane's agent is
+    // stopped once the pane has had nothing to do for this long (no turn
+    // running, no request or message waiting: Acp::idleVerdict), and starts
+    // again, going on with the conversation, at the next message. Fractions
+    // allowed, 0 never. 30 by default: an idle `agy acp` 1.6.1 held about
+    // 130 MB (its footprint; 210 MB resident) and starts again in about a
+    // second.
+    double conversationIdleMinutes() const { return conversationIdleMinutes_; }
+    static constexpr double kMaxConversationIdleMinutes = 10080;   // a week
     // control.page-any-origin: whether agents may read the text, console
     // and pictures of any page in the browser pane (`mutible page`), not
     // only local ones (off by default; PageCheck.h).
@@ -749,6 +758,7 @@ private:
     int markdownMaxWidth_ = kDefaultMarkdownMaxWidth;
     bool ideLink_ = false;
     bool conversationSandbox_ = false;
+    double conversationIdleMinutes_ = 30;
     bool keepSortedOnSave_ = false;
     bool organizeImportsOnSave_ = false;
     bool enablePreview_ = true;

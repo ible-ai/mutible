@@ -111,6 +111,8 @@ void AcpRenderingSteps(NSString *dir, NSString *live, NSString *command);
 void AcpContextSteps(NSString *dir, NSString *live, NSString *command);
 // AcpSessions.mm: modes, past conversations, restarts and the dots.
 void AcpSessionSteps(NSString *dir, NSString *live, NSString *command);
+// AcpIdle.mm: the idle stop and the pane's own width.
+void AcpIdleSteps(NSString *dir, NSString *live, NSString *command);
 
 // The permission requests of the conversation pane (ConversationAsk.h), in a
 // window of their own, the stand-in asking what `Ask` writes for it.
@@ -943,6 +945,7 @@ MC_GUI_SUITE(acp) {
     AcpRenderingSteps(dir, live, liveAgent);
     AcpContextSteps(dir, live, liveAgent);
     AcpSessionSteps(dir, live, liveAgent);
+    AcpIdleSteps(dir, live, liveAgent);
 
     MCGuiStep(@"cleared away", ^{
         [[NSFileManager defaultManager] removeItemAtPath:dir error:nil];

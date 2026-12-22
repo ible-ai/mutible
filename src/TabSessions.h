@@ -99,12 +99,14 @@ struct BrowserTab {
 };
 
 // The conversation pane of a window (AcpPane.h): the session it had, so
-// that it is gone back to, and whether the pane showed. A pane shown with no
-// session had said nothing yet and comes back empty.
+// that it is gone back to, whether the pane showed, and its share of the
+// width (its own, not the browser's). A pane shown with no session had said
+// nothing yet and comes back empty; a share alone is not kept.
 struct Conversation {
     std::string id, title;
     std::string cwd;           // the session's folder, "" for the window's
     bool shown = false;
+    double fraction = 0;       // of the width beside the editor; 0: not set
     bool empty() const { return id.empty() && !shown; }
 };
 

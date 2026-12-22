@@ -26,6 +26,15 @@
 //     runs the program once in a terminal to sign in. The process is then
 //     ended (wantsStop) and the next prompt starts another.
 //   - A turn that ends "cancelled" leaves its text and a "Stopped." notice.
+//   - A pane with nothing to do (canRest: a session, no turn, no permission
+//     request, no prompt, denial, pick, conversation or list on its way)
+//     may have its process stopped to save memory once it has been so for
+//     agent.conversation-idle-minutes (idleVerdict below; the port keeps
+//     the clock, from `activity`). The conversation stays on show, the
+//     status line says calmly why the agent is gone (Resting), and the next
+//     prompt starts it again and goes on with the conversation, as after
+//     any other end (session/resume, else session/load). A prompt sent while
+//     it is ending waits for that next start.
 //   - A process that ends with a turn running ends the turn with a notice;
 //     the conversation so far stays on show, and the next prompt starts a
 //     new process that goes on with it (session/resume, which replays
@@ -154,6 +163,7 @@ public:
         Ready,         // a session, no turn running
         Running,       // a turn runs
         Stopped,       // the user stopped it
+        Resting,       // stopped while it had nothing to do (stoppingIdle); the next prompt starts it
         NotInstalled,  // the program could not be found
         NotSignedIn,   // the agent wants a login first
         Failed,        // ended or refused otherwise (failure())
@@ -177,6 +187,20 @@ public:
     void exited(int status, const std::string &stderrTail);
     // The user is stopping it: its end is then no failure.
     void stopping();
+    // The pane has nothing its process would lose by ending now: a session,
+    // no turn running, no permission request waiting, no prompt or denial's
+    // reason waiting to go, no pick, conversation or list on its way.
+    bool canRest() const;
+    // The port is stopping it for that, after `minutes` of nothing: like
+    // stopping(), and once it has ended the pane is Resting. False, with
+    // nothing done, when it cannot rest.
+    bool stoppingIdle(double minutes);
+    // Moves whenever the user does something in the pane or what the pane
+    // shows of the agent's work changes state (a turn starting or ending, a
+    // permission request coming or going, a session made): the port's idle
+    // clock starts again from it. A notification that changes neither does
+    // not move it.
+    uint64_t activity() const { return activity_; }
 
     // ---- which conversation
     // Before the first start: the conversation a window had open. Nothing
@@ -373,6 +397,9 @@ private:
     std::vector<Note> notes_;        // this process's notices, by place
     mutable PaneRow pendingRow_, denialRow_;   // what `items` points to for them
     uint64_t version_ = 0;
+    uint64_t activity_ = 0;
+    bool resting_ = false;           // the stop under way is stoppingIdle's
+    double restMinutes_ = 0;         // after how long, for the status line
 
     const Conversation *conversation() const;
     void note(PaneRow row);
@@ -410,5 +437,33 @@ private:
 
 // Whether an error message or a stderr text speaks of signing in.
 bool mentionsSignIn(const std::string &text);
+
+// ------------------------------------------------ stopping an idle agent
+// A pane's agent is stopped once the pane has had nothing to do for
+// agent.conversation-idle-minutes (Settings::conversationIdleMinutes), as a
+// window's language servers are (Lsp::idleVerdict): many windows, each with
+// a conversation nobody is looking at, would otherwise each keep an agent
+// (agy acp 1.6.1: about 130 MB). The port says how long it has been since
+// the pane was used (activity() moved, or the user typed in the box).
+struct IdleCheck {
+    double minutes = 0;       // agent.conversation-idle-minutes; 0 or less: never
+    double idleSeconds = 0;   // since the pane was last used
+    bool canRest = false;     // Pane::canRest
+    bool draft = false;       // the box holds a message not sent (words, or the user's own chips)
+};
+struct IdleVerdict {
+    bool stop = false;
+    // When to look again, in seconds from now, or < 0 for not at all (it
+    // stops now, or never does).
+    double checkAfter = -1;
+};
+// Stop when the pane has been idle for the minutes and has nothing it would
+// lose; with something (a turn, a request, a message being written) it is
+// looked at again in kIdleBusyRecheck seconds (less when the minutes are
+// fewer).
+IdleVerdict idleVerdict(const IdleCheck &c);
+constexpr double kIdleBusyRecheck = 30;
+// "30 minutes", "a minute", "45 seconds": how long, for the status line.
+std::string idleSpan(double minutes);
 
 }  // namespace Acp

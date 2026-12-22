@@ -781,8 +781,8 @@ decided). PR 2 is the bare pane:
   comes first; a drag to the right edge hides whichever shows and brings
   the same one back, `_sideDragHidConversation`), the terminal bar's
   drag to the top, `collapseRightAreaIfEmpty`, `toggleEditor`'s focus
-  (`sidePaneShown`, `focusSidePane`). Width: the browser's
-  `browserFraction`, shared.
+  (`sidePaneShown`, `focusSidePane`). Width: its own since 2026-12-21
+  (below, "Its idle stop and its own width").
 - **The key** (⌃⌘I, VS Code's Open Chat, id `workbench.action.chat.open`;
   every menu key was dumped first, and only Show When Created's ⌃⇧⌘I is
   near, after it in the menus): hidden, it shows the pane with the
@@ -794,8 +794,7 @@ decided). PR 2 is the bare pane:
 - **The setting** `agent.conversation-sandbox` (off by default; the
   owner's decision 9): `--sandbox` after `acp` (AgentHarness::
   acpSandboxArguments).
-- **Not built**: the idle stop, and the pane's own width (it shares the
-  browser's `browserFraction`).
+- **Built since**: the idle stop, and the pane's own width (below).
 - Checked by `acp-pane:*` and the `acp` suite (a window of its own: the
   item and key, the item under Claude Code, the key opening the pane in
   the browser's place with the composer focused, the stand-in
@@ -1076,6 +1075,67 @@ decided). PR 2 is the bare pane:
 - **Trap**: the first tab a window shows writes the folder's session again,
   so whatever is brought back after `restoreSession` must be read before
   it (`recallConversationFromSession`), or it is saved as gone.
+
+### Its idle stop and its own width (2026-12-21)
+
+- **Measured first** (agy 1.6.1, `agy acp --sandbox --gemini-dir
+  <scratch under $TMPDIR>`, one tiny prompt, nothing under ~/.gemini):
+  one process, no children. Its footprint was 85 MB after initialize,
+  128 MB once session/new had answered (about 1.2 s), 133 MB after the
+  prompt and 137 MB 90 s later (resident 141, 210, 218 and 222 MB), with
+  0.01 s of CPU in those 90 s. So each window with a pane nobody talks to
+  holds about 130 MB doing nothing: eight agent windows, about 1 GB. Worth
+  stopping, as language servers are (`docs/notes/lsp.md`, "Idle
+  windows"), though each costs a third of a TypeScript server; it starts
+  again in about a second, so the default is 30 minutes, twice the
+  servers'.
+- **The setting** `agent.conversation-idle-minutes` (30; fractions, 0
+  never, at most a week; `Settings::conversationIdleMinutes`), read at
+  each check, and a settings change looks again at once.
+- **Core** (`acp-pane:idle-*`): `Acp::idleVerdict` (the same shape as
+  `Lsp::idleVerdict`: never, not yet with when to look, stop, or busy and
+  look again in `kIdleBusyRecheck` 30 s), `Pane::canRest` (a session, no
+  turn, no permission request, no prompt or denial's reason waiting, no
+  pick, conversation or list on its way), `Pane::stoppingIdle` (like
+  `stopping`, and the exit makes the pane `State::Resting`, whose status
+  line says, not as a problem, "Antigravity was stopped after 30 minutes
+  with nothing to do, to save memory. Your next message starts it again,
+  and the conversation goes on."; `idleSpan` words the time), and
+  `Pane::activity`, which moves on the user's acts and on a change of
+  state or of the requests waiting, never on a notification alone (a
+  usage_update), so the clock is about use. The next prompt starts a
+  process that goes on with the session as after any end (session/resume,
+  else session/load, `Target::Continue`), the rows kept above. **A prompt
+  sent while the process ends** waits for the next one (`sendPending`
+  holds while `stopping_`); after the user's own Stop it is still "Not
+  sent.".
+- **Mac** (`ConversationSession.mm`): the clock (CLOCK_MONOTONIC) starts
+  again when `activity` moves (in `changed`) and when the user types in
+  the box (`noteUse`, from the pane's `textDidChange:`); the check is a
+  `dispatch_after` held weakly with a token, armed from `changed`, and a
+  draft (`hasDraft`: words in the box, or chips the user added, not the
+  selection's own) holds it. The stop is `closeInput` then `stop`, as the
+  user's. Focusing the box does not start a resting agent (a restored
+  pane's does, `wake`, which is for State::Idle alone); the next message
+  does.
+- **Its own width**: `_conversationFraction` (0 until the bar is dragged
+  while it shows; 0.5 then, as the browser's first), and
+  `sideFraction`/`setSideFraction:` give `relayoutRightArea` and
+  `browserBarDraggedTo:` the share of whichever holds the slot. It is
+  `TabSessions::Conversation::fraction` (written when set; alone it keeps
+  nothing), so the folder's session and each window's record carry it,
+  and `restoreConversation` puts it back. The core's `RightArea::State`
+  has `sideIsConversation` and `conversationFraction` and
+  `RightArea::sideFraction` for the GTK port (`rightarea:conversation-width`).
+- Checked by the `acp` suite's `AcpIdleSteps` (`AcpIdle.mm`): at 0.04
+  minutes, not during a turn, not while a permission request waits, not
+  with a draft, not at 0; then stopped (its pid gone), the status line,
+  the conversation as it was, and the next message resuming it in a new
+  process (`initialize resume prompt`); the two widths through the
+  browser shown and hidden, Maximize Pane and back, and the window's
+  record brought back.
+- Trap: a prompt sent between the stop and the process's exit must not
+  go to the process that is ending; it waits for the next start.
 
 ## The Claude Code IDE link (Mac, agent.ide-link)
 
@@ -1459,3 +1519,4 @@ text is in place in its section.
 - The plan usage forecast (Mac, A13, 2026-11-18): Trap: the status line runs every few seconds, so `mutible statusline` is handled before the command line's parse and reads no more than the last 512 bytes of its log.
 - The agent workspace (Mac): Trap: two attributed strings with text blocks never compare equal unless they hold the same `NSTextBlock` objects, so compare the data a part was made from, not its text.
 - The agent workspace (Mac): Trap: with non-contiguous layout, asking for the glyph at a point can lay out lines above the view and scroll it, so a scroll position read before the question is stale after it.
+- The Antigravity Conversation pane's idle stop: Trap: a prompt sent between the idle stop and the process's exit must wait for the next process (`sendPending` holds while stopping), or it is written into the one that is ending and lost.
