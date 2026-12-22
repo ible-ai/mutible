@@ -11,7 +11,11 @@
 // are all there is to go by, so `modeAsks` believes only what it knows: a
 // mode with a usual name for one that asks (default, plan, ask, ...) whose
 // description does not say otherwise. Every other mode stands out in the
-// pane, one it has never heard of too.
+// pane, one it has never heard of too. Nor are the words always true: agy
+// 1.6.1's Default ("Ask before edits and commands, per your permission
+// settings") edited files in its folder without asking, depending on the
+// user's settings and on presets agy fetches, so the pane also marks a
+// mode it has seen do that (Acp::Pane, `actedUnasked`).
 #pragma once
 
 #include "AcpConversation.h"
@@ -31,9 +35,15 @@ struct Picker {
     std::string currentName;
     std::string wantedName;      // the one asked for and not on yet, else ""
     bool standsOut = false;      // the mode on, or asked for, does not always ask first
+    // The modes the pane saw edit a file without asking, though their words
+    // say they ask; `seenUnasked` when the one on is among them.
+    std::vector<std::string> actedUnasked;
+    bool seenUnasked = false;
     std::vector<Choice> choices;
     std::string nameOf(const std::string &value) const;   // the value itself when not offered
     const Choice *choice(const std::string &value) const;
+    // modeAsks, unless the mode was seen editing without asking.
+    bool asks(const Choice &mode) const;
 };
 
 // Whether a mode is known to ask before it edits a file or runs a command.

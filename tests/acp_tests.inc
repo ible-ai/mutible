@@ -15,6 +15,8 @@
 // session/load (the history replayed) and session/resume.
 
 #include "AcpClient.h"
+#include "AcpContext.h"
+#include "AcpModes.h"
 
 #include <deque>
 
@@ -537,6 +539,81 @@ static void testAcp() {
         // session/resume: no replay, the title.
         CHECK(r.count(T::SessionReady) == 2 && c->title() == "Run Shell Command Ls");
         CHECK(c->entries().size() == 4);
+    }
+
+    GROUP("acp:replay-live-sessions");
+    {
+        // agy 1.6.1, 2026-12-21: the folder had a conversation with turns,
+        // one made and left empty, and one from `agy -p` in a terminal.
+        // session/list named only the first; session/load opened the
+        // terminal's all the same. The first came back in Default, though it
+        // was left in Accept edits, its "/plan ..." prompt in two chunks.
+        // Then a turn waiting on a request was stopped to open another: the
+        // cancel and "cancelled" went first, and agy ended it as the load ran.
+        AcpReplay r = acpReplay("acp/live-sessions.jsonl");
+        CHECK(r.mismatches.empty());
+        CHECK(r.client.malformed() == 0 && r.client.unmatched() == 0);
+        const std::vector<SessionSummary> &listed = r.client.listed();
+        CHECK(listed.size() == 1 && r.count(T::SessionsListed) == 1);
+        if (!listed.empty())
+            CHECK(listed[0].sessionId == "a16fb89e-5ef7-4e5e-bc1f-4d705c9dc3de" &&
+                  listed[0].cwd == "/private/tmp/agy-probe/work");
+        const Conversation *term = r.client.session("2c372ece-3354-4aa2-ac36-9ddf3a6cc98e");
+        const Conversation *kept = r.client.session("a16fb89e-5ef7-4e5e-bc1f-4d705c9dc3de");
+        CHECK(term && kept);
+        if (!term || !kept) return;
+        CHECK(term->entries().size() >= 2 &&
+              term->entries()[0].text == "Reply with the single word: hello");
+        CHECK(modeOf(*kept) == "default");
+        bool plan = false;
+        for (const Entry &e : kept->entries())
+            plan = plan || (e.type == Entry::Type::User &&
+                            e.text == "/plan Append a line eta to words.txt.");
+        CHECK(plan);
+        CHECK(!kept->running() && kept->tools().back().status == ToolStatus::Failed);
+    }
+
+    GROUP("acp:replay-live-attach");
+    {
+        // The chips' blocks as agy 1.6.1 took them: the selection as a link
+        // with its lines, unsaved lines as a copy whose uri names them, a
+        // folder as a link ending in "/", and a picture. agy read lines 5-6
+        // of calc.py, quoted the copy as sent, listed the folder (asking to
+        // run ls), and named the picture's two colours.
+        AcpReplay r = acpReplay("acp/live-attach.jsonl");
+        CHECK(r.mismatches.empty() && r.client.malformed() == 0);
+        std::vector<Json> sent;
+        for (const Json &row : agyReviewFixture("acp/live-attach.jsonl"))
+            if (row["msg"]["method"].asString() == "session/prompt")
+                sent.push_back(row["msg"]["params"]["prompt"]);
+        CHECK(sent.size() == 2);
+        if (sent.size() != 2) return;
+        Attachment sel;
+        sel.path = "/private/tmp/agy-probe/work/calc.py";
+        sel.selection = true;
+        sel.first = 5;
+        sel.last = 6;
+        sel.savedFirst = 5;
+        sel.savedLast = 6;
+        Attachment copy;
+        copy.path = "/private/tmp/agy-probe/work/words.txt";
+        copy.first = 2;
+        copy.last = 3;
+        copy.unsaved = true;
+        copy.text = "BETA-UNSAVED\nGAMMA-UNSAVED";
+        Attachment folder;
+        folder.kind = Attachment::Kind::Folder;
+        folder.path = "/private/tmp/agy-probe/work/sub";
+        const AgentInfo &agy = r.client.agent();
+        const Json made = promptBlocks(sent[0][0]["text"].asString(), {sel, copy, folder}, agy,
+                                       "Antigravity");
+        CHECK(made == sent[0]);
+        if (made != sent[0]) std::printf("  made %s\n  sent %s\n", made.dump().c_str(),
+                                         sent[0].dump().c_str());
+        CHECK(sent[1][1]["type"].asString() == "image" &&
+              sent[1][1]["mimeType"].asString() == "image/png");
+        const Conversation *c = r.client.session(r.sessionId);
+        CHECK(c && c->tools().size() == 2 && c->tools()[0].status == ToolStatus::Completed);
     }
 
     GROUP("acp:merge");

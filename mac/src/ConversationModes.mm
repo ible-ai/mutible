@@ -41,7 +41,10 @@ static NSString *TipOf(const Acp::Picker &p) {
     const Acp::Choice *on = p.choice(p.current);
     NSMutableString *s = [NSMutableString stringWithFormat:@"%@: %@", CMNS(p.name), CMNS(p.currentName)];
     if (on && !on->description.empty()) [s appendFormat:@". %@", CMNS(on->description)];
-    if (p.standsOut) [s appendString:@"\nIt may edit files or run commands without asking you."];
+    if (p.seenUnasked)
+        [s appendString:@"\nIt edited a file without asking you here, though it says it asks."];
+    else if (p.standsOut)
+        [s appendString:@"\nIt may edit files or run commands without asking you."];
     [s appendString:@"\n⇧⇥ in the box goes to the next one."];
     return s;
 }
@@ -129,7 +132,7 @@ static NSString *TipOf(const Acp::Picker &p) {
         it.target = self;
         it.representedObject = @[CMNS(p.id), CMNS(c.id)];
         it.state = c.id == p.current ? NSControlStateValueOn : NSControlStateValueOff;
-        if (p.isMode && !Acp::modeAsks(c)) {
+        if (p.isMode && !p.asks(c)) {
             NSImage *image = [NSImage imageWithSystemSymbolName:@"exclamationmark.triangle"
                                        accessibilityDescription:@"Does not always ask"];
             it.image = image;

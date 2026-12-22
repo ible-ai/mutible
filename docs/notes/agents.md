@@ -986,6 +986,38 @@ decided). PR 2 is the bare pane:
   and not used. `modeAsks` says whether a mode always asks: only ids known
   to (default, normal, ask, plan, manual, read-only) whose words do not
   say otherwise, so a mode nobody knows stands out.
+- **A mode seen not to ask** (2026-12-21, from the real agy): agy 1.6.1's
+  Default says "Ask before edits and commands, per your permission
+  settings", and the last words are the ones that count. It asked before
+  every command, but whether it asked before an edit depended on the
+  settings, the folder and presets agy fetches: with a fresh
+  `--gemini-dir` it edited files in the folder unasked everywhere, and
+  with the owner's settings it asked in a folder under the home folder
+  and not in one under `$TMPDIR`. So the pane watches: an edit, deletion
+  or move of a file in the conversation's folder that completes in a turn
+  of this process with no permission request for it marks the mode on
+  (`Pane::judgeTools`, `Picker::actedUnasked`, `seenUnasked`, `asks`).
+  The conversation says it once ("Antigravity edited words.txt without
+  asking you. In Default mode it does not ask before every edit, so the
+  mode is marked."), the button stands out with its own tip, and the menu
+  marks it, for the pane's life. Files outside the folder do not count
+  (Plan wrote its plan in agy's own folder unasked), nor do commands (one
+  run unasked was let through by the user's own rules), nor a replayed
+  history.
+- **What the real agy 1.6.1 did** (2026-12-21, `acp/live-*.jsonl`,
+  `acp-pane:live-*`, `acp:replay-live-*`): Accept edits asked before a
+  command; Auto ran one unasked; Plan read, wrote its plan to
+  `<gemini dir>/antigravity-cli/brain/<session>/implementation_plan.md`
+  unasked and left the file alone. A change of mode while a request
+  waits is answered at once. It never sends two permission requests at
+  once: two commands in one turn are asked one after the other. Denied
+  with a reason, the reason went as the next prompt and it did as told.
+  session/list leaves out a session with no turns and one made by
+  `agy -p`, though session/load opens the latter; a loaded session comes
+  back in Default whatever it was left in. The chips' blocks (a link with
+  `#L5-6`, a copy of unsaved lines, a folder link ending in "/", a PNG)
+  were all read as meant. Not signed in is -32000 "Authentication
+  required" to session/new, and the process exits 0 once stopped.
 - **The mode on show is the agent's**, never the one asked for: a pick
   reads "Default → Plan" until the agent has answered, and stands out if
   either does not ask. Shift+Tab waits 0.35 s before it sends
@@ -1036,6 +1068,11 @@ decided). PR 2 is the bare pane:
 - **Trap**: agy answers session/set_mode with `{}` and says the mode in an
   update after it, and it may have changed the mode itself meanwhile: an
   answer must not hide a mode that does not ask.
+- **Trap**: a mode's words do not say what it asks about. agy's Default
+  edited files in the folder without asking, depending on settings and
+  presets the pane cannot read, and the stand-in and the first
+  recordings (made where it asked) hid it; only what the agent did tells,
+  so a mode is marked once seen.
 - **Trap**: the first tab a window shows writes the folder's session again,
   so whatever is brought back after `restoreSession` must be read before
   it (`recallConversationFromSession`), or it is saved as gone.
@@ -1416,6 +1453,7 @@ text is in place in its section.
 - The Antigravity Conversation pane: Trap: TextKit breaks a line between an attachment and the word after it; the layout manager's delegate keeps a chip's icon with its name.
 - The Antigravity Conversation pane: Trap: a text view that takes no pictures leaves Edit > Paste off for one, so `validateUserInterfaceItem:` answers for it.
 - The Antigravity Conversation pane: Trap: agy answers session/set_mode with `{}` and says the mode in an update after it; an answer must not hide a mode that does not ask.
+- The Antigravity Conversation pane: Trap: a mode's words do not say what it asks about; agy's Default edited files in the folder without asking, depending on settings and presets the pane cannot read.
 - The Antigravity Conversation pane: Trap: the first tab a window shows writes the folder's session again, so whatever is brought back after `restoreSession` must be read before it.
 - The waiting dots with Antigravity: Trap: agy has no hook event for a permission prompt, and Stop carries no reply, so with agy a session at a permission prompt shows no dot and a turn that ends by asking in prose shows done; say so wherever the dots are offered for it.
 - The plan usage forecast (Mac, A13, 2026-11-18): Trap: the status line runs every few seconds, so `mutible statusline` is handled before the command line's parse and reads no more than the last 512 bytes of its log.
