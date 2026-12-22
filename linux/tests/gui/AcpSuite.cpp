@@ -591,8 +591,9 @@ std::string RecordedSetup() {
 }
 
 void contextSteps() {
-    // ---- a conversation of its own, whose agent takes pictures and has commands
-    Skip("a conversation for what goes with a message", [] {
+    // ---- a window on the folder again, its agent one that takes pictures
+    // and has commands
+    Skip("a window for what goes with a message", [] {
         gM->total = gS->folder + "/src/total.py";
         gM->lines = gS->folder + "/src/lines.py";
         gM->notes = gS->folder + "/docs/my notes.md";
@@ -610,11 +611,14 @@ void contextSteps() {
                        "[{\"name\": \"plan\", \"description\": \"Plan before changing anything\"},"
                        " {\"name\": \"compact\", \"description\": \"Make the conversation shorter\"},"
                        " {\"name\": \"grill-me\", \"description\": \"Ask me questions about the plan\"}]");
-        SetComposer("");
-        S()->stop();   // its capabilities come with a new agent
+        MCGuiOpenWindow(gS->folder);
     });
-    MCGuiWait("the agent stopped", 15, [] { return gS->skipped || !S()->processRunning(); });
-    Skip("New Conversation, a file on show", [] {
+    MCGuiWait("a window on its folder", 10, [] { return gS->skipped || W().window != nullptr; });
+    Skip("New Conversation there, a file on show", [] {
+        MCGuiSetKeyWindow(W().window);
+        // The pane comes back as the closed window left it, not started.
+        MCGuiNote("pane back: %s, agent %d", P() ? "yes" : "no", S() ? S()->pid() : 0);
+        GCHECK(!S() || S()->pid() == 0);
         W().editor->openFile(gM->total);
         Act("newconversation");
     });
@@ -729,22 +733,24 @@ void contextSteps() {
     MCGuiWait("lines.py first", 10, [] {
         return gS->skipped || (!C()->listRows().empty() && C()->listRows()[0] == "lines.py   src");
     });
-    Skip("Esc closes the list alone", [] {
-        MCGuiKey("escape");
-        GCHECK(!C()->listOpen());
+    Skip("Esc", [] { MCGuiKey("escape"); });
+    MCGuiWait("Esc closes the list", 5, [] { return gS->skipped || !C()->listOpen(); });
+    Skip("the list alone", [] {
         GCHECK_EQ_STR(Composer(), "compare @li");
+        GCHECK(P()->hasKeyboard());
         SetComposer("");
         MCGuiType("compare @lines");
     });
     MCGuiWait("another @ opens it", 10, [] {
         return gS->skipped || (C()->listOpen() && !C()->listRows().empty() && C()->listRows()[0] == "lines.py   src");
     });
-    Skip("Return picks, and sends nothing", [] {
+    Skip("Return", [] {
         gM->prompts = Prompts();
         GCHECK(C()->listSelected() == 0);
         MCGuiKey("enter");
-        GCHECK(!C()->listOpen());
-        GCHECK_EQ_STR(Chips(), "lines.py");
+    });
+    MCGuiWait("picked", 5, [] { return gS->skipped || (!C()->listOpen() && Chips() == "lines.py"); });
+    Skip("Return picks, and sends nothing", [] {
         GCHECK_EQ_STR(Composer(), "compare lines.py ");
         GCHECK(Prompts() == gM->prompts);
         MCGuiType("with @zzzz");
@@ -752,22 +758,25 @@ void contextSteps() {
     MCGuiWait("nothing matches", 10, [] {
         return gS->skipped || (C()->listOpen() && C()->listMessage() == "No file of the folder matches");
     });
-    Skip("Return with nothing to pick closes it and sends nothing", [] {
-        MCGuiKey("enter");
-        GCHECK(!C()->listOpen() && Prompts() == gM->prompts && !Composer().empty());
+    Skip("Return with nothing to pick", [] { MCGuiKey("enter"); });
+    MCGuiWait("the list closed", 5, [] { return gS->skipped || !C()->listOpen(); });
+    Skip("it closed the list and sent nothing", [] {
+        GCHECK(Prompts() == gM->prompts && !Composer().empty());
         RemoveAllChips();
         // ---- "/"
         SetComposer("");
         MCGuiType("/");
     });
     MCGuiWait("the agent's commands", 10, [] { return gS->skipped || (C()->listOpen() && C()->listRows().size() == 3); });
-    Skip("listed with what they do; Tab picks", [] {
+    Skip("listed with what they do", [] {
         MCGuiNote("rows: %s", Join(C()->listRows()).c_str());
         GCHECK_EQ_STR(C()->listRows()[0], "/plan   Plan before changing anything");
         MCGuiType("co");
-        GCHECK(C()->listRows().size() == 1);
-        MCGuiKey("tab");
-        GCHECK_EQ_STR(Composer(), "/compact ");
+    });
+    MCGuiWait("narrowed to one", 5, [] { return gS->skipped || C()->listRows().size() == 1; });
+    Skip("Tab", [] { MCGuiKey("tab"); });
+    MCGuiWait("Tab picks", 5, [] { return gS->skipped || Composer() == "/compact "; });
+    Skip("the command in the box, nothing sent", [] {
         GCHECK(!C()->listOpen() && Prompts() == gM->prompts);
         SetComposer("");
     });
