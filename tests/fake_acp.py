@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""fake_acp.py: a stand-in ACP agent for the `acp` GUI suite (AcpSuite.mm).
+"""fake_acp.py: a stand-in ACP agent for the `acp` GUI suites, the Mac's
+(mac/tests/gui/AcpSuite.mm) and the GTK port's (linux/tests/gui/AcpSuite.cpp).
 
 Replays a recorded `agy acp` session (tests/fixtures/antigravity/acp/*.jsonl,
 one {"t", "dir", "msg"} a line) on stdio: for each line the probe sent

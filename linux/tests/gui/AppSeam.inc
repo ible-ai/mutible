@@ -47,6 +47,9 @@ static MCGuiAppWindow appWindowParts(App* a) {
     w.sidebarStack = a->sidebar;
     w.gitShown = a->gitShown;
     w.sessionBrowser = a->sessionBrowser;
+    w.conversation = a->conversation;
+    w.conversationPane = a->conversationPane;
+    w.conversationAsk = a->conversationAsk;
     w.rootDir = a->rootDir;
 #ifdef MUTIBLE_ENABLE_TERMINAL
     w.terminal = a->terminal;

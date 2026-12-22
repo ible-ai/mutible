@@ -129,9 +129,10 @@ const std::vector<LinuxRow>& linuxRows() {
         {"mutible.sortLines", "f9", 0, nullptr, nullptr},
         {"mutible.sortKeepSortedBlocks", "shift+f9", 0, nullptr, nullptr},
         {"editor.action.triggerSuggest", "ctrl+space", 0, nullptr, nullptr},
-        // VS Code's is a chord (Ctrl+K Ctrl+I) and Ctrl+I is the inline
-        // agent's (D1), so the Mac's Option+Cmd+I with Alt and Ctrl.
-        {"editor.action.showHover", "ctrl+alt+i", 0, nullptr, nullptr},
+        // VS Code's is a chord (Ctrl+K Ctrl+I), Ctrl+I is the inline
+        // agent's and Ctrl+Alt+I VS Code's Open Chat (D1), so the Mac's
+        // Option+Cmd+I with Alt and Ctrl, and Shift.
+        {"editor.action.showHover", "ctrl+alt+shift+i", 0, nullptr, nullptr},
         // VS Code's Linux keys (PARITY.md 2.1). Editor commands, so the
         // program in the terminal keeps F2 and Ctrl+.; the tree's F2 is
         // Rename File's, on its own controller (the places do not overlap).
@@ -292,6 +293,17 @@ const std::vector<LinuxRow>& linuxRows() {
         {"workbench.action.terminal.toggleTerminal", "ctrl+shift+t ctrl+`", Global, nullptr,
          nullptr},
         {"mutible.toggleBrowser", "ctrl+shift+b", 0, nullptr, nullptr},
+        // VS Code's Linux key for Open Chat, the Antigravity Conversation
+        // pane (ConversationPane.h); Show Hover, which had it as a stand-in,
+        // yields (D1).
+        {"workbench.action.chat.open", "ctrl+alt+i", 0, nullptr, nullptr},
+        // A permission request's Allow and Deny, and the turn's Stop: the
+        // Mac's Cmd keys with Ctrl, only while the pane (or the request's
+        // comparison) has the keyboard, so the editor keeps Ctrl+Backspace
+        // and Ctrl+. (Quick Fix) everywhere else. On no menu, as on the Mac.
+        {"mutible.conversation.allow", "ctrl+enter", 0, nullptr, nullptr},
+        {"mutible.conversation.deny", "ctrl+backspace", 0, nullptr, nullptr},
+        {"workbench.action.chat.cancel", "ctrl+.", 0, nullptr, nullptr},
         // Safari's Cmd+T on the Mac, the same letter with Ctrl here; a Page
         // command, so Go to Symbol in Workspace keeps Ctrl+T everywhere else.
         {"mutible.browser.newTab", "ctrl+t", 0, nullptr, nullptr},

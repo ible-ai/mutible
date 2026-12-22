@@ -116,7 +116,7 @@ public:
     // file has no server.
     void triggerCompletion();   // Ctrl+Space
     void goToDefinition();      // F12, at the caret
-    void showHoverInfo();       // Ctrl+Alt+I, at the caret
+    void showHoverInfo();       // Ctrl+Alt+Shift+I, at the caret
     void renameSymbol();        // F2: prepareRename where offered, then a box for the name
     void findReferences();      // Shift+F12: a list by the caret, grouped by file
     void showQuickFixes();      // Ctrl+.: the server's code actions for the caret
@@ -302,7 +302,7 @@ public:
     // The rename box, and its field.
     bool renameBoxVisible() const;
     GtkWidget* renameEntry() const;
-    // The hover box (Ctrl+Alt+I, F8's message) shows.
+    // The hover box (Ctrl+Alt+Shift+I, F8's message) shows.
     bool hoverVisible() const;
     // The file on show's servers by name, the main one first ("fakelsp",
     // "ruff").

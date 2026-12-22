@@ -560,7 +560,7 @@ static void AcpPermissionSteps(NSString *dir, NSString *live) {
 
 MC_GUI_SUITE(acp) {
     NSString *root = [MCGuiBuildDir() stringByDeletingLastPathComponent];
-    NSString *fake = [root stringByAppendingPathComponent:@"mac/tests/gui/fake_acp.py"];
+    NSString *fake = [root stringByAppendingPathComponent:@"tests/fake_acp.py"];
     NSString *fixture = [root stringByAppendingPathComponent:@"tests/fixtures/antigravity/acp/read-edit.jsonl"];
     NSString *dir = [MCGuiScratch() stringByAppendingPathComponent:@"acp"];
     NSString *agent = [dir stringByAppendingPathComponent:@"corp-agent"];

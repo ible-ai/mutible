@@ -11,7 +11,7 @@
 //   - Both servers' diagnostics stand together: both squiggles drawn, both
 //     in the Problems list, each saying which server it is from ("(Ruff
 //     F401)" in the box at the caret).
-//   - Hover (Ctrl+Alt+I) goes to the main server only, though Ruff offers
+//   - Hover (Ctrl+Alt+Shift+I) goes to the main server only, though Ruff offers
 //     it too.
 //   - Ctrl+. asks both servers, each with its own diagnostics there, and
 //     lists both servers' fixes in one list, each naming its server; Enter
@@ -168,7 +168,7 @@ MC_GUI_SUITE(second_server) {
             GCHECK(rows[2].source == "Ruff" && rows[2].code == "F401" && rows[2].severity == 2);
         }
         caretAt(0, 7);
-        MCGuiKey("ctrl+alt+i");
+        MCGuiKey("ctrl+alt+shift+i");
     });
     MCGuiWait("the box at the caret: Ruff's problem, tagged, and the main server's hover", 10, [] {
         return lsp()->hoverVisible() &&

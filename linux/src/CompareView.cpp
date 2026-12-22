@@ -43,12 +43,20 @@ CompareView::CompareView() {
     reject_ = gtk_button_new_with_label("Reject");
     g_signal_connect(accept_, "clicked", G_CALLBACK(+[](GtkButton*, gpointer p) {
         CompareView* self = static_cast<CompareView*>(p);
+        if (self->ask_) {
+            self->pressAsk(true);
+            return;
+        }
         if (!self->decision_) return;
         if (self->decision_->sending()) self->decision_->sendNow();   // Send Now
         else self->decision_->decideRest(true);
     }), this);
     g_signal_connect(reject_, "clicked", G_CALLBACK(+[](GtkButton*, gpointer p) {
         CompareView* self = static_cast<CompareView*>(p);
+        if (self->ask_) {
+            self->pressAsk(false);
+            return;
+        }
         if (!self->decision_) return;
         if (self->decision_->hunksDecided()) self->decision_->decideRest(false);
         else self->decision_->decide(false);
@@ -57,6 +65,14 @@ CompareView::CompareView() {
     gtk_box_append(GTK_BOX(bar_), accept_);
     gtk_box_append(GTK_BOX(bar_), reject_);
     gtk_widget_add_css_class(bar_, "minicode-decision");
+    // Which press of a run a click on the bar's buttons was: the second
+    // click of a double click answers no request (CompareAsk).
+    GtkGesture* barPress = gtk_gesture_click_new();
+    gtk_event_controller_set_propagation_phase(GTK_EVENT_CONTROLLER(barPress), GTK_PHASE_CAPTURE);
+    g_signal_connect(barPress, "pressed", G_CALLBACK(+[](GtkGestureClick*, int n, double, double, gpointer p) {
+        static_cast<CompareView*>(p)->barPresses_ = n;
+    }), this);
+    gtk_widget_add_controller(bar_, GTK_EVENT_CONTROLLER(barPress));
     gtk_widget_set_visible(bar_, FALSE);
     gtk_box_append(GTK_BOX(outer_), bar_);
     gutter_ = gtk_drawing_area_new();
@@ -131,6 +147,7 @@ CompareView::CompareView() {
 
 CompareView::~CompareView() {
     if (decision_) decision_->onChanged = nullptr;
+    if (ask_) ask_->onChanged = nullptr;
     g_signal_handlers_disconnect_by_data(vadj_, this);
     if (barCss_) {
         gtk_style_context_remove_provider_for_display(gdk_display_get_default(),
@@ -198,11 +215,15 @@ void CompareView::fitContent() {
 }
 
 void CompareView::show(std::shared_ptr<const CompareData> data,
-                       std::shared_ptr<CompareDecision> decision) {
+                       std::shared_ptr<CompareDecision> decision,
+                       std::shared_ptr<CompareAsk> ask) {
     data_ = std::move(data);
     if (decision_) decision_->onChanged = nullptr;
     decision_ = std::move(decision);
     if (decision_) decision_->onChanged = [this] { updateDecision(); };
+    if (ask_) ask_->onChanged = nullptr;
+    ask_ = std::move(ask);
+    if (ask_) ask_->onChanged = [this] { updateDecision(); };
     updateDecision();
     current_ = -1;
     fitContent();
@@ -473,7 +494,38 @@ std::string CompareView::barText() const {
 
 // The bar's words and buttons, and whether the gutter shows, for the
 // decision (the Mac's showDecision).
+// A press on Allow or Deny of an agent's request: told to its asker, which
+// decides whether it answers; never the second click of a double click.
+void CompareView::pressAsk(bool allow) {
+    const int presses = barPresses_;
+    barPresses_ = 0;
+    if (!ask_ || presses > 1) return;
+    if (allow && !ask_->ready) return;
+    std::shared_ptr<CompareAsk> keep = ask_;
+    if (keep->onAsk) {
+        auto onAsk = keep->onAsk;
+        onAsk(allow);
+    }
+}
+
 void CompareView::updateDecision() {
+    if (const CompareAsk* a = ask_.get()) {
+        gtk_widget_set_visible(bar_, TRUE);
+        gtk_widget_set_visible(gutter_, FALSE);
+        gtk_label_set_text(GTK_LABEL(barLabel_), a->prompt.c_str());
+        gtk_widget_set_tooltip_text(barLabel_, a->prompt.c_str());
+        gtk_button_set_label(GTK_BUTTON(accept_), a->allowTitle.c_str());
+        gtk_button_set_label(GTK_BUTTON(reject_), a->denyTitle.c_str());
+        gtk_widget_set_visible(accept_, !a->allowTitle.empty());
+        gtk_widget_set_visible(reject_, !a->denyTitle.empty());
+        gtk_widget_set_sensitive(accept_, a->ready);
+        gtk_widget_set_sensitive(reject_, TRUE);
+        gtk_widget_queue_draw(gutter_);
+        for (int side = 0; side < 2; side++) gtk_widget_queue_draw(area_[side]);
+        return;
+    }
+    gtk_widget_set_sensitive(accept_, TRUE);
+    gtk_widget_set_sensitive(reject_, TRUE);
     const CompareDecision* c = decision_.get();
     const bool wanted = c && !c->prompt().empty();
     const bool buttons = wanted && c->decision() == 0 && c->hunkCount() > 0;

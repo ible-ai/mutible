@@ -118,7 +118,7 @@ core_sources = [
   core_dir / 'AntigravityUsage.cpp',
   core_dir / 'AntigravityReview.cpp',
   # The Agent Client Protocol's client (AcpClient.h) and the conversation
-  # pane's logic (AcpPane.h); no GTK code uses them yet.
+  # pane's logic (AcpPane.h), under the GTK pane (ConversationPane.h).
   core_dir / 'AcpConversation.cpp',
   core_dir / 'AcpModes.cpp',
   core_dir / 'AntigravityGrants.cpp',
@@ -397,6 +397,12 @@ gui_sources = [
   'src/TestGutter.cpp',
   'src/AgentNotes.cpp',
   'src/InlineAgentBar.cpp',
+  # The Antigravity Conversation pane: the agent's ACP process, the session
+  # over the core's Acp::Pane, the pane and its permission requests.
+  'src/AcpProcess.cpp',
+  'src/ConversationSession.cpp',
+  'src/ConversationPane.cpp',
+  'src/ConversationAsk.cpp',
   'src/TerminalAttention.cpp',
   'src/TreeGitColors.cpp',
   'src/GitDirWatch.cpp',

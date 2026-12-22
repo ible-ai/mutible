@@ -517,6 +517,9 @@ public:
     Document* addPageAt(std::shared_ptr<EditorPage> page, int index);
     EditorPage* currentPage() const;   // the active tab's page, or null
     CompareView* compareView() const { return compare_; }
+    // The table of the editor's text tags (the Markdown preview's among
+    // them), for another view that draws Markdown (ConversationPane.h).
+    GtkTextTagTable* tagTable() const { return tags_.table; }
     bool isComparison() const { return active_ && active_->compare(); }
     // The diff view was made (on the first diff): the window's Source
     // Control panel gives it the hunk actions (GitPanel::attachDiffView).

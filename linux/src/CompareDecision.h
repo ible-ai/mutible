@@ -21,6 +21,23 @@
 
 #include "ComparePanes.h"
 
+// A change an agent asks permission for, the whole call at once (the
+// Antigravity Conversation pane, ConversationAsk.h; the Mac's MCComparison
+// ask mode): the view's bar shows `prompt` with two buttons, and `onAsk` is
+// called at each press (the request may not take one: what is on show may
+// have changed). There are no hunks to choose, and closing the tab decides
+// nothing. A title "" hides its button; `ready` false turns Allow off. Each
+// may be set again while it is on show, followed by changed().
+struct CompareAsk {
+    std::string prompt, allowTitle, denyTitle;
+    bool ready = false;
+    std::function<void(bool allowed)> onAsk;
+    std::function<void()> onChanged;   // the view's, while it shows this
+    void changed() {
+        if (onChanged) onChanged();
+    }
+};
+
 class CompareDecision {
 public:
     using Callback = std::function<void(bool accepted, const std::string& text)>;

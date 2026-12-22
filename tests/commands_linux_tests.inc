@@ -122,7 +122,14 @@ static void testLinuxCommandDefaults() {
     CHECK(d.keysOf("workbench.action.closeWindow").size() == 1 &&
           HasKey(d, "workbench.action.closeWindow", "ctrl+shift+w"));
     CHECK(d.keysOf("editor.action.showHover").size() == 1 &&
-          HasKey(d, "editor.action.showHover", "ctrl+alt+i"));
+          HasKey(d, "editor.action.showHover", "ctrl+alt+shift+i"));
+    // The Antigravity Conversation pane: VS Code's Open Chat key, and the
+    // request's and the turn's keys, which apply only in the pane.
+    CHECK(d.keysOf("workbench.action.chat.open").size() == 1 &&
+          HasKey(d, "workbench.action.chat.open", "ctrl+alt+i"));
+    CHECK(HasKey(d, "mutible.conversation.allow", "ctrl+enter"));
+    CHECK(HasKey(d, "mutible.conversation.deny", "ctrl+backspace"));
+    CHECK(HasKey(d, "workbench.action.chat.cancel", "ctrl+."));
     CHECK(d.keysOf("editor.action.nextMatchFindAction").size() == 1 &&
           HasKey(d, "editor.action.nextMatchFindAction", "f3"));
     CHECK(d.keysOf("mutible.toggleHiddenFiles").size() == 1 &&

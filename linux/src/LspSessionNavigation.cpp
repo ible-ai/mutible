@@ -1,7 +1,7 @@
 // LspSessionNavigation.cpp — LspSession's hover and go to definition (the
 // Mac's Lsp+Navigation.mm, without symbols yet): the tooltip under the
 // pointer (a diagnostic at once, the server's hover for the word once it
-// answers), Ctrl+Alt+I's popover at the caret, and F12 and Ctrl+click,
+// answers), Ctrl+Alt+Shift+I's popover at the caret, and F12 and Ctrl+click,
 // within the file or into another through onReveal. Moved here from Lsp.cpp
 // unchanged when the session was split (PARITY.md item 2.0). Hover and
 // definition go to the file's server that answers them (serverFor: the
@@ -46,7 +46,7 @@ bool LspSession::hoverVisible() const {
     return nav_->hoverPopover && gtk_widget_get_visible(nav_->hoverPopover);
 }
 
-// F8's message: the box at the caret, as Ctrl+Alt+I's, but it never takes
+// F8's message: the box at the caret, as Ctrl+Alt+Shift+I's, but it never takes
 // the keyboard (so the next F8 still reaches the editor) and the caret
 // leaving the problem closes it, as the Mac's hover box closes.
 void LspSession::showProblemNote(const std::string& text) {
@@ -193,7 +193,7 @@ void LspSession::showHoverPopover(const std::string& text, bool autohide) {
     GdkRectangle r;
     caretRect(&cur, &r);
     gtk_popover_set_pointing_to(GTK_POPOVER(nav_->hoverPopover), &r);
-    // Ctrl+Alt+I's box takes the keyboard (Escape closes it); F8's does not.
+    // Ctrl+Alt+Shift+I's box takes the keyboard (Escape closes it); F8's does not.
     if (gtk_widget_get_visible(nav_->hoverPopover) &&
         gtk_popover_get_autohide(GTK_POPOVER(nav_->hoverPopover)) != autohide)
         gtk_popover_popdown(GTK_POPOVER(nav_->hoverPopover));

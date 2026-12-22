@@ -9,11 +9,14 @@
 
 #include <cstddef>
 #include <functional>
+#include <memory>
 #include <string>
 #include <vector>
 
 #include "SideBySide.h"
 #include "TabSessions.h"
+
+struct CompareAsk;   // CompareDecision.h
 
 // What is compared: two UTF-8 texts and what each one is.
 struct CompareSpec {
@@ -29,6 +32,10 @@ struct CompareSpec {
     std::string decisionPrompt;
     std::function<void(bool accepted, const std::string& text)> onDecision;
     double lastChoiceGrace = 3;
+    // An agent's permission request for the change (CompareDecision.h's
+    // CompareAsk): Allow and Deny in the bar, no hunks, never kept in the
+    // session. Null for none.
+    std::shared_ptr<CompareAsk> ask;
     // The tab is added without being shown (the user is typing elsewhere).
     bool quiet = false;
     // In the agents' preview tab for comparisons, replacing the last one

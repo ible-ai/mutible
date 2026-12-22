@@ -80,9 +80,15 @@ struct Place {
     // Ctrl+= and Ctrl+- zoom it rather than the editor (PARITY.md 1.11).
     bool page = false;
     std::string language;    // Commands::languageOfPath of the editor's file
+    // The Antigravity Conversation pane has the keyboard (ConversationPane.h),
+    // and a permission request waits there with the keyboard in the pane or
+    // in the comparison it opened (`request`).
+    bool conversation = false;
+    bool request = false;
     bool operator==(const Place& o) const {
         return terminal == o.terminal && editor == o.editor && tree == o.tree &&
-               page == o.page && language == o.language;
+               page == o.page && language == o.language && conversation == o.conversation &&
+               request == o.request;
     }
 };
 // Sets the accelerators for it, when it differs from the last.
@@ -95,6 +101,10 @@ void setTerminalMacStyle(bool on);
 bool terminalMacStyle();
 // Is `focus` inside `area`, not counting a popover parented inside it?
 bool within(GtkWidget* focus, GtkWidget* area);
+// A command the menus and the palette list: all but the conversation pane's
+// request and turn keys (When::Request, When::Conversation), which act only
+// where the keyboard is in the pane, as on the Mac, where no menu has them.
+bool onMenus(const Commands::Command& c);
 
 // The menu bar: File, Edit, View, Terminal and Navigate as the registry
 // orders them, with only the commands that have an action, and those Linux

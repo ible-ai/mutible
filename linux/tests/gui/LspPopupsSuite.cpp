@@ -4,7 +4,7 @@
 // #212 and #223, checked there by lsp_fixes). Against the scripted server,
 // with real keys:
 //
-//   - In dark-modern and in light-modern, the hover box (Ctrl+Alt+I), the
+//   - In dark-modern and in light-modern, the hover box (Ctrl+Alt+Shift+I), the
 //     completion list (Ctrl+Space), the signature hint (typing "("), the
 //     references list (Shift+F12) and the rename box (F2) are drawn in the
 //     theme's editorWidget.background (FindRules::palette, which the find
@@ -158,7 +158,7 @@ void themeRound(const std::string& theme) {
                          "\ntheme = " + theme + "\n");
         ed()->focusActiveDocument();
         caretAt(0, 6);
-        MCGuiKey("ctrl+alt+i");
+        MCGuiKey("ctrl+alt+shift+i");
     });
     MCGuiWait("the hover box", 10, [] { return lsp()->hoverVisible() && drawn("minicode-hover"); });
     MCGuiStep("the hover box in the theme's colors", [theme] {

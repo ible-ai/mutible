@@ -740,7 +740,7 @@ plan (option A)". PR 1 is the client with no UI:
   of stderr, `onExit` after the last line, `closeInput`, `stop` (SIGTERM,
   then SIGKILL). Not wired to any UI yet.
 - Checked by `make guitest SUITES=acp`: a stand-in agent under another
-  name (`mac/tests/gui/fake_acp.py`, replaying read-edit.jsonl with the
+  name (`tests/fake_acp.py`, shared with the GTK port's `acp` suite, replaying read-edit.jsonl with the
   client's own ids) started from agent.harness = antigravity and its
   agent.command, the client driven through both turns and the permission
   (allowed), a 3 MB line whole, closing stdin ends it, `stop` ends one
