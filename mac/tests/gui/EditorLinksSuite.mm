@@ -424,15 +424,15 @@ MC_GUI_SUITE(editor_links) {
         MCGuiWriteFile(F(@"large.txt"), text);
         GCHECK(ShowSource(c, F(@"large.txt")));
         GCHECK([[[c valueForKey:@"activeTab"] valueForKey:@"largeFile"] boolValue]);
-    });
-    // Not in the step that shows it: the line numbers widen for six digits
-    // as that turn ends (Gutter's updateThicknessLater), and with
-    // non-contiguous layout the narrower text's estimates moved the last
-    // line 13,000 points, out of a pane scrolled to it before. Placed as the
-    // editor places a character in large-file mode, again until it stays.
-    MCGuiStep(@"scrolled to its end", ^{
+        // Scrolled to its end in the turn that shows it. Until 2026-12-21
+        // the line numbers widened for six digits only as this turn ended
+        // (Gutter's updateThicknessLater), and with non-contiguous layout
+        // the narrower text's estimates moved the last line 13,000 points
+        // with the text's height, just below the pane, for good; now they
+        // are as wide as the text needs before it is laid out
+        // (settleThickness). large_file checks the editor's own jumps.
         const NSRange r = [tv.string rangeOfString:@"https://x.y/large" options:NSBackwardsSearch];
-        [c scrollEditorToCharacter:r.location offset:NSHeight(tv.visibleRect) / 2];
+        [tv scrollRangeToVisible:r];
     });
     MCGuiWait(@"its end is on show", 10, ^BOOL {
         const NSRange r = [tv.string rangeOfString:@"https://x.y/large" options:NSBackwardsSearch];

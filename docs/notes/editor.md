@@ -190,8 +190,23 @@ found through that list.
   `editor.line-number-active-color`. Traps: NSScrollView lays a ruler out as a
   content inset of a clip view that still spans the width, so `PanelScrollView
   tile` subtracts the insets; never change `ruleThickness` inside a storage
-  edit (tile asked for text that was gone and threw), so it changes on the next
-  run-loop turn.
+  edit (tile asked for text that was gone and threw), so an edit changes it on
+  the next run-loop turn (`updateThicknessLater`). **A whole new text settles
+  it at once** (2026-12-21, `settleThickness`, called by
+  `displaySourceEditable` as soon as the text is in, before anything lays it
+  out or places it): until then the numbers widened (three digits to six for
+  300,001 lines) on the turn after a file was shown, so a jump in the showing
+  turn (Go to Line, a terminal link `file:line`, a search result, Go Back,
+  the tab's own place) was laid out at the narrower width; in large-file mode
+  the new width's estimates moved the line it had placed by a line, and a
+  last line scrolled to without the caret (editor_links) below the pane for
+  good, and in an ordinary file the layout down to the place was all made
+  again (60,000 lines opened at line 59,000: 2.3 s of the main thread
+  against 0.9 s with the width unchanged; the same as unchanged now).
+  large_file checks four such jumps, their cost against a baseline from the
+  same run, and that large-file mode still lays out none of the text but the
+  top and the place. The test lane's 14 points still come later, from its
+  own look at the text (TestGutter.h).
 - **Brackets**: the bracket by the caret (the one before first) and its partner
   get boxes in `editor.bracket-match`; strings and comments skipped by the
   highlighter's tokens within 20,000 units; nothing lexed unless a bracket
@@ -755,7 +770,7 @@ text is in place in its section.
 
 - The editor's text view (Mac): **Traps**: turning `allowsNonContiguousLayout` off throws all layout away (0.7 s to lay out to the middle again), so the flag stays on until the tab leaves (`displaySourceEditable` and `makeEditorReadOnly` set it per tab).
 - The editor's text view (Mac): **Trap: a Markdown page's text blocks outlive it** (2026-11-07).
-- The editor's text view (Mac): Traps: NSScrollView lays a ruler out as a content inset of a clip view that still spans the width, so `PanelScrollView tile` subtracts the insets; never change `ruleThickness` inside a storage edit (tile asked for text that was gone and threw), so it changes on the next run-loop turn.
+- The editor's text view (Mac): Traps: NSScrollView lays a ruler out as a content inset of a clip view that still spans the width, so `PanelScrollView tile` subtracts the insets; never change `ruleThickness` inside a storage edit (tile asked for text that was gone and threw), so an edit changes it on the next run-loop turn, and a whole new text settles it before anything is laid out or placed (`settleThickness`): a jump in the showing turn was laid out at the narrower width and moved after.
 - The editor's text view (Mac): **Trap: word wrap stays as set**, unlike VS Code: a TextKit view that does not wrap lays out all of its text in `sizeToFit` to learn its width (5.5 s for 25 MB, nine tenths of it there).
 - The editor's text view (Mac): Word wrap, wrapped lines keep their indentation: **trap**, a container that says otherwise loses non-contiguous layout (laying out near the end of 100,000 lines took 3 s, not 3 ms), and TextKit asks a simple one for every line's rect anyway.
 - The editor's text view (Mac): Word wrap, rows of code end where code breaks: **Trap**: TextKit breaks only at Unicode's line breaks, none of which is inside `self.accounts.insert(id,`; a row narrower than such a run cut it where its room ran out ("self.account", then "s"), and a line whose indentation came first left a row of indentation alone.

@@ -3,8 +3,11 @@
 // 25 MB file opens plain, unfolded and kept from the language servers,
 // with the status bar's note, and typing in it stays under the
 // keystroke suite's bounds; a 300,001-line file counts as large too, and the
-// note's click turns everything on for that tab; the setting turned off
-// opens it as any file; a file over 50 MB asks before it is read; lines
+// note's click turns everything on for that tab; a 300,001-line file
+// opened and placed far down in one turn (Go to Line, a terminal link, the
+// tab's own place, Go Back) keeps the line where the jump put it once the
+// line numbers widen, and opening with the numbers widening costs what it
+// does with them kept; the setting turned off opens it as any file; a file over 50 MB asks before it is read; lines
 // appended to a large log on show come into its tab at once. Then the
 // lexer's limits in an ordinary file: a 5,000,000-character line stays plain
 // and a keystroke in it is cheap, and a file with old Mac breaks colors as
@@ -17,6 +20,7 @@
 #import "FindWidget.h"
 #import "PieceString.h"
 #import "SourceStorage.h"
+#import "Terminal.h"
 #include <mach/mach.h>
 #include <mach/mach_time.h>
 #include <fcntl.h>
@@ -427,6 +431,208 @@ MC_GUI_SUITE(large_file) {
         GCHECK([c closeTab:Active(c) prompt:NO]);
         NSTextField *note = [c valueForKey:@"largeFileNote"];
         GCHECK(note.hidden);
+    });
+
+    // A large file opened and placed far down in one turn, by the paths
+    // that do it: Go to Line on a file just opened, a terminal link
+    // file:line, a tab shown again at its own place, and Go Back. Each
+    // comes from a small file, whose line numbers are three digits wide;
+    // 300,001 lines need six. The width used to change on the turn after
+    // the text went in (Gutter's updateThicknessLater): with non-contiguous
+    // layout the narrower text's estimates moved the line from where the
+    // jump had put it, and the last line of the file below the pane
+    // (editor_links found it). Now the width is the text's before anything
+    // places it (MCLineGutter settleThickness).
+    NSString *smallFile = [dir stringByAppendingPathComponent:@"small.py"];
+    NSString *jump = [dir stringByAppendingPathComponent:@"jump300k.log"];
+    __block CGFloat narrowGutter = 0, placedAt = 0;
+    __block NSUInteger jumpTarget = 0;
+    // The start of 1-based line `n` of the jump file, whose lines are all
+    // "line NNNNNN of the log\n" (23 characters), the last with no break.
+    NSUInteger (^lineStart)(NSUInteger) = ^NSUInteger(NSUInteger n) { return (n - 1) * 23; };
+    // The line fragment of the jump's line, in the view.
+    NSRect (^jumpLineRect)(void) = ^NSRect {
+        NSLayoutManager *lm = tv.layoutManager;
+        const NSUInteger g = [lm glyphIndexForCharacterAtIndex:jumpTarget];
+        return NSOffsetRect([lm lineFragmentRectForGlyphAtIndex:g effectiveRange:NULL],
+                            tv.textContainerOrigin.x, tv.textContainerOrigin.y);
+    };
+    // Where the jump put its line, from the top of the pane, in its own turn.
+    void (^placed)(NSUInteger) = ^(NSUInteger line) {
+        jumpTarget = lineStart(line);
+        GCHECK(NSEqualRanges(tv.selectedRange, NSMakeRange(jumpTarget, 0)));
+        GCHECK(c.gutter.ruleThickness > narrowGutter);   // already the text's width
+        placedAt = NSMinY(jumpLineRect()) - NSMinY(tv.visibleRect);
+    };
+    // The jump's line, once the gutter is settled and the pane drawn: still
+    // where the jump put it, whole in the pane, the caret on it.
+    void (^stillPlaced)(NSString *) = ^(NSString *how) {
+        [c.window displayIfNeeded];
+        const NSRect line = jumpLineRect();
+        const CGFloat at = NSMinY(line) - NSMinY(tv.visibleRect);
+        MCGuiNote(@"%@: its line %.0f points down the pane (put at %.0f), the line %@ in the pane "
+                  @"%@, the gutter %.0f (%.0f for the small file)", how, at, placedAt,
+                  NSStringFromRect(line), NSStringFromRect(tv.visibleRect), c.gutter.ruleThickness,
+                  narrowGutter);
+        GCHECK([c.currentPath isEqualToString:jump]);
+        GCHECK(NSEqualRanges(tv.selectedRange, NSMakeRange(jumpTarget, 0)));
+        GCHECK(fabs(at - placedAt) <= 1);
+        GCHECK(NSContainsRect(tv.visibleRect, line));
+    };
+    // The gutter is settled once its width stops changing.
+    NSInteger (^gutterWidth)(void) = ^NSInteger { return (NSInteger)c.gutter.ruleThickness; };
+    MCGuiStep(@"Go to Line to the last line of a 300,001-line file in the turn it opens", ^{
+        NSMutableString *py = [NSMutableString string];
+        for (int i = 0; i < 20; i++) [py appendFormat:@"x_%d = %d\n", i, i];
+        MCGuiWriteFile(smallFile, py);
+        NSMutableString *s = [NSMutableString stringWithCapacity:300001 * 23];
+        for (int i = 1; i <= 300001; i++) [s appendFormat:@"line %06d of the log\n", i];
+        [s deleteCharactersInRange:NSMakeRange(s.length - 1, 1)];
+        MCGuiWriteFile(jump, s);
+        GCHECK([c showFile:smallFile]);
+        narrowGutter = c.gutter.ruleThickness;
+        GCHECK([c showFile:jump]);
+        GCHECK(Active(c).largeFile && [c largeFileFeaturesOff]);
+        [c goToLine:300001 column:0];
+        placed(300001);
+    });
+    MCGuiWaitQuiet(@"the gutter settles", 0.3, 5, gutterWidth);
+    MCGuiStep(@"its line stays on show", ^{ stillPlaced(@"Go to Line"); });
+    // Each from the small file, its narrower numbers settled.
+    void (^smallFirst)(void) = ^{
+        MCGuiStep(@"the small file on show", ^{ GCHECK([c showFile:smallFile]); });
+        MCGuiWaitQuiet(@"the gutter settles", 0.3, 5, gutterWidth);
+        MCGuiStep(@"its numbers are narrower", ^{ GCHECK(c.gutter.ruleThickness == narrowGutter); });
+    };
+    smallFirst();
+    MCGuiStep(@"a terminal link file:line to it from a small file", ^{
+        MCTermLink *link = [MCTermLink new];
+        link.target = jump;
+        link.line = 299990;
+        [c openTerminalLink:link];
+        placed(299990);
+    });
+    MCGuiWaitQuiet(@"the gutter settles", 0.3, 5, gutterWidth);
+    MCGuiStep(@"its line stays on show", ^{ stillPlaced(@"a terminal link"); });
+    smallFirst();
+    MCGuiStep(@"its tab shown again from a small file, at its own place", ^{
+        GCHECK([c showFile:jump]);
+        placed(299990);
+    });
+    MCGuiWaitQuiet(@"the gutter settles", 0.3, 5, gutterWidth);
+    MCGuiStep(@"its place stays on show", ^{ stillPlaced(@"the tab shown again"); });
+    MCGuiStep(@"the place Go Back comes back to, then the small file", ^{
+        [c goToLine:300001 column:0];
+        [c.navigator jump:^{ GCHECK([c showFile:smallFile]); }];
+    });
+    MCGuiWaitQuiet(@"the gutter settles", 0.3, 5, gutterWidth);
+    MCGuiStep(@"Go Back to it from the small file", ^{
+        GCHECK(c.gutter.ruleThickness == narrowGutter);
+        [c.navigator goBack];
+        placed(300001);
+    });
+    MCGuiWaitQuiet(@"the gutter settles", 0.3, 5, gutterWidth);
+    MCGuiStep(@"its place stays on show", ^{ stillPlaced(@"Go Back"); });
+    // What settling the width in the showing turn costs: a file opened and
+    // placed far down from the small file (the numbers widen) against the
+    // same from a file as wide (they do not), each a new tab, on this
+    // thread in this run. Before, the width changed a turn later and the
+    // layout to the place was made again at the new width; now the text is
+    // laid out once, so the widening open costs about the baseline. In
+    // large-file mode nothing lays out the whole text.
+    NSArray<NSString *> *(^copies)(NSString *, NSString *, int, int) =
+        ^NSArray<NSString *> *(NSString *stem, NSString *format, int lines, int count) {
+        NSMutableString *s = [NSMutableString string];
+        for (int i = 1; i <= lines; i++) [s appendFormat:format, i];
+        NSMutableArray<NSString *> *paths = [NSMutableArray array];
+        for (int k = 0; k < count; k++) {
+            NSString *path = [dir stringByAppendingPathComponent:
+                                      [NSString stringWithFormat:@"%@-%d.txt", stem, k]];
+            MCGuiWriteFile(path, s);
+            [paths addObject:path];
+        }
+        return paths;
+    };
+    __block NSArray<NSString *> *sized = nil;
+    __block double baseMs = 0, baseAfter = 0, stepCpu = 0;
+    // Opens `path` (a new tab) and goes to `line`, drawn: its main-thread CPU.
+    double (^openAndJump)(NSString *, int) = ^double(NSString *path, int line) {
+        const double c0 = MCGuiThreadCpuMs();
+        GCHECK([c showFile:path]);
+        [c goToLine:line column:0];
+        [c.window displayIfNeeded];
+        return MCGuiThreadCpuMs() - c0;
+    };
+    struct Sized { NSString *what, *stem, *format; int lines, line; BOOL large; };
+    for (const Sized &z : {Sized{@"60,000 lines (not large)", @"normal60k", @"line %06d of the code\n",
+                                 60000, 59000, NO},
+                           Sized{@"300,001 lines (large-file mode)", @"large300k",
+                                 @"line %06d of the log\n", 300001, 290000, YES}}) {
+        NSString *what = z.what, *stem = z.stem, *format = z.format;
+        const int lines = z.lines, line = z.line;
+        const BOOL large = z.large;
+        MCGuiStep([NSString stringWithFormat:@"%@: one file on show, its numbers settled", what], ^{
+            sized = copies(stem, format, lines, 3);
+            GCHECK([c showFile:sized[0]]);
+        });
+        MCGuiWaitQuiet(@"the gutter settles", 0.3, 5, gutterWidth);
+        MCGuiStep([NSString stringWithFormat:@"%@: another opened and placed, the width kept", what], ^{
+            const CGFloat wide = c.gutter.ruleThickness;
+            stepCpu = MCGuiThreadCpuMs();
+            baseMs = openAndJump(sized[1], line);
+            GCHECK(c.gutter.ruleThickness == wide);
+            GCHECK(Active(c).largeFile == large);
+        });
+        MCGuiWaitQuiet(@"the gutter settles", 0.3, 5, gutterWidth);
+        MCGuiStep([NSString stringWithFormat:@"%@: the small file on show", what], ^{
+            baseAfter = MCGuiThreadCpuMs() - stepCpu;
+            MCGuiNote(@"%@ opened at line %d, the width kept: %.1f ms of CPU in the turn, %.1f "
+                      @"with the turns after", what, line, baseMs, baseAfter);
+            GCHECK([c showFile:smallFile]);
+        });
+        MCGuiWaitQuiet(@"the gutter settles", 0.3, 5, gutterWidth);
+        __block double ms = 0;
+        MCGuiStep([NSString stringWithFormat:@"%@: a third opened and placed, the numbers widening", what], ^{
+            GCHECK(c.gutter.ruleThickness == narrowGutter);
+            stepCpu = MCGuiThreadCpuMs();
+            ms = openAndJump(sized[2], line);
+            GCHECK(c.gutter.ruleThickness > narrowGutter);
+            NSLayoutManager *lm = tv.layoutManager;
+            if (large) {
+                // Laid out at the top and around the place, never all of it.
+                GCHECK(lm.hasNonContiguousLayout);
+                GCHECK(lm.firstUnlaidCharacterIndex < tv.string.length);
+            }
+        });
+        MCGuiWaitQuiet(@"the gutter settles", 0.3, 5, gutterWidth);
+        MCGuiStep([NSString stringWithFormat:@"%@: as cheap as with the width kept", what], ^{
+            const double after = MCGuiThreadCpuMs() - stepCpu;
+            MCGuiNote(@"%@ opened at line %d from the small file: %.1f ms of CPU in the turn, %.1f "
+                      @"with the turns after (%.1f and %.1f with the width kept)", what, line, ms,
+                      after, baseMs, baseAfter);
+            // Measured 2026-12-21 at 60,000 lines: 560 against 545 in the
+            // turn, 600 against 590 with the turns after; before, the width
+            // changed a turn later and laid the text out to the place again,
+            // 2,260 against 940. At 300,001 lines in large-file mode about
+            // the same either way (130 and 135).
+            GCHECK_TIME(ms, baseMs * 1.5 + 10,
+                        ([NSString stringWithFormat:@"%@ opened and placed, the numbers widening", what]));
+            GCHECK_TIME(after, baseAfter * 1.5 + 20,
+                        ([NSString stringWithFormat:@"%@ opened and placed, the numbers widening, "
+                                                    @"with the turns after", what]));
+            for (int k = 0; k < 3; k++) {
+                GCHECK([c showFile:sized[k]]);
+                GCHECK([c closeTab:Active(c) prompt:NO]);
+                unlink(sized[k].fileSystemRepresentation);
+            }
+        });
+    }
+    MCGuiStep(@"the jump file's tab closes", ^{
+        GCHECK([c showFile:jump]);
+        GCHECK([c closeTab:Active(c) prompt:NO]);
+        GCHECK([c showFile:smallFile]);
+        GCHECK([c closeTab:Active(c) prompt:NO]);
+        unlink(jump.fileSystemRepresentation);
     });
 
     MCGuiStep(@"editor.large-file-optimizations = off opens it as any file", ^{
