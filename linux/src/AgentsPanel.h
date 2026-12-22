@@ -41,6 +41,18 @@ public:
     // The harness agent.harness resolves to: whose folder the empty panel's
     // note names (Antigravity's sessions show beside Claude Code's).
     std::function<AgentHarness::Kind()> harness;
+    // The Antigravity Conversation pane (ConversationPane.h): whether a
+    // session's row offers Open in Conversation (a session of the harness
+    // the pane talks to, in a window that may have the pane), whether this
+    // window's pane has that session already (Show Conversation), and the
+    // choice. The item is off while the session is at work elsewhere.
+    std::function<bool(const std::string& agent)> canOpenInConversation;
+    std::function<bool(const std::string& sessionId)> conversationHas;
+    std::function<void(const std::string& sessionId, const std::string& title, const std::string& cwd)>
+        onOpenInConversation;
+    // The tree's compact age of `then` ("5m", "2h", "3 Mar"), for the past
+    // conversations' list.
+    static std::string ageText(double then, double now);
     // A session's folder as its list has it ("" for none): for a transcript
     // whose lines name none (Antigravity's), its Evidence page's folder.
     std::string folderOf(const std::string& transcript) const;
@@ -54,6 +66,7 @@ public:
         enum Kind { Session, Group, File } kind = Session;
         int depth = 0;
         std::string text, detail, tooltip, key, path, sessionId, worktree, scratchpad;
+        std::string agent, cwd, title;   // a session's harness ("" for Claude Code's), folder and title
         bool running = false, exists = true, expanded = false;
     };
     std::vector<RowInfo> rows() const { return rows_; }

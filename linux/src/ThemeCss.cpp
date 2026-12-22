@@ -573,6 +573,23 @@ std::string stylesheet(const Settings& s) {
     css += "button.minicode-conversation-allow { background-image: none; background-color: #2E7D4F;"
            " color: #FFFFFF; }";
     css += "button.minicode-conversation-allow:disabled { opacity: 0.5; }";
+    // What goes with the next message, the list of @ and /, and the pickers
+    // under the box (ConversationContext.h, ConversationModes.h).
+    css += ".minicode-conversation-chips { padding: 6px 10px 0 10px; }";
+    css += ".minicode-conversation-chip { border-radius: 4px; background-color: alpha(" + fg(Surface::Browser) +
+           ", 0.08); }";
+    css += ".minicode-conversation-chip button { padding: 1px 4px; min-height: 0; min-width: 0; }";
+    css += ".minicode-conversation-chip-problem { box-shadow: inset 0 0 0 1px alpha(#E8A33D, 0.7); }";
+    css += ".minicode-conversation-list { margin: 6px 10px 0 10px; border: 1px solid " +
+           std::string(dark ? "#3C3C3C" : "#C8C8C8") + "; border-radius: 5px; background-color: " +
+           bg(Surface::Editor) + "; }";
+    css += ".minicode-conversation-list list, .minicode-conversation-list row { background-color: transparent; color: " +
+           fg(Surface::Editor) + "; }";
+    css += ".minicode-conversation-list row:selected { background-color: alpha(#007ACC, 0.35); }";
+    css += ".minicode-conversation-modes-row { padding: 0 6px 6px 6px; }";
+    css += ".minicode-conversation-picker { padding: 1px 6px; min-height: 0; font-size: 0.92em; color: alpha(" +
+           fg(Surface::Browser) + ", 0.75); }";
+    css += ".minicode-conversation-picker.minicode-conversation-standout { color: #E8A33D; }";
 
     // Pane dividers. GTK's default is a hairline in the desktop theme's color:
     // invisible against dark chrome, and a poor drag target. 4px in the divider

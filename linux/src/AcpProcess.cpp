@@ -1,6 +1,7 @@
 // AcpProcess.cpp — see AcpProcess.h.
 #include "AcpProcess.h"
 
+#include "AntigravityGrants.h"
 #include "EnvLock.h"
 #include "Lsp.h"   // LspSearchDirs
 
@@ -9,6 +10,8 @@
 #include <glib-unix.h>
 
 #include <cerrno>
+#include <climits>
+#include <cstdlib>
 #include <csignal>
 #include <cstring>
 
@@ -43,6 +46,20 @@ void quietSigpipe() {
 
 }  // namespace
 
+std::string AcpProcess::temporaryFolder() {
+    // As start() passes the environment on: TMPDIR as it is.
+    std::string tmp;
+    {
+        EnvLock::EnvRead env;
+        const char* t = g_getenv("TMPDIR");
+        tmp = t ? t : "";
+    }
+    const std::string grant = AntigravityGrants::tempGrant(tmp);
+    char real[PATH_MAX];
+    if (realpath(grant.c_str(), real)) return real;
+    return grant.empty() ? "/tmp" : grant;
+}
+
 std::shared_ptr<AcpProcess> AcpProcess::start(const std::string& line, const std::string& folder,
                                                std::string* why) {
     std::shared_ptr<AcpProcess> p(new AcpProcess());
@@ -65,6 +82,10 @@ std::shared_ptr<AcpProcess> AcpProcess::start(const std::string& line, const std
     }
     g_subprocess_launcher_set_cwd(l, cwd.c_str());
     g_subprocess_launcher_setenv(l, "NO_COLOR", "1", TRUE);
+    // A mutible started from a mutible terminal has that terminal's names:
+    // the agent is not in a terminal of this one (the Mac's MCAcpProcess).
+    for (const char* name : {"MUTIBLE_TERMINAL_ID", "MUTIBLE_PID", "MUTIBLE_NONCE"})
+        g_subprocess_launcher_unsetenv(l, name);
     if (!path.empty()) g_subprocess_launcher_setenv(l, "PATH", path.c_str(), TRUE);
     g_subprocess_launcher_set_child_setup(l, childSetup, nullptr, nullptr);
     // A login shell, so the PATH the user's profile sets finds the agent;

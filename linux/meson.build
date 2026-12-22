@@ -398,11 +398,15 @@ gui_sources = [
   'src/AgentNotes.cpp',
   'src/InlineAgentBar.cpp',
   # The Antigravity Conversation pane: the agent's ACP process, the session
-  # over the core's Acp::Pane, the pane and its permission requests.
+  # over the core's Acp::Pane, the pane and its permission requests; what
+  # goes with a message, the mode pickers, and agy's settings.json watched.
   'src/AcpProcess.cpp',
   'src/ConversationSession.cpp',
   'src/ConversationPane.cpp',
   'src/ConversationAsk.cpp',
+  'src/ConversationContext.cpp',
+  'src/ConversationModes.cpp',
+  'src/AntigravitySettingsWatch.cpp',
   'src/TerminalAttention.cpp',
   'src/TreeGitColors.cpp',
   'src/GitDirWatch.cpp',

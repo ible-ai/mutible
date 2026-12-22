@@ -134,6 +134,11 @@ void MCGuiOpenWindow(const std::string& folder);
 // brings its windows back (the Mac's openWindowAtPath:restoring:).
 std::string MCGuiWindowRecord(GtkWindow* window);
 void MCGuiOpenWindowRestoring(const std::string& folder, const std::string& record);
+// A window's Antigravity Conversation (ConversationPane.h): its number on
+// the attention board (Attention::kFirstPane and up; 0 before the pane was
+// made), and the session its record names ("" for none).
+int MCGuiConversationNumber(GtkWindow* window);
+std::string MCGuiConversationRecordId(GtkWindow* window);
 // What `mutible <args...>` does in the running app (args without argv[0]);
 // what it would print for the terminal is appended to `*errors`.
 void MCGuiCommandLine(const std::vector<std::string>& args, const std::string& cwd,

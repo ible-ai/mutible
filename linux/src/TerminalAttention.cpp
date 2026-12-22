@@ -35,6 +35,28 @@ bool apply(int terminal, const Json& args, std::string* error) {
     return true;
 }
 
+int takePaneNumber() {
+    static int next = Attention::kFirstPane;
+    return next++;
+}
+
+void pane(int number, Attention::Mark state, const std::string& message, const std::string& sessionId,
+          const std::string& cwd) {
+    if (!number) return;
+    Attention::Session s;
+    s.sessionId = sessionId;
+    s.cwd = cwd;
+    if (gBoard.pane(number, state, message, s, now())) changed();
+}
+
+void paneSeen(int number) {
+    if (number && gBoard.seen(number)) changed();
+}
+
+void paneClosed(int number) {
+    if (number && gBoard.forget(number)) changed();
+}
+
 void typed(int terminal) {
     if (gBoard.typed(terminal)) changed();
 }

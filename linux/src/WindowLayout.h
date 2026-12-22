@@ -92,11 +92,24 @@ public:
     void setConversationPane(GtkWidget* pane);
     void showConversation();
     void hideConversation();
+    // Wanted again after a restart, under a browser that came back on show
+    // too: it shows when the browser goes.
+    void wantConversation() {
+        if (!conversation_) return;
+        conversationWanted_ = true;
+        apply();
+    }
     // On show: wanted, and no browser over it.
     bool conversationShown() const {
         return conversation_ && conversationWanted_ && !(browser_ && state_.browserVisible);
     }
     bool conversationWanted() const { return conversationWanted_; }
+    // Its width, a fraction of the side's, kept with the window's session.
+    double conversationFraction() const { return state_.conversationFraction; }
+    void setConversationFraction(double f) {
+        state_.conversationFraction = f;
+        if (conversationShown()) apply();
+    }
     GtkWidget* conversationPane() const { return conversation_; }
     // The right side opened again if it was dragged or collapsed shut.
     void showRightArea();

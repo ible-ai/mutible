@@ -258,8 +258,15 @@ MC_GUI_SUITE(keys) {
             }
             onMenus++;
             GCHECK(c && byAction.count(a.action));
+            // The conversation's item says what it needs while another
+            // harness is set (relabelConversationMenu, as the Mac's menu).
+            const std::string needs = a.action == std::string("win.conversation") &&
+                                              g_str_has_suffix(byAction[a.action].c_str(),
+                                                               " (needs agent.harness = antigravity)")
+                                          ? " (needs agent.harness = antigravity)"
+                                          : "";
             if (c && byAction.count(a.action))
-                GCHECK_EQ_STR(byAction[a.action], Commands::titleOf(*c, Commands::Platform::Linux));
+                GCHECK_EQ_STR(byAction[a.action], Commands::titleOf(*c, Commands::Platform::Linux) + needs);
         }
         GCHECK(items.size() == onMenus);
         // Linux's words and places: Quit in File, Settings in Edit, and no

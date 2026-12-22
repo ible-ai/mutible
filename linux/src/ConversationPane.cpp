@@ -1,6 +1,8 @@
 // ConversationPane.cpp — see ConversationPane.h.
 #include "ConversationPane.h"
 
+#include "ConversationContext.h"
+#include "ConversationModes.h"
 #include "ConversationSession.h"
 #include "Markdown.h"
 
@@ -73,6 +75,7 @@ ConversationPane::ConversationPane(ConversationSession* session, Host host)
 ConversationPane::~ConversationPane() {
     *alive_ = false;
     if (drawTimer_) g_source_remove(drawTimer_);
+    if (session_) session_->hasDraft = nullptr;
     if (askBar_ && gtk_widget_get_parent(askBar_)) gtk_box_remove(GTK_BOX(askSlot_), askBar_);
     g_object_unref(root_);
 }
@@ -111,8 +114,33 @@ void ConversationPane::build() {
     gtk_menu_button_set_icon_name(GTK_MENU_BUTTON(menu_), "view-more-symbolic");
     gtk_widget_add_css_class(menu_, "flat");
     GtkWidget* popover = gtk_popover_new();
+    GtkWidget* menuBox = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    auto menuItem = [&](const char* text, const char* tip, void (*act)(GtkButton*, gpointer)) {
+        GtkWidget* b = gtk_button_new_with_label(text);
+        gtk_widget_add_css_class(b, "flat");
+        if (GtkWidget* l = gtk_button_get_child(GTK_BUTTON(b))) gtk_label_set_xalign(GTK_LABEL(l), 0);
+        if (tip) gtk_widget_set_tooltip_text(b, tip);
+        g_signal_connect(b, "clicked", G_CALLBACK(act), this);
+        gtk_box_append(GTK_BOX(menuBox), b);
+        return b;
+    };
+    newChat_ = menuItem("New Conversation", nullptr, +[](GtkButton* b, gpointer p) {
+        ConversationPane* self = static_cast<ConversationPane*>(p);
+        if (GtkWidget* pop = gtk_widget_get_ancestor(GTK_WIDGET(b), GTK_TYPE_POPOVER))
+            gtk_popover_popdown(GTK_POPOVER(pop));
+        if (self->host_.newConversation) self->host_.newConversation();
+    });
+    past_ = menuItem("Open Past Conversation…", nullptr, +[](GtkButton* b, gpointer p) {
+        ConversationPane* self = static_cast<ConversationPane*>(p);
+        if (GtkWidget* pop = gtk_widget_get_ancestor(GTK_WIDGET(b), GTK_TYPE_POPOVER))
+            gtk_popover_popdown(GTK_POPOVER(pop));
+        if (self->host_.openPast) self->host_.openPast();
+    });
+    stopSeparator_ = gtk_separator_new(GTK_ORIENTATION_HORIZONTAL);
+    gtk_box_append(GTK_BOX(menuBox), stopSeparator_);
     stopAgent_ = gtk_button_new_with_label("Stop Antigravity");
     gtk_widget_add_css_class(stopAgent_, "flat");
+    if (GtkWidget* l = gtk_button_get_child(GTK_BUTTON(stopAgent_))) gtk_label_set_xalign(GTK_LABEL(l), 0);
     gtk_widget_set_tooltip_text(stopAgent_,
                                 "End its process. The conversation stays, and the next message starts it again.");
     g_signal_connect(stopAgent_, "clicked", G_CALLBACK(+[](GtkButton* b, gpointer p) {
@@ -122,7 +150,8 @@ void ConversationPane::build() {
         self->session_->stop();
         self->redraw();
     }), this);
-    gtk_popover_set_child(GTK_POPOVER(popover), stopAgent_);
+    gtk_box_append(GTK_BOX(menuBox), stopAgent_);
+    gtk_popover_set_child(GTK_POPOVER(popover), menuBox);
     gtk_menu_button_set_popover(GTK_MENU_BUTTON(menu_), popover);
     for (GtkWidget* w : {name_, title_, meter_, start_, menu_}) gtk_box_append(GTK_BOX(header), w);
     gtk_box_append(GTK_BOX(root_), header);
@@ -234,16 +263,101 @@ void ConversationPane::build() {
     }), this);
     gtk_box_append(GTK_BOX(composerRow_), overlay);
     gtk_box_append(GTK_BOX(composerRow_), send_);
+    // What goes with the next message: the list of @ and /, the chips.
+    ConversationContext::Host ch;
+    ch.selection = host_.selection;
+    ch.textOf = host_.textOf;
+    ch.listsFolder = host_.listsFolder;
+    ch.recentFiles = host_.recentFiles;
+    ch.openLink = host_.openLink;
+    context_ = std::make_unique<ConversationContext>(session_, std::move(ch));
+    context_->setComposer(composer_);
+    gtk_box_append(GTK_BOX(root_), context_->listWidget());
+    gtk_box_append(GTK_BOX(root_), context_->chipsWidget());
     gtk_box_append(GTK_BOX(root_), composerRow_);
     askSlot_ = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     gtk_widget_add_css_class(askSlot_, "minicode-conversation-ask-slot");
     gtk_widget_set_visible(askSlot_, FALSE);
     gtk_box_append(GTK_BOX(root_), askSlot_);
+    // The mode and the other pickers, under the box.
+    modes_ = std::make_unique<ConversationModes>();
+    modes_->onPick = [this](const std::string& picker, const std::string& value) {
+        session_->pick(picker, value);
+        redraw();
+        focusComposer();
+    };
+    gtk_widget_add_css_class(modes_->widget(), "minicode-conversation-modes-row");
+    gtk_box_append(GTK_BOX(root_), modes_->widget());
+    session_->hasDraft = [this] { return hasDraft(); };
+
+    // Files, folders and pictures dropped anywhere on the pane, before a
+    // view in it takes them as text (the box would).
+    GtkDropTarget* drop = gtk_drop_target_new(G_TYPE_INVALID, GDK_ACTION_COPY);
+    GType types[] = {GDK_TYPE_FILE_LIST, GDK_TYPE_TEXTURE};
+    gtk_drop_target_set_gtypes(drop, types, G_N_ELEMENTS(types));
+    gtk_event_controller_set_propagation_phase(GTK_EVENT_CONTROLLER(drop), GTK_PHASE_CAPTURE);
+    g_signal_connect(drop, "drop", G_CALLBACK(+[](GtkDropTarget*, const GValue* v, double, double,
+                                                  gpointer p) -> gboolean {
+        ConversationPane* self = static_cast<ConversationPane*>(p);
+        if (G_VALUE_HOLDS(v, GDK_TYPE_FILE_LIST)) {
+            std::vector<std::string> paths;
+            for (GSList* l = static_cast<GSList*>(g_value_get_boxed(v)); l; l = l->next)
+                if (char* path = g_file_get_path(G_FILE(l->data))) {
+                    paths.push_back(path);
+                    g_free(path);
+                }
+            if (paths.empty()) return FALSE;
+            self->context_->takePaths(paths);
+            return TRUE;
+        }
+        if (G_VALUE_HOLDS(v, GDK_TYPE_TEXTURE)) {
+            GBytes* png = gdk_texture_save_to_png_bytes(GDK_TEXTURE(g_value_get_object(v)));
+            gsize len = 0;
+            const char* d = static_cast<const char*>(g_bytes_get_data(png, &len));
+            self->context_->takePicture(std::string(d ? d : "", d ? len : 0), "Dropped image");
+            g_bytes_unref(png);
+            return TRUE;
+        }
+        return FALSE;
+    }), this);
+    gtk_widget_add_controller(root_, GTK_EVENT_CONTROLLER(drop));
+    // A paste of files, or of a picture without text, is the chips'.
+    g_signal_connect(composer_, "paste-clipboard", G_CALLBACK(+[](GtkTextView* tv, gpointer p) {
+        ConversationPane* self = static_cast<ConversationPane*>(p);
+        if (self->context_->paste(gtk_widget_get_clipboard(GTK_WIDGET(tv))))
+            g_signal_stop_emission_by_name(tv, "paste-clipboard");
+    }), this);
+    // The box taking the keyboard wakes a conversation from before a
+    // restart; leaving it closes the list.
+    GtkEventController* focus = gtk_event_controller_focus_new();
+    g_signal_connect(focus, "enter", G_CALLBACK(+[](GtkEventControllerFocus*, gpointer p) {
+        static_cast<ConversationPane*>(p)->session_->wake();
+    }), this);
+    g_signal_connect(focus, "leave", G_CALLBACK(+[](GtkEventControllerFocus*, gpointer p) {
+        static_cast<ConversationPane*>(p)->context_->composerLeft();
+    }), this);
+    gtk_widget_add_controller(composer_, focus);
+    // The list's keys and Shift+Tab, before the box's own.
+    GtkEventController* first = gtk_event_controller_key_new();
+    gtk_event_controller_set_propagation_phase(first, GTK_PHASE_CAPTURE);
+    g_signal_connect(first, "key-pressed", G_CALLBACK(+[](GtkEventControllerKey*, guint keyval, guint,
+                                                           GdkModifierType state, gpointer p) -> gboolean {
+        ConversationPane* self = static_cast<ConversationPane*>(p);
+        return self->composerKey(keyval, (GdkModifierType)(state & gtk_accelerator_get_default_mod_mask()));
+    }), this);
+    gtk_widget_add_controller(composer_, first);
+    g_signal_connect(gtk_text_view_get_buffer(GTK_TEXT_VIEW(composer_)), "mark-set",
+                     G_CALLBACK(+[](GtkTextBuffer* b, const GtkTextIter*, GtkTextMark* mark, gpointer p) {
+                         if (mark == gtk_text_buffer_get_insert(b))
+                             static_cast<ConversationPane*>(p)->context_->composerChanged(false);
+                     }), this);
 
     g_signal_connect(gtk_text_view_get_buffer(GTK_TEXT_VIEW(composer_)), "changed",
                      G_CALLBACK(+[](GtkTextBuffer* b, gpointer p) {
                          ConversationPane* self = static_cast<ConversationPane*>(p);
                          gtk_widget_set_visible(self->placeholder_, gtk_text_buffer_get_char_count(b) == 0);
+                         self->session_->noteUse();   // the idle clock starts again
+                         self->context_->composerChanged(true);
                      }), this);
     // Return sends (while a turn runs it does nothing: Stop is the button);
     // Shift or Alt+Return adds a line; Escape clears.
@@ -346,6 +460,37 @@ bool ConversationPane::hasKeyboard() const {
     return focus && gtk_widget_get_mapped(root_) && (focus == root_ || gtk_widget_is_ancestor(focus, root_));
 }
 
+bool ConversationPane::hasDraft() const {
+    GtkTextBuffer* b = gtk_text_view_get_buffer(GTK_TEXT_VIEW(composer_));
+    GtkTextIter a, z;
+    gtk_text_buffer_get_bounds(b, &a, &z);
+    char* raw = gtk_text_buffer_get_text(b, &a, &z, FALSE);
+    bool words = false;
+    for (const char* c = raw; c && *c && !words; c++)
+        if (!g_ascii_isspace(*c)) words = true;
+    g_free(raw);
+    return words || context_->hasOwnChips();
+}
+
+// The box's keys before its own: the list's while it is open, and
+// Shift+Tab for the next mode (with no mode to go to, the keyboard moves
+// on as anywhere else).
+bool ConversationPane::composerKey(guint keyval, GdkModifierType mods) {
+    if (context_->takesKey(keyval, mods)) return true;
+    if ((keyval == GDK_KEY_ISO_Left_Tab || keyval == GDK_KEY_Tab) && mods == GDK_SHIFT_MASK) {
+        if (session_->cycleMode()) {
+            redraw();
+            return true;
+        }
+        bool modes = false;
+        for (const Acp::Picker& p : session_->model().pickers()) modes = modes || p.isMode;
+        if (!modes) return false;
+        gtk_widget_error_bell(composer_);
+        return true;
+    }
+    return false;
+}
+
 // ------------------------------------------------------------ drawing
 
 void ConversationPane::sessionChanged() {
@@ -373,7 +518,8 @@ void ConversationPane::drawHeader() {
     // One button says Stop, the turn's: stopping the agent is in the menu.
     gtk_widget_set_visible(start_, !running);
     gtk_widget_set_tooltip_text(start_, ("Start " + agent).c_str());
-    gtk_widget_set_visible(menu_, running);
+    gtk_widget_set_visible(stopAgent_, running);
+    gtk_widget_set_visible(stopSeparator_, running);
     gtk_button_set_label(GTK_BUTTON(stopAgent_), ("Stop " + agent).c_str());
     gtk_widget_set_tooltip_text(menu_, (agent + " menu").c_str());
     const bool turn = m.turnRunning() || !m.canSubmit();
@@ -425,6 +571,8 @@ void ConversationPane::redraw() {
     }
     ++redraws_;
     drawHeader();
+    modes_->show(session_->model().pickers());
+    context_->sessionChanged();
     update();
 }
 
@@ -801,7 +949,7 @@ void ConversationPane::send() {
     for (char c : text)
         if (!g_ascii_isspace(c)) blank = false;
     if (blank) return;
-    if (session_->submit(text)) {
+    if (context_->submit(text)) {
         gtk_text_buffer_set_text(cb, "", 0);
         redraw();
         scrollToEnd();   // to what was sent, wherever the reader was

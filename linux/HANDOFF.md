@@ -45,6 +45,12 @@ line here; the next release clears it.
   showed Yours with the home page, the agent's page loaded out of sight
   behind Agent; and View > New Browser Tab into such a pane makes one tab,
   not two (item 188).
+- GTK: the Antigravity Conversation pane's part two: chips for the
+  selection, `@` files, `/` commands, pasted and dropped pictures and
+  files, Alt+K; the mode and model pickers with Shift+Tab and the advance
+  warning; New Conversation, Open Past Conversation…, Open in
+  Conversation, and the pane back after a restart; the idle stop; the pane
+  on the attention board (item 191).
 
 ## Where it stands
 
@@ -10466,3 +10472,93 @@ models, the idle stop, the advance warning) comes later.
 - **Not verified here.** The real agy, the look in both themes, real
   keys and a held key on a real keyboard (BUILD-LINUX.md, "The
   Antigravity Conversation pane").
+
+### 191. The Antigravity Conversation pane, part two (December 2026)
+
+PARITY.md item 3.12, part two: what part one left of the Mac's pane, over
+the core as it is (`AcpContext`, `AcpModes`, `AntigravityGrants`,
+`AcpPane`'s sessions and `idleVerdict`, `TabSessions::Conversation`,
+`Attention::Board`'s panes).
+
+- **Context.** `ConversationContext.{h,cpp}` (the Mac's
+  ConversationContext.mm): an `Acp::Draft` drawn as chips in a flow box
+  above the box, each with its × and a tooltip, and a list under the
+  chips for `@` and `/`. The selection comes from main.cpp's
+  `conversationSelection` (the editor's buffer, `IdeLink::mentionLines`)
+  on every mark-set and change of the buffer on show
+  (`followConversationBuffer`), coalesced to an idle; the chips' text is
+  looked at 300 ms after an edit (`Acp::look` over `conversationTextOf`:
+  an unsaved tab in any window, else the disk). `@` lists the folder's
+  files on a GTask (`CommandPalette::listFiles`, `.gitignore` honored) and
+  ranks them with `CommandPalette::rankFiles`, recent files first; a pick
+  replaces the typed word with the file's name and a chip. `/` lists
+  `model().commands()`. A paste is caught in the composer's
+  "paste-clipboard": files first, then text (left to GTK), then a
+  texture, saved as PNG and named "Pasted image". The pane's drop target
+  takes a file list in the capture phase. `addPath` is the Mac's: a
+  folder is a Folder chip, a picture by its first bytes (or HEIC, TIFF,
+  BMP made PNG) goes as one within `Acp::imageRefused`'s limits, and
+  anything refused goes as a file with the reason under the chips.
+- **Alt+K.** `claude-code.insertAtMentioned` gets a Linux row (alt+k was
+  free in the dumped key table), titled Insert @-Mention in Conversation,
+  on the Edit menu: it adds the file, or its selected lines, and puts the
+  keyboard in the box, showing the pane first when it is hidden. With a
+  request on show the chip waits for the next message and the status bar
+  says so.
+- **Modes.** `ConversationModes.{h,cpp}` (the Mac's ConversationModes):
+  a GtkMenuButton for each of `model().pickers()`, "Mode: Default →
+  Plan" while a change is on its way, the model by its value alone, a
+  mode that does not ask in the warning color with ⚠ and the Mac's
+  tooltips; its popover lists the choices with ✓, ⚠ and their
+  descriptions. Shift+Tab in the box is `ConversationSession::cycleMode`,
+  sent after 350 ms of no further presses (`sendPicks`); a bell when
+  there are no modes. The last mode picked is kept per agent name in
+  `$XDG_STATE_HOME/mutible/conversation-modes.json`; the core uses it
+  only when the agent offers it.
+- **The advance warning.** `AntigravitySettingsWatch.{h,cpp}` (the Mac's
+  AntigravitySettingsWatch.mm): one GFileMonitor on the settings file and
+  one on the nearest of its folders that exists, re-read 150 ms after the
+  last event, compared by inode, size and mtime, at most 4 MB;
+  `homeMayHaveMoved` when the settings change agent.antigravity-home.
+  Each session listens and gives the pane `Acp::EditGrants` (the
+  temporary folder from `AcpProcess::temporaryFolder`, which the launcher
+  also gives agy, the settings folder, the home folder, the rules).
+- **Conversations.** New Conversation and Open Past Conversation… are
+  `workbench.action.chat.newChat` and `.history` (keyless, View menu and
+  the pane's … menu). The past list is the palette's pick mode, filled
+  when `session/list` answers; leaving asks with `Question` when
+  `switchWarning()` says something would be lost. The Agents panel's
+  session menu gains Open in Conversation, or Show Conversation when a
+  window has it, off while the session runs. `windowWithSession` keeps
+  a conversation to one window.
+- **Restore.** Persistence's Host gains `conversation` and
+  `recallConversation`: the record is read with the window's session and
+  put back once the window is up (`restoreConversation`), as the Mac's,
+  the pane on show if it was, its width, and `Acp::Pane::restore` with no
+  process until the composer takes the focus (`wake`).
+- **Idle stop.** `ConversationSession::idleCheck` over `Acp::idleVerdict`
+  with agent.conversation-idle-minutes, the pane's `canRest()` and the
+  box's draft; a GLib timeout armed for `checkAfter`; time on
+  CLOCK_BOOTTIME.
+- **The dots.** `TerminalAttention::pane` puts the pane on the board under
+  a number from `Attention::kFirstPane` up, from `model().news()` on each
+  change; looked at, its Done goes. The title's count, the Agents icon's
+  dot and Ctrl+Alt+W (now over each window's terminals, then its pane)
+  follow.
+- **Part one's gaps.** A link with a range selects lines `line` to
+  `endLine` (`openLink`'s new `endLine`); with another harness the View
+  menu item reads "Antigravity Conversation (needs agent.harness =
+  antigravity)" (`relabelConversationMenu`, on each settings change).
+- **Checks.** `acp` goes on after part one's requests: the selection's
+  chip, its ×, a chip's link selecting its range, Alt+K (hidden pane
+  too), `@` and `/` with their keys, a pasted picture and text beside one,
+  `takePaths` for a drop, a picture too large; the pickers, Shift+Tab,
+  Auto standing out, the remembered mode, settings.json followed; the
+  pane on the board and Ctrl+Alt+W, Leave and Cancel, the past list, Open
+  in Conversation, the window's record brought back with no agent until
+  the box is used; the idle stop with a turn and a draft; the menu label.
+  AppSeam gains `MCGuiConversationNumber` and `MCGuiConversationRecordId`.
+- **Not verified here.** No GTK on the Mac: the suite ran only in CI's
+  GTK4 job. A real drag from Files, a real paste from another app, the
+  popovers' look, and the real agy (BUILD-LINUX.md, "The Antigravity
+  Conversation pane").
