@@ -1265,6 +1265,12 @@ NSDictionary *MCLineColumn(NSString *s, NSUInteger index, MCLineGutter *gutter);
 - (BOOL)canOpenInConversation:(MCAgentWork *)session;
 - (void)openInConversation:(MCAgentWork *)session;
 - (void)layoutConversationIn:(NSRect)rect shown:(BOOL)shown;
+// The share of the width beside the editor of what the side slot holds:
+// the pane's own while it shows, else the browser's (browserFraction).
+// The bar between them sets the one on show (browserBarDraggedTo:).
+- (CGFloat)sideFraction;
+- (void)setSideFraction:(CGFloat)fraction;
+- (CGFloat)conversationFraction;   // the pane's, shown or not
 - (void)applyConversationColors;
 - (void)closeConversation;
 // A permission request waits and the pane, or the comparison it opened, has

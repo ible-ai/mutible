@@ -1259,4 +1259,168 @@ static void testAcpPaneSessions() {
         v.start();
         CHECK(v.count("session/new") == 2);
     }
+    GROUP("acp-pane:idle-verdict");
+    {
+        // agent.conversation-idle-minutes: 30 by default, fractions, 0 never.
+        CHECK(parseSettings("").conversationIdleMinutes() == 30);
+        CHECK(parseSettings("agent.conversation-idle-minutes = 0.5\n").conversationIdleMinutes() == 0.5);
+        CHECK(parseSettings("agent.conversation-idle-minutes = 0\n").conversationIdleMinutes() == 0);
+        for (const char *bad : {"-1", "soon", "10081"}) {
+            std::vector<SettingsError> errs;
+            Settings b = parseSettings(std::string("agent.conversation-idle-minutes = ") + bad + "\n",
+                                       &errs);
+            CHECK(errs.size() == 1 && b.conversationIdleMinutes() == 30);
+        }
+        // Never, not yet, now, and busy.
+        CHECK(!idleVerdict({0, 1e9, true, false}).stop && idleVerdict({0, 1e9, true, false}).checkAfter < 0);
+        CHECK(!idleVerdict({std::nan(""), 1e9, true, false}).stop);
+        IdleVerdict v = idleVerdict({30, 600, true, false});
+        CHECK(!v.stop && v.checkAfter == 1200);
+        v = idleVerdict({30, 1800, true, false});
+        CHECK(v.stop && v.checkAfter < 0);
+        v = idleVerdict({30, 4000, false, false});   // a turn, a request, a prompt on its way
+        CHECK(!v.stop && v.checkAfter == kIdleBusyRecheck);
+        v = idleVerdict({30, 4000, true, true});     // a message being written
+        CHECK(!v.stop && v.checkAfter == kIdleBusyRecheck);
+        v = idleVerdict({0.1, 7, false, false});     // fewer minutes than the recheck
+        CHECK(!v.stop && v.checkAfter == 6);
+        CHECK(idleSpan(30) == "30 minutes" && idleSpan(1) == "a minute" && idleSpan(0.5) == "30 seconds" &&
+              idleSpan(0.01) == "a second" && idleSpan(180) == "3 hours" && idleSpan(60.2) == "60 minutes");
+    }
+
+    GROUP("acp-pane:idle-stop");
+    {
+        // Nothing to do, stopped, said calmly, and going on with the next
+        // message in a new process (session/resume), the rows kept.
+        Talk t;
+        t.start();
+        CHECK(!t.pane.canRest());   // no session yet
+        t.answer("session/new", setupWith("s1", "default"));
+        CHECK(t.pane.canRest());
+        const uint64_t a0 = t.pane.activity();
+        CHECK(t.say("one") && !t.pane.canRest() && t.pane.activity() != a0);
+        CHECK(!t.pane.stoppingIdle(30));   // never during a turn
+        t.update("s1", Json::object({{"sessionUpdate", "agent_message_chunk"},
+                                     {"content", Json::object({{"type", "text"}, {"text", "Hi."}})}}));
+        const uint64_t a1 = t.pane.activity();
+        t.endTurn();
+        CHECK(t.pane.canRest() && t.pane.activity() != a1);
+        // A notification that changes no state is no use.
+        const uint64_t a2 = t.pane.activity();
+        t.update("s1", Json::object({{"sessionUpdate", "usage_update"}, {"used", 10}, {"size", 100}}));
+        CHECK(t.pane.activity() == a2);
+        const PaneNews news = t.pane.news();
+        CHECK(t.pane.stoppingIdle(30) && !t.pane.canRest() && !t.pane.stoppingIdle(30));
+        t.pane.exited(0, "");
+        CHECK(t.pane.state() == S::Resting && !t.pane.processRunning() && !t.pane.needsProcess());
+        CHECK(!t.pane.statusIsProblem());
+        CHECK(t.pane.status() == "Antigravity was stopped after 30 minutes with nothing to do, to save "
+                                 "memory. Your next message starts it again, and the conversation goes on.");
+        CHECK(t.pane.news() == news && t.pane.saved().id == "s1");
+        std::vector<PaneRow> rows = t.pane.rows();
+        CHECK(rows.size() == 2 && rows[0].text == "one" && rows[1].text == "Hi.");
+        CHECK(t.say("two") && t.pane.needsProcess());
+        t.start();
+        CHECK(t.count("session/resume") == 1 && t.last("session/resume")["params"]["sessionId"].asString() == "s1");
+        t.answer("session/resume", setupWith("s1", "default"));
+        CHECK(t.count("session/prompt") == 2 && t.pane.state() == S::Running && t.pane.status() == "Antigravity is working…");
+        t.endTurn();
+        rows = t.pane.rows();
+        CHECK(rows.size() == 3 && rows[0].text == "one" && rows[1].text == "Hi." && rows[2].text == "two");
+
+        // An agent without session/resume opens it with session/load.
+        Talk l;
+        l.start("{\"loadSession\":true}");
+        l.answer("session/new", setupWith("s1", "default"));
+        l.say("one");
+        l.endTurn();
+        CHECK(l.pane.stoppingIdle(0.5));
+        l.pane.exited(143, "");
+        CHECK(l.pane.status().find("after 30 seconds with nothing to do") != std::string::npos);
+        l.say("two");
+        l.start("{\"loadSession\":true}");
+        CHECK(l.count("session/load") == 1 && l.count("session/resume") == 0);
+
+        // A message sent while it ends waits for the next start, not into
+        // the process going.
+        Talk m;
+        m.start();
+        m.answer("session/new", setupWith("s1", "default"));
+        m.say("one");
+        m.endTurn();
+        CHECK(m.pane.stoppingIdle(30));
+        CHECK(m.say("late") && m.count("session/prompt") == 1 && !m.pane.needsProcess());
+        m.pane.exited(0, "");
+        CHECK(m.pane.state() == S::Resting && m.pane.needsProcess());
+        m.start();
+        m.answer("session/resume", setupWith("s1", "default"));
+        CHECK(m.count("session/prompt") == 2 && m.last("session/prompt")["params"]["prompt"][0]["text"].asString() == "late");
+
+        // The user's own Stop is still "stopped", and a message typed while
+        // it ends is not sent.
+        Talk u;
+        u.start();
+        u.answer("session/new", setupWith("s1", "default"));
+        u.pane.stopping();
+        CHECK(!u.pane.canRest());
+        u.say("late");
+        u.pane.exited(143, "");
+        CHECK(u.pane.state() == S::Stopped && u.count("session/prompt") == 0 && u.lastRow() == "Not sent.");
+    }
+
+    GROUP("acp-pane:idle-held");
+    {
+        // What holds it: a permission request, a denial's reason waiting, a
+        // prompt waiting for the session, a pick on its way, a list asked.
+        Talk t;
+        t.start();
+        CHECK(t.say("early") && !t.pane.canRest());   // waits for the session
+        t.answer("session/new", setupWith("s1", "default"));
+        CHECK(t.pane.state() == S::Running && !t.pane.canRest());
+        Json options = Json::array();
+        options.push(Json::object({{"optionId", "allow"}, {"name", "Allow"}, {"kind", "allow_once"}}));
+        options.push(Json::object({{"optionId", "deny"}, {"name", "Deny"}, {"kind", "reject_once"}}));
+        const uint64_t a0 = t.pane.activity();
+        t.take(t.pane.receive(
+            Json::object({{"jsonrpc", "2.0"},
+                          {"id", "1"},
+                          {"method", "session/request_permission"},
+                          {"params",
+                           Json::object({{"sessionId", "s1"},
+                                         {"toolCall", Json::object({{"toolCallId", "c1"}})},
+                                         {"options", options}})}})
+                .dump()));
+        CHECK(t.pane.asksWaiting() == 1 && t.pane.activity() != a0 && !t.pane.canRest());
+        Ask ask;
+        std::vector<std::string> send;
+        CHECK(t.pane.ask(&ask) && t.pane.answer(ask.id, "deny", "not that", send));
+        t.take(send);
+        CHECK(!t.pane.canRest());   // the turn, then its reason
+        t.endTurn();
+        CHECK(t.count("session/prompt") == 2 && !t.pane.canRest());   // the reason went
+        t.endTurn();
+        CHECK(t.pane.canRest());
+        send.clear();
+        CHECK(t.pane.pick("mode", "plan", send));
+        t.take(send);
+        CHECK(!t.pane.canRest() && !t.pane.stoppingIdle(30));
+        t.answer("session/set_mode", Json::object());
+        CHECK(t.pane.canRest());
+        send.clear();
+        t.pane.listPast(send);
+        t.take(send);
+        CHECK(!t.pane.canRest());
+        t.answer("session/list", Json::object({{"sessions", Json::array()}}));
+        CHECK(t.pane.canRest());
+        // Going to another conversation holds it until that one is ready.
+        send.clear();
+        t.pane.newConversation(send);
+        t.take(send);
+        CHECK(!t.pane.canRest());
+        t.answer("session/new", setupWith("s2", "default"));
+        // ...and the mode last picked, set before anything else.
+        CHECK(t.count("session/set_mode") == 2 && !t.pane.canRest());
+        t.answer("session/set_mode", Json::object());
+        CHECK(t.pane.canRest());
+    }
 }

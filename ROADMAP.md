@@ -79,8 +79,11 @@ says what each built and what is left.
   after a restart, and the dots from the client. Left there: agy calling
   mutible's own tools (decided: not yet), New Agent Task and Request a
   Change in the pane (they stay in the terminal until the pane has been
-  used for a while), stopping an agent that has long been idle, the pane's
-  own width, and the Linux app, whose core is shared. Worth a look: the
+  used for a while), and the Linux app, whose core is shared (its idle
+  stop is `Acp::idleVerdict`, and its width `RightArea`'s
+  `conversationFraction`). Done 2026-12-21: the agent stopped after
+  agent.conversation-idle-minutes (30) with nothing to do and resumed on
+  the next message, and the pane's own width, kept per window. Worth a look: the
   same protocol for the inline agent, which might give a read-only run
   that print mode does not.
 

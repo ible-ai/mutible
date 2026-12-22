@@ -34,5 +34,9 @@
     BOOL _conversationRecalled;      // read, and not put back yet
     NSInteger _conversationNumber;   // on the attention board (TerminalAttention.h); 0 until made
     BOOL _pastWanted;                // Open Past Conversation… waits for the agent's list
+    // The pane's own share of the width beside the editor, apart from the
+    // browser's (browserFraction): 0 until the bar is dragged while the pane
+    // shows, then kept with the window's session (sideFraction).
+    CGFloat _conversationFraction;
 }
 @end

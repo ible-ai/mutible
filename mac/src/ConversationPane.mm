@@ -547,8 +547,15 @@ static NSScrollView *MakeScroll(NSView *doc) {
                          inView:self];
 }
 
+- (BOOL)hasDraft {
+    return [_composer.string stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet]
+               .length > 0 ||
+           _context.hasOwnChips;
+}
+
 - (void)textDidChange:(NSNotification *)note {
     (void)note;
+    [self.session noteUse];   // the idle clock starts again
     _composer.needsDisplay = YES;
     self.needsLayout = YES;
     [_context composerChanged:YES];

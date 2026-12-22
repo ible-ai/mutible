@@ -589,7 +589,8 @@ static const CGFloat kSideSnapDistance = 16;   // bar this close to a side hides
     NSRect editorRect = topRect, browserRect = topRect;
     BOOL sideBySide = showEditor && showSide;
     if (sideBySide) {
-        CGFloat bw = round(W * self.browserFraction);
+        // The browser and the conversation pane each keep their own share.
+        CGFloat bw = round(W * [self sideFraction]);
         if (W >= 2 * kMinSideWidth)
             bw = MIN(MAX(bw, kMinSideWidth), W - kMinSideWidth);
         else
@@ -785,7 +786,7 @@ static const CGFloat kSideSnapDistance = 16;   // bar this close to a side hides
             else self.browserVisible = YES;
         }
         CGFloat bw = MIN(MAX(W - x, kMinSideWidth), MAX(kMinSideWidth, W - kMinSideWidth));
-        self.browserFraction = bw / W;
+        [self setSideFraction:bw / W];
     }
     [self relayoutRightArea];
     if (self.hintsVisible) [self updateHints];

@@ -50,6 +50,9 @@ NS_ASSUME_NONNULL_BEGIN
 // ---- from the pane
 // The message with the chips on show. NO when it was refused.
 - (BOOL)submit:(NSString *)text;
+// The user added chips of their own (a file, lines, a picture) that have
+// not gone yet.
+@property(nonatomic, readonly) BOOL hasOwnChips;
 // The box's text or caret changed (`typed`: the text did); its keys, before
 // the box has them.
 - (void)composerChanged:(BOOL)typed;

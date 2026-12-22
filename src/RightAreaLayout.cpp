@@ -140,7 +140,7 @@ Frames layout(const State &s, double W, double H, const Limits &lim, const Parts
     // same part of what there is.
     if (f.browserBar) {
         const double room = std::max(0.0, W - bar);
-        double bw = std::round(W * s.browserFraction);
+        double bw = std::round(W * sideFraction(s));
         if (room >= lim.minEditorWidth + lim.minBrowserWidth)
             bw = clampTo(bw, lim.minBrowserWidth, room - lim.minEditorWidth);
         else if (lim.minEditorWidth + lim.minBrowserWidth > 0)
@@ -198,6 +198,10 @@ void minimumSize(const State &s, const Limits &lim, const Minimums &m, double *w
     if (height) *height = h;
 }
 
+double sideFraction(const State &s) {
+    return s.sideIsConversation ? s.conversationFraction : s.browserFraction;
+}
+
 Hid dragBrowserBar(State &s, double x, double W, const Limits &lim, const Parts &parts) {
     if (W <= 0 || !parts.browser || maximizedNow(s, nullptr, parts)) return Hid::Nothing;
     if (x <= lim.snap) {
@@ -220,7 +224,7 @@ Hid dragBrowserBar(State &s, double x, double W, const Limits &lim, const Parts 
     const double room = W - lim.bar;
     const double bw = clampTo(W - x - lim.bar / 2, lim.minBrowserWidth,
                               std::max(lim.minBrowserWidth, room - lim.minEditorWidth));
-    s.browserFraction = bw / W;
+    (s.sideIsConversation ? s.conversationFraction : s.browserFraction) = bw / W;
     return Hid::Nothing;
 }
 

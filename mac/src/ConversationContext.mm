@@ -170,6 +170,10 @@ static const NSTimeInterval kLookAfter = 0.3;
     }
 }
 
+- (BOOL)hasOwnChips {
+    return !_draft.added().empty();
+}
+
 - (BOOL)submit:(NSString *)text {
     [self refresh];
     if (![_session submit:text chips:_draft.chips()]) return NO;

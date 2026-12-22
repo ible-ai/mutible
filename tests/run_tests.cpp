@@ -4132,8 +4132,9 @@ void testSettings() {
     // editor.detect-indentation with editor.tab-size.yaml and
     // editor.insert-spaces.go, and browser.open-in with
     // browser.open-in.drive and browser.open-in.place, and agent.harness,
-    // and agent.antigravity-home, and agent.conversation-sandbox.
-    CHECK(std::count(keys.begin(), keys.end(), '\n') == 172);
+    // and agent.antigravity-home, and agent.conversation-sandbox, and
+    // agent.conversation-idle-minutes.
+    CHECK(std::count(keys.begin(), keys.end(), '\n') == 173);
     {
         GROUP("settings:key-table");
         // Every key of the table is documented in the default file (a new

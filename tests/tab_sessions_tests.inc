@@ -135,10 +135,14 @@ static void testTabSessions() {
               back.at("/new").conversation.title == "Fix “it”" &&
               back.at("/new").conversation.cwd == "/work/tree" &&
               !back.at("/new").conversation.shown);
-        talked.conversation = {"", "", "", true};
+        talked.conversation = {"", "", "", true, 0.35};
         put(all, "/new", talked, 3003);
         back = decode(encode(all));
-        CHECK(back.count("/new") && back.at("/new").conversation.shown);
+        CHECK(back.count("/new") && back.at("/new").conversation.shown &&
+              back.at("/new").conversation.fraction == 0.35);
+        // Its own share of the width goes with it; one out of range is none.
+        CHECK(decode("{\"/x\":{\"tabs\":[],\"conversation\":{\"shown\":true,\"fraction\":1.5}}}")
+                  .at("/x").conversation.fraction == 0);
         talked.conversation.shown = false;
         CHECK(talked.empty());
         CHECK(decode("{\"/x\":{\"tabs\":[],\"conversation\":{\"id\":5,\"shown\":\"no\"}}}").empty());

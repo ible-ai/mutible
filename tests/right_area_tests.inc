@@ -212,6 +212,36 @@ void testRightArea() {
         CHECK(s.editorHidden == before.editorHidden && raNear(s.browserFraction, before.browserFraction));
     }
 
+    GROUP("rightarea:conversation-width");
+    {
+        // The conversation pane in the browser's place keeps a share of its
+        // own: a drag while it shows moves only its share, the browser
+        // shown in its place is at the browser's, and Maximize Pane and its
+        // end leave both as they were.
+        State s;
+        s.browserVisible = true;
+        s.sideIsConversation = true;
+        CHECK(dragBrowserBar(s, 500, 800, mac) == Hid::Nothing);
+        CHECK(raNear(s.conversationFraction, 0.375) && raNear(s.browserFraction, 0.5));
+        Frames f = layout(s, 800, 600, mac);
+        CHECK(raSame(f.browserRect, 500, 0, 300, 600));
+        s.sideIsConversation = false;
+        f = layout(s, 800, 600, mac);
+        CHECK(raSame(f.browserRect, 400, 0, 400, 600));
+        CHECK(dragBrowserBar(s, 600, 800, mac) == Hid::Nothing);
+        CHECK(raNear(s.browserFraction, 0.25) && raNear(s.conversationFraction, 0.375));
+        s.sideIsConversation = true;
+        CHECK(raNear(sideFraction(s), 0.375));
+        CHECK(toggleMaximized(s, Pane::Browser));
+        f = layout(s, 800, 600, mac);
+        CHECK(raSame(f.browserRect, 0, 0, 800, 600));
+        CHECK(dragBrowserBar(s, 100, 800, mac) == Hid::Nothing);   // no bar while maximized
+        CHECK(toggleMaximized(s, Pane::Browser) && !s.maximized);
+        f = layout(s, 800, 600, mac);
+        CHECK(raSame(f.browserRect, 500, 0, 300, 600));
+        CHECK(raNear(s.browserFraction, 0.25) && raNear(s.conversationFraction, 0.375));
+    }
+
     GROUP("rightarea:terminal-bar");
     {
         State s;

@@ -219,6 +219,9 @@ click elsewhere in the window cancels. Checked by `lsp_popups`.
   sleep. Not done: the GTK port (it builds the core, so the setting parses
   there and does nothing), and a settings change that restarts servers
   (a command changed) restarts a paused window's too.
+  The Antigravity Conversation pane's agent stops the same way
+  (`agent.conversation-idle-minutes`, `Acp::idleVerdict`;
+  `docs/notes/agents.md`, "Its idle stop and its own width").
 - **Shared servers** (2026-12-10, `lsp.share-servers`, on by default;
   `Lsp+Sharing.mm`, `LspSharedServer.mm`, core `LspSharing.cpp`,
   `lsp:share-*`, `make guitest SUITES=lsp_shared`; round 13: eight

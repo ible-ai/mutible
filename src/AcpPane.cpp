@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 
 namespace Acp {
 
@@ -175,9 +176,11 @@ std::vector<std::string> Pane::started(const PaneAgent &agent) {
     state_ = State::Starting;
     processRunning_ = true;
     stopping_ = false;
+    resting_ = false;
     denial_.clear();
     ++starts_;
     ++version_;
+    ++activity_;
     return {client_->initialize()};
 }
 
@@ -216,6 +219,8 @@ void Pane::sessionRefused(const std::string &message, int64_t code) {
 std::vector<std::string> Pane::receive(const std::string &line) {
     std::vector<std::string> out;
     if (!processRunning_) return out;
+    const State was = state_;
+    const size_t asking = asksWaiting();
     Received got = client_->receive(line);
     out = got.send;
     for (const Event &e : got.events) {
@@ -293,6 +298,7 @@ std::vector<std::string> Pane::receive(const std::string &line) {
             break;
         }
     }
+    if (state_ != was || asksWaiting() != asking) ++activity_;
     ++version_;
     return out;
 }
@@ -313,6 +319,10 @@ void Pane::exited(int status, const std::string &stderrTail) {
     if (state_ == State::NotSignedIn || state_ == State::Failed) {
         // Said already, when the session was refused (and the port ended
         // it for that).
+    } else if (stopping_ && resting_) {
+        // Stopped for having nothing to do: nothing was lost, and a prompt
+        // sent while it ended waits for the next start (needsProcess).
+        state_ = State::Resting;
     } else if (stopping_) {
         if (state_ == State::Running) notice("Stopped.", false);
         state_ = State::Stopped;
@@ -338,12 +348,27 @@ void Pane::exited(int status, const std::string &stderrTail) {
     if (past_.state == PastList::State::Loading && !wake_)
         past_ = {PastList::State::Failed, {}, this->status()};
     ++version_;
+    ++activity_;
 }
 
 void Pane::stopping() {
     if (!processRunning_) return;
     stopping_ = true;
     ++version_;
+}
+
+bool Pane::canRest() const {
+    return processRunning_ && !stopping_ && state_ == State::Ready && !sessionId_.empty() &&
+           !target_.asked && !wake_ && pending_.text.empty() && denial_.empty() &&
+           !picksWaiting() && listRequest_ == 0 && asksWaiting() == 0;
+}
+
+bool Pane::stoppingIdle(double minutes) {
+    if (!canRest()) return false;
+    resting_ = true;
+    restMinutes_ = minutes;
+    stopping();
+    return true;
 }
 
 bool Pane::submit(const std::string &text, const std::vector<Attachment> &chips,
@@ -355,11 +380,13 @@ bool Pane::submit(const std::string &text, const std::vector<Attachment> &chips,
     for (std::string &line : sendPicks()) send.push_back(std::move(line));
     sendPending(send);
     ++version_;
+    ++activity_;
     return true;
 }
 
 std::vector<std::string> Pane::cancel() {
     std::vector<std::string> out;
+    ++activity_;
     if (!pending_.text.empty()) {
         pending_ = Prompt();
         ++version_;
@@ -385,8 +412,9 @@ bool Pane::usable() const {
 }
 
 void Pane::sendPending(std::vector<std::string> &send) {
-    if (pending_.text.empty() || state_ != State::Ready || !processRunning_ || target_.asked ||
-        picksWaiting())
+    // Not into a process that is ending: the next one's session takes it.
+    if (pending_.text.empty() || state_ != State::Ready || !processRunning_ || stopping_ ||
+        target_.asked || picksWaiting())
         return;
     const std::string line = sendPrompt(pending_);
     if (line.empty()) {
@@ -423,6 +451,7 @@ void Pane::wake() {
     if (processRunning_ || wake_) return;
     wake_ = true;
     ++version_;
+    ++activity_;
 }
 
 SavedSession Pane::saved() const {
@@ -443,6 +472,7 @@ std::string Pane::switchWarning() const {
 
 void Pane::newConversation(std::vector<std::string> &send) {
     ++version_;
+    ++activity_;
     if (usable() && !sessionId_.empty() && !used_ && !target_.asked && pending_.text.empty()) {
         clearRows();   // it is one already
         return;
@@ -469,6 +499,7 @@ void Pane::openPast(const SavedSession &saved, std::vector<std::string> &send) {
     const bool shown = saved.id == sessionId_ && !target_.asked;
     if (usable() && shown) return;
     ++version_;
+    ++activity_;
     const AgentInfo *can = usable() ? capabilities() : nullptr;
     if (can && !can->loadSession && !can->resumeSession) {
         notice(named() + " cannot open its past conversations.", true);
@@ -581,6 +612,7 @@ void Pane::sessionFailed(const Event &e, std::vector<std::string> &send) {
 
 void Pane::listPast(std::vector<std::string> &send) {
     ++version_;
+    ++activity_;
     past_ = PastList();
     past_.state = PastList::State::Loading;
     listPages_ = 0;
@@ -677,6 +709,7 @@ bool Pane::pick(const std::string &pickerId, const std::string &value,
         wantPick(p.id, value, true);
         for (std::string &line : sendPicks()) send.push_back(std::move(line));
         ++version_;
+        ++activity_;
         return true;
     }
     return false;
@@ -689,6 +722,7 @@ bool Pane::cycleMode() {
         const std::string want = wantedOf(p.id);
         wantPick(p.id, nextValue(p, want.empty() ? p.current : want), true);
         ++version_;
+        ++activity_;
         return true;
     }
     return false;
@@ -856,6 +890,7 @@ bool Pane::answer(uint64_t askId, const std::string &optionId, const std::string
     const std::string next = denies ? denialPrompt(reason) : "";
     if (!next.empty()) denial_ += (denial_.empty() ? "" : "\n") + next;
     ++version_;
+    ++activity_;
     // No turn to wait for (a request outside one): the reason goes now.
     if (!denial_.empty() && state_ == State::Ready) {
         const std::string text = std::move(denial_);
@@ -886,6 +921,10 @@ std::string Pane::status() const {
         return name + " is working…";
     case State::Stopped:
         return name + " stopped. Send a message to start it again.";
+    case State::Resting:
+        return name + " was stopped after " + idleSpan(restMinutes_) +
+               " with nothing to do, to save memory. Your next message starts it again, and "
+               "the conversation goes on.";
     case State::NotInstalled:
         return program + " is not installed, or not on your login shell's PATH. Get it from " +
                agent_.installHint + ", or name it in agent.command.";
@@ -1044,6 +1083,38 @@ const ToolCall *Pane::toolOf(uint64_t key) const {
     for (const PaneItem &i : sessionItems())
         if (i.key == key) return i.tool;
     return nullptr;
+}
+
+// ---- stopping an idle agent
+
+IdleVerdict idleVerdict(const IdleCheck &c) {
+    IdleVerdict v;
+    if (!(c.minutes > 0)) return v;   // never (a NaN too)
+    const double limit = c.minutes * 60;
+    if (c.idleSeconds < limit) {
+        v.checkAfter = limit - std::max(0.0, c.idleSeconds);
+        return v;
+    }
+    if (!c.canRest || c.draft) {
+        v.checkAfter = std::min(kIdleBusyRecheck, limit);
+        return v;
+    }
+    v.stop = true;
+    return v;
+}
+
+std::string idleSpan(double minutes) {
+    if (!(minutes > 0)) return "a while";
+    if (minutes < 1) {
+        const long seconds = std::max(1L, std::lround(minutes * 60));
+        return seconds == 1 ? "a second" : std::to_string(seconds) + " seconds";
+    }
+    if (minutes < 120) {
+        const long m = std::lround(minutes);
+        return m == 1 ? "a minute" : std::to_string(m) + " minutes";
+    }
+    const long h = std::lround(minutes / 60);
+    return h == 1 ? "an hour" : std::to_string(h) + " hours";
 }
 
 }  // namespace Acp
