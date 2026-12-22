@@ -163,6 +163,13 @@ void Skip(const std::string& name, std::function<void()> step) {
     });
 }
 
+// Start, once the header has laid it out: shown again after the agent
+// ended, it is 0x0 until the next frame.
+void clickStart() {
+    MCGuiWait("Start on show", 10, [] { return gS->skipped || MCGuiOnScreen(P()->startButton()); });
+    Skip("Start", [] { MCGuiClick(P()->startButton()); });
+}
+
 void permissionSteps() {
     // ---- an edit: the whole file compared, and Ctrl+Enter in the pane
     Skip("an edit asked for while the composer has the keyboard", [] {
@@ -555,8 +562,8 @@ void suite() {
                       "antigravity.google, or name it in agent.command.");
         GCHECK(gtk_widget_get_visible(P()->statusLabel()));
         MCGuiSetSettings(SettingsFor(gS->authAgent) + "agent.conversation-sandbox = on\n");
-        MCGuiClick(P()->startButton());
     });
+    clickStart();
     MCGuiWait("the session is refused for want of a login", 30, [] {
         return gS->skipped || (St() == Acp::Pane::State::NotSignedIn && !S()->processRunning() &&
                                Text(P()->statusLabel()).find("signed in") != std::string::npos);
@@ -568,8 +575,8 @@ void suite() {
                       "in, then send your message again.");
         GCHECK_EQ_STR(MCGuiReadFile(gS->args), "acp\n--sandbox\n");
         MCGuiSetSettings(SettingsFor(gS->liveAgent));
-        MCGuiClick(P()->startButton());
     });
+    clickStart();
     MCGuiWait("a good agent again", 30, [] { return gS->skipped || St() == Acp::Pane::State::Ready; });
     Skip("a file for its requests", [] {
         W().editor->openFile(gS->file);
