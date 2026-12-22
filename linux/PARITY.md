@@ -142,6 +142,10 @@ Choices item 0.3 made where D1 left room, each by the rule:
   Conversation (the Mac's Control+Command+I); Show Hover is
   Ctrl+Alt+Shift+I (item 3.12). Alt+C, markdown-all-in-one's
   task key on every platform, stays as on the Mac, in Markdown files only.
+- Insert @-Mention (the Mac's Option+K) is Alt+K, Claude Code's VS Code
+  extension's Linux key; on Linux it adds to the Antigravity
+  Conversation's box only (item 3.12, part two), there being no Claude
+  Code @-mention in the port.
 - Open Folder stays Ctrl+O: VS Code's Linux Open Folder is a chord, and its
   Ctrl+O opens a file, which mutible has no command for.
 - Toggle Terminal is Ctrl+Shift+T and Ctrl+` without the Mac's Cmd+J: it is
@@ -1472,8 +1476,7 @@ its server comes first here (2.0).
   Remove Antigravity Hooks menu items and the Agents panel's hooks line
   (Linux has neither for Claude Code's hooks either); New Agent Task's
   rows and the task bar's pending rows (the port types a task's line and
-  keeps no task list); Open in Conversation (the pane itself is item
-  3.12); the IDE link's changes for agy (no
+  keeps no task list); the IDE link's changes for agy (no
   `/ide` for agy); Default's forecast of Antigravity editing without
   asking (it lives on the Mac's task bar).
 - [x] **3.11 browser.open-in.** The core's `WebOpenIn` rule, dispatched by
@@ -1517,14 +1520,61 @@ its server comes first here (2.0).
   waits (Ctrl+Backspace deletes a word in a reason with text), Stop Turn
   (Ctrl+. in the pane) apart from the header menu's Stop Antigravity.
   Checks: `acp` (with `tests/fake_acp.py`, shared with the Mac), `keys`.
-  Not ported yet (part two): the selection chip, @ mentions, pasted
-  pictures, slash commands, past conversations, modes and models, the
-  idle stop, the advance warning, and Open in Conversation. Differs from
-  the Mac: a request's comparison is closed and opened again when the
-  request changes rather than changed in place; a file link selects its
-  line, not a range of lines; a file changed on disk is read again when
-  the window is activated, not on every change; rows have chevrons and
-  no icons.
+  Differs from the Mac: a request's comparison is closed and opened again
+  when the request changes rather than changed in place; a file changed
+  on disk is read again when the window is activated, not on every
+  change; rows have chevrons and no icons.
+- [x] **3.12 The Antigravity Conversation pane, part two.** The Mac's
+  `ConversationContext`, `ConversationModes`, `AntigravitySettingsWatch`
+  and the rest of `EditorController+Conversation` over the core's
+  `AcpContext`, `AcpModes`, `AntigravityGrants`, `AcpPane`'s sessions and
+  idle verdict, and `TabSessions`' conversation record. Done, December
+  2026 (HANDOFF item 191). What goes with a message, as chips above the
+  box (`ConversationContext.{h,cpp}`): the editor's selection, following
+  it and staying off once removed; `@` with a list from Quick Open's
+  files and ranking; `/` with the agent's commands; Up, Down, Page Up,
+  Page Down, Return, Tab and Esc in the list; a picture pasted
+  (a texture on the clipboard, read as PNG; text beside it is text),
+  files and folders pasted or dropped on the pane (a drop target in the
+  capture phase, so the text views do not take it), the Mac's 10 MB and
+  15 MB limits and the agent's image capability, a refused picture sent
+  as a file and said; the chips' files read at send time from an unsaved
+  tab in any window or the disk. Alt+K (Edit > Insert @-Mention in
+  Conversation, `claude-code.insertAtMentioned`, the VS Code extension's
+  Linux key) adds the file or the selected lines and puts the keyboard in
+  the box. The pickers under the box (`ConversationModes.{h,cpp}`): menu
+  buttons in a flow box, a mode that may write or run without asking in
+  the warning color with ⚠, Shift+Tab cycling with the 350 ms delayed
+  send, the menu's ✓ and ⚠ and descriptions; the last mode picked
+  remembered in `$XDG_STATE_HOME/mutible/conversation-modes.json` per
+  agent and used only when offered. The advance warning from agy's
+  settings.json (`AntigravitySettingsWatch.{h,cpp}`: a GFileMonitor on
+  the file and on its nearest folder that exists, re-read 150 ms after a
+  change, followed when agent.antigravity-home moves) and the temporary
+  folder agy is given (`AcpProcess::temporaryFolder`). New Conversation
+  and Open Past Conversation… in the View menu and the pane's … menu
+  (past ones in the palette, by title with their folder and age; leaving
+  a running turn or a draft asks first). The Agents panel's right click
+  on a session of the harness: Open in Conversation, or Show
+  Conversation, off while the session runs elsewhere. Each window's
+  record keeps its conversation, title, whether the pane showed and its
+  width; it comes back on show with no agent until the box is used, and
+  a second window on the folder leaves it to the first. The idle stop
+  (`agent.conversation-idle-minutes`, never during a turn, a waiting
+  request or a draft, on CLOCK_BOOTTIME so a suspend counts). The pane
+  on the attention board (`TerminalAttention::pane`): the window's title
+  count, the Agents icon's dot, and Ctrl+Alt+W go to it. A link with a
+  line range selects the range. With another harness the View menu's
+  item reads "Antigravity Conversation (needs agent.harness =
+  antigravity)". Checks: `acp` (with `tests/fake_acp.py`'s caps.json,
+  commands.json, setup.json and sessions.json), the core's
+  `commands:linux-readme`. Differs from the Mac: Alt+K shows the pane
+  when it is hidden instead of mentioning in a Claude Code terminal
+  (Linux has no Claude Code @-mention); the Agents panel's rows do not
+  show the pane's own state; the `@` list always honors .gitignore
+  (search.useIgnoreFiles is not read there); the remembered mode is a
+  JSON file, not the defaults database; the suite drives a drop through
+  `takePaths`, the function the drop target calls, not a real drag.
 
 ### Stage 4: documents and layout, 5,000 to 7,000 lines
 

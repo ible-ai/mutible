@@ -112,7 +112,11 @@
 #include "MergeConflicts.h"
 #include "GitPanel.h"
 #include "InlineAgentBar.h"
+#include "AgentTranscript.h"
+#include "AntigravitySettingsWatch.h"
+#include "IdeLink.h"
 #include "ConversationAsk.h"
+#include "ConversationContext.h"
 #include "ConversationPane.h"
 #include "ConversationSession.h"
 #include "CompareDecision.h"   // CompareAsk
@@ -309,6 +313,17 @@ struct App {
     ConversationPane* conversationPane = nullptr;
     ConversationAsk* conversationAsk = nullptr;
     std::map<std::string, uint64_t> conversationChanges;
+    // Its number on the attention board (TerminalAttention.h), 0 before the
+    // pane is made; the conversation the window's session keeps
+    // (TabSessions::Conversation), recalled before the pane is made and put
+    // back once the window is up; the past list asked for, shown when the
+    // agent has answered; the text's generation for the selection's chip.
+    int conversationNumber = 0;
+    TabSessions::Conversation conversationRecord;
+    bool conversationRecalled = false;
+    bool pastWanted = false;
+    uint64_t conversationTextGen = 0;
+    GtkTextBuffer* conversationWatched = nullptr;   // the buffer whose edits and caret are followed
     // The Allow or Deny key still held after it answered (closeHeld's rule).
     guint askHeld = 0;
     guint32 askHeldTime = 0;
@@ -323,6 +338,7 @@ struct Shared {
     GMenuModel*     treeMenu = nullptr;   // the file tree's right-click menu
     GMenuModel*     focusBarMenu = nullptr;   // the tree's breadcrumb row's (Focus on Folder)
     GMenu*          recentMenu = nullptr;     // File > Open Recent's folders, refilled from RecentList
+    GMenuModel*     menuBar = nullptr;        // the bar, for relabelConversationMenu
     int             recentListener = 0;
     GMenu*          bookmarksMenu = nullptr;   // the menu bar's Bookmarks, refilled from the folder
     std::vector<std::pair<std::string, GFileMonitor*>> bookmarkWatches;   // the folder and its folders
@@ -1346,6 +1362,8 @@ static void treeOpenCb(const std::string& path, EditorTabs::OpenFrom from, void*
 // Re-root on a new folder. The old folder's tabs close (the caller asked
 // about their unsaved changes), as on the Mac, so the editor never holds a
 // file the tree no longer shows.
+static void restoreConversation(App* app);
+
 static void openFolder(App* app, const std::string& dir) {
     // A window over SSH stays on its machine: the folder opens in a window of its own.
     if (app->remote) {
@@ -1384,6 +1402,7 @@ static void openFolder(App* app, const std::string& dir) {
 #endif
     app->persist->setRoot(dir);
     app->persist->restoreSession();   // the new folder's tabs from last time
+    restoreConversation(app);          // and its conversation, when the window has no pane
     backUpHeldDocuments(app);
     showHeldActive(app);
     app->treeFollow->hold(false);
@@ -2088,13 +2107,30 @@ static std::vector<std::string> sessionRootsOf(App* app, int terminalId) {
 // Next Waiting Terminal (the Mac's Ctrl+Cmd+W, PARITY.md 3.6): the window
 // whose terminal has a Claude Code session waiting, after this one's in the
 // windows' order, wrapping; its terminal is shown and takes the keyboard.
+static void showConversationPane(App* app);
+static bool conversationHasKeyboard(App* app);
+
 static void act_next_waiting(GSimpleAction*, GVariant*, gpointer userp) {
     App* here = static_cast<App*>(userp);
+    // Each window's terminals, then its conversation pane, as the Mac's.
     std::vector<int> order;
-    for (App* a : g.windows)
-        if (!a->dead && a->termDock)
+    for (App* a : g.windows) {
+        if (a->dead) continue;
+        if (a->termDock)
             for (Terminal* t : a->termDock->all()) order.push_back(t->controlId());
-    const int want = TerminalAttention::nextWaiting(order, here->terminal ? here->terminal->controlId() : 0);
+        if (a->conversationNumber) order.push_back(a->conversationNumber);
+    }
+    const int current = here->conversationNumber && conversationHasKeyboard(here) ? here->conversationNumber
+                        : here->terminal ? here->terminal->controlId()
+                                         : 0;
+    const int want = TerminalAttention::nextWaiting(order, current);
+    if (Attention::isPane(want))
+        for (App* a : g.windows)
+            if (!a->dead && a->conversationNumber == want) {
+                gtk_window_present(GTK_WINDOW(a->window));
+                showConversationPane(a);
+                return;
+            }
     App* target = nullptr;
     Terminal* wanted = want ? Terminal::byId(want) : nullptr;
     if (wanted) target = appOfTerminal(wanted);
@@ -2761,8 +2797,10 @@ static void openUrlInPane(App* app, const std::string& target) {
     g_object_unref(launcher);
 }
 
+// `endLine` past `line`: those lines are selected, when the source is on
+// show (a conversation's link to a range).
 static void openLink(App* app, bool isUrl, const std::string& target, bool isDir,
-                     bool insideRoot, int line, int column) {
+                     bool insideRoot, int line, int column, int endLine = 0) {
     if (isUrl) {
         // browser.open-in may send it to another browser (BrowserOpenIn.h).
         if (paneAddressesOf(app, {target}, WebOpenIn::From::Outside).empty()) return;
@@ -2783,8 +2821,8 @@ static void openLink(App* app, bool isUrl, const std::string& target, bool isDir
     }
     if (insideRoot) app->tree->revealPath(path);
     // A jump, for Go Back (NavHistoryUi.h).
-    app->nav->jump([app, path, line, column] {
-        openFileThen(app, path, EditorTabs::OpenFrom::Other, [app, path, line, column] {
+    app->nav->jump([app, path, line, column, endLine] {
+        openFileThen(app, path, EditorTabs::OpenFrom::Other, [app, path, line, column, endLine] {
             // Opening can be refused (Cancel at "Save changes?"), and an
             // image or a PDF has no lines to go to.
             if (app->editor->currentPath() != path) return;
@@ -2792,6 +2830,13 @@ static void openLink(App* app, bool isUrl, const std::string& target, bool isDir
             if (app->editor->isMedia()) return;
             if (line > 0) app->editor->revealLineColumn(line, column);
             else gtk_widget_grab_focus(app->editor->textView());
+            GtkTextBuffer* b = app->editor->buffer();
+            if (line > 0 && endLine > line && b && b == app->editor->sourceBuffer()) {
+                GtkTextIter from, to;
+                gtk_text_buffer_get_iter_at_line(b, &from, line - 1);
+                if (!gtk_text_buffer_get_iter_at_line(b, &to, endLine)) gtk_text_buffer_get_end_iter(b, &to);
+                gtk_text_buffer_select_range(b, &from, &to);
+            }
             refreshHints(app);   // a Markdown preview may have switched to source
         });
     });
@@ -2826,8 +2871,9 @@ static bool conversationAvailable() {
 }
 
 static void updateConversationAction(App* app) {
-    GAction* a = g_action_map_lookup_action(G_ACTION_MAP(app->window), "conversation");
-    if (a) g_simple_action_set_enabled(G_SIMPLE_ACTION(a), conversationAvailable() && !app->remote);
+    for (const char* name : {"conversation", "newconversation", "pastconversation", "insertmention"})
+        if (GAction* a = g_action_map_lookup_action(G_ACTION_MAP(app->window), name))
+            g_simple_action_set_enabled(G_SIMPLE_ACTION(a), conversationAvailable() && !app->remote);
 }
 
 static GtkWidget* focusOf(App* app) { return gtk_root_get_focus(GTK_ROOT(app->window)); }
@@ -2887,7 +2933,7 @@ static void openConversationLink(App* app, const Acp::LinkTarget& t) {
         flashStatus(app, tildeShown(path) + " is not a file");
         return;
     }
-    openLink(app, false, path, folder, isInside(path, app->rootDir), t.line, 0);
+    openLink(app, false, path, folder, isInside(path, app->rootDir), t.line, 0, folder ? 0 : t.endLine);
 }
 
 // A finished edit: the whole file before and after it, as the agent said
@@ -2966,6 +3012,130 @@ static void askBarShown(App* app, bool shown) {
     refreshHints(app);
 }
 
+// ---- what goes with the next message (ConversationContext.h)
+
+// The active editor's selection: its file, where it is, and its lines; no
+// path when nothing on show has one (an image, a Markdown page, no file, a
+// window over SSH, whose files are the host's while the agent runs here).
+static Acp::Draft::Selection conversationSelection(App* app) {
+    Acp::Draft::Selection out;
+    if (app->dead || app->remote) return out;
+    Document* d = app->editor->active();
+    GtkTextBuffer* b = app->editor->buffer();
+    if (!d || d->path().empty() || d->kind() != Document::Kind::Text || !b || b != d->buffer() ||
+        app->editor->isMedia())
+        return out;
+    GtkTextIter from, to;
+    gtk_text_buffer_get_selection_bounds(b, &from, &to);
+    out.path = d->path();
+    out.start = (size_t)gtk_text_iter_get_offset(&from);
+    out.end = (size_t)gtk_text_iter_get_offset(&to);
+    out.generation = app->conversationTextGen;
+    out.unsaved = d->dirty();
+    if (out.end <= out.start) return out;
+    const IdeLink::MentionLines lines =
+        IdeLink::mentionLines(gtk_text_iter_get_line(&from) + 1, gtk_text_iter_get_line_offset(&from) + 1,
+                              gtk_text_iter_get_line(&to) + 1, gtk_text_iter_get_line_offset(&to) + 1);
+    out.first = lines.start;
+    out.last = lines.end;
+    return out;
+}
+
+// A file's text from the disk, at most 16 MB; false when it cannot be read.
+static bool diskText(const std::string& path, std::string* text) {
+    struct stat st;
+    if (stat(path.c_str(), &st) != 0 || !S_ISREG(st.st_mode) || st.st_size > (16 << 20)) return false;
+    gchar* bytes = nullptr;
+    gsize len = 0;
+    if (!g_file_get_contents(path.c_str(), &bytes, &len, nullptr)) return false;
+    text->assign(bytes, len);
+    g_free(bytes);
+    return true;
+}
+
+// A chip's file as the editor has it: unsaved in any window (the agent
+// writes the file whichever window has it open), else, for some of its
+// lines, this window's tab or the disk.
+static Acp::FileText conversationTextOf(App* app, const Acp::Attachment& a) {
+    Acp::FileText f;
+    std::string disk;
+    const auto tabs = unsavedTabsOf(a.path);
+    if (!tabs.empty()) {
+        f.read = f.unsaved = true;
+        f.text = Lsp::toUtf16(tabs.front().second->text());
+        if (diskText(a.path, &disk)) f.saved = Lsp::toUtf16(disk);
+        return f;
+    }
+    if (a.first <= 0) return f;   // the whole file, as it is on disk
+    char* r = realpath(a.path.c_str(), nullptr);
+    const std::string want = r ? r : a.path;
+    free(r);
+    if (!app->dead)
+        for (Document* d : app->editor->documents()) {
+            if (d->kind() != Document::Kind::Text || d->path().empty()) continue;
+            char* dr = realpath(d->path().c_str(), nullptr);
+            const bool same = (dr ? std::string(dr) : d->path()) == want;
+            free(dr);
+            if (!same) continue;
+            f.read = true;
+            f.text = Lsp::toUtf16(d->text());
+            return f;
+        }
+    if (!diskText(a.path, &disk)) return f;
+    f.read = true;
+    f.text = Lsp::toUtf16(disk);
+    return f;
+}
+
+// The window's files lately on show, most recent first.
+static std::vector<std::string> conversationRecentFiles(App* app) {
+    std::vector<std::string> out;
+    if (app->dead) return out;
+    std::vector<Document*> tabs = app->editor->documents();
+    std::stable_sort(tabs.begin(), tabs.end(),
+                     [](const Document* a, const Document* b) { return a->lastUsed() > b->lastUsed(); });
+    for (const Document* d : tabs)
+        if (d->kind() == Document::Kind::Text && !d->path().empty()) out.push_back(d->path());
+    return out;
+}
+
+static void conversationChanged(App* app);
+static void newConversation(App* app);
+static void openPastConversation(App* app);
+
+// The editor's buffer on show: its edits and its caret feed the selection's
+// chip while the pane is made (ConversationContext::editorChanged).
+static void conversationEditorMoved(App* app) {
+    if (app->dead || !app->conversationPane || !app->layout->conversationShown()) return;
+    app->conversationPane->context()->editorChanged();
+}
+
+static void onConversationText(GtkTextBuffer*, gpointer userp) {
+    App* app = static_cast<App*>(userp);
+    ++app->conversationTextGen;
+    conversationEditorMoved(app);
+}
+
+static void onConversationMark(GtkTextBuffer* b, const GtkTextIter*, GtkTextMark* mark, gpointer userp) {
+    if (mark == gtk_text_buffer_get_insert(b) || mark == gtk_text_buffer_get_selection_bound(b))
+        conversationEditorMoved(static_cast<App*>(userp));
+}
+
+static void followConversationBuffer(App* app) {
+    GtkTextBuffer* now = app->dead ? nullptr : app->editor->buffer();
+    if (now == app->conversationWatched) return;
+    if (app->conversationWatched) {
+        g_signal_handlers_disconnect_by_func(app->conversationWatched, (gpointer)onConversationText, app);
+        g_signal_handlers_disconnect_by_func(app->conversationWatched, (gpointer)onConversationMark, app);
+    }
+    g_set_weak_pointer(&app->conversationWatched, now);
+    if (!now) return;
+    g_signal_connect(now, "changed", G_CALLBACK(onConversationText), app);
+    g_signal_connect(now, "mark-set", G_CALLBACK(onConversationMark), app);
+    ++app->conversationTextGen;
+    conversationEditorMoved(app);
+}
+
 static void makeConversation(App* app) {
     if (app->conversation) return;
     app->conversation = new ConversationSession(app->rootDir, []() -> const Settings& {
@@ -2977,6 +3147,12 @@ static void makeConversation(App* app) {
     ph.openChange = [app](const Acp::Diff& d, uint64_t key, size_t index) {
         openConversationChange(app, d, key, index);
     };
+    ph.newConversation = [app] { newConversation(app); };
+    ph.openPast = [app] { openPastConversation(app); };
+    ph.selection = [app] { return conversationSelection(app); };
+    ph.textOf = [app](const Acp::Attachment& a) { return conversationTextOf(app, a); };
+    ph.listsFolder = [app] { return app->dead || app->remote ? std::string() : app->rootDir; };
+    ph.recentFiles = [app] { return conversationRecentFiles(app); };
     app->conversationPane = new ConversationPane(app->conversation, ph);
     app->conversationPane->setDark(g.settings->settings().isDark());
     ConversationAsk::Host ah;
@@ -3038,12 +3214,22 @@ static void makeConversation(App* app) {
     ah.bell = [app] { gtk_widget_error_bell(app->window); };
     app->conversationAsk = new ConversationAsk(app->conversation, ah);
     app->conversationPane->setAskBar(app->conversationAsk->bar());
+    // On the attention board, and the conversation the window had before a
+    // restart, not started until wanted.
+    app->conversationNumber = TerminalAttention::takePaneNumber();
+    if (!app->conversationRecord.id.empty())
+        app->conversation->restore({app->conversationRecord.id, app->conversationRecord.title,
+                                    app->conversationRecord.cwd});
     app->conversation->onChange = [app] {
         if (app->dead) return;
         app->conversationAsk->sessionChanged();
         app->conversationPane->sessionChanged();
+        conversationChanged(app);
     };
     app->layout->setConversationPane(app->conversationPane->widget());
+    g_signal_connect_swapped(app->editor->textView(), "notify::buffer",
+                             G_CALLBACK(+[](App* a) { followConversationBuffer(a); }), app);
+    followConversationBuffer(app);
     app->layout->focusConversation = [app] {
         if (!app->dead && app->conversationPane) app->conversationPane->focusComposer();
     };
@@ -3055,9 +3241,11 @@ static void showConversationPane(App* app) {
     app->layout->showConversation();
     app->conversationPane->redraw();
     app->conversationPane->focusComposer();
+    app->conversationPane->context()->editorChanged();   // what it missed while hidden
     if (fresh) app->conversation->start();
     updateKeyPlace();
     refreshHints(app);
+    conversationChanged(app);
 }
 
 static void hideConversationPane(App* app) {
@@ -3160,6 +3348,13 @@ static void askKeyReleased(GtkEventControllerKey*, guint keyval, guint, GdkModif
 
 // The window is closing: the agent goes with it.
 static void closeConversation(App* app) {
+    if (app->conversationWatched) {
+        g_signal_handlers_disconnect_by_func(app->conversationWatched, (gpointer)onConversationText, app);
+        g_signal_handlers_disconnect_by_func(app->conversationWatched, (gpointer)onConversationMark, app);
+        g_clear_weak_pointer(&app->conversationWatched);
+    }
+    if (app->conversationNumber) TerminalAttention::paneClosed(app->conversationNumber);
+    app->conversationNumber = 0;
     if (!app->conversation) return;
     app->conversation->onChange = nullptr;
     app->conversationAsk->close();
@@ -3170,6 +3365,280 @@ static void closeConversation(App* app) {
     app->conversationPane = nullptr;
     delete app->conversation;
     app->conversation = nullptr;
+}
+
+// ---- which conversation: New, Open Past, Open in Conversation, and the
+// one the window had before a restart (the Mac's
+// EditorController+Conversation.mm). That one's pane comes back with its
+// title, and its agent starts when the box gets the keyboard or a message
+// is sent: an agent is a process of its own for each window, and several
+// windows come back at once. Leaving a turn that runs, or a message not
+// sent, is asked about first.
+
+// What the window's session keeps (Persistence.h).
+static TabSessions::Conversation conversationRecord(App* app) {
+    TabSessions::Conversation c = app->conversationRecord;
+    if (app->conversationRecalled) return c;   // not put back yet
+    if (app->conversation) {
+        const Acp::SavedSession now = app->conversation->model().saved();
+        c.id = now.id;
+        c.title = now.title;
+        c.cwd = now.cwd == app->rootDir ? "" : now.cwd;
+    }
+    c.shown = app->conversationPane && app->layout->conversationWanted();
+    c.fraction = app->layout->conversationFraction();
+    return c;
+}
+
+// The window whose conversation is that session, made or yet to be.
+static App* windowWithSession(const std::string& sessionId) {
+    if (sessionId.empty()) return nullptr;
+    for (App* a : g.windows)
+        if (!a->dead && conversationRecord(a).id == sessionId) return a;
+    return nullptr;
+}
+
+static void recallConversation(App* app, const TabSessions::Conversation& c) {
+    if (app->conversationPane || c.empty()) return;
+    app->conversationRecord = c;
+    app->conversationRecalled = true;
+}
+
+// Once the window is up: the pane as it was, its agent not started.
+static void restoreConversation(App* app) {
+    if (!app->conversationRecalled || app->dead) return;
+    app->conversationRecalled = false;
+    const TabSessions::Conversation c = app->conversationRecord;
+    // Its own width, whichever window has the conversation.
+    if (c.fraction > 0.05 && c.fraction < 0.95) app->layout->setConversationFraction(c.fraction);
+    // Two windows on one folder: the conversation is the one's that has it,
+    // since two agents would write one session.
+    app->conversationRecord = TabSessions::Conversation();   // not this window's yet
+    if (windowWithSession(c.id)) return;
+    app->conversationRecord = c;
+    app->conversationRecord.shown = false;
+    if (!c.shown || !conversationAvailable() || app->remote) return;
+    makeConversation(app);
+    // A browser that came back on show too stays over it.
+    if (app->layout->browserShown()) app->layout->wantConversation();
+    else app->layout->showConversation();
+    app->conversationPane->redraw();
+    updateKeyPlace();
+    refreshHints(app);
+}
+
+static void conversationLookedAt(App* app) {
+    if (app->conversationNumber && app->layout->conversationShown() &&
+        gtk_window_is_active(GTK_WINDOW(app->window)))
+        TerminalAttention::paneSeen(app->conversationNumber);
+}
+
+static void showPastConversations(App* app);
+
+// After every line of the agent's and every press: the board, the session's
+// record when it is another conversation or title, and the list waited for.
+static void conversationChanged(App* app) {
+    if (app->dead || !app->conversation) return;
+    const Acp::Pane& m = app->conversation->model();
+    const Acp::PaneNews news = m.news();
+    TerminalAttention::pane(app->conversationNumber,
+                            news == Acp::PaneNews::Waiting ? Attention::Mark::Waiting
+                            : news == Acp::PaneNews::Done  ? Attention::Mark::Done
+                                                           : Attention::Mark::None,
+                            news == Acp::PaneNews::Waiting ? m.status() : "", m.sessionId(), m.folder());
+    conversationLookedAt(app);
+    const TabSessions::Conversation now = conversationRecord(app);
+    if (now.id != app->conversationRecord.id || now.title != app->conversationRecord.title) {
+        app->conversationRecord = now;
+        if (app->persist) app->persist->saveSession();
+    }
+    if (app->pastWanted && m.past().state != Acp::PastList::State::Loading) {
+        app->pastWanted = false;
+        showPastConversations(app);
+    }
+}
+
+// Whether to go to another conversation: asked when something would be lost.
+static void mayLeaveConversation(App* app, std::function<void()> then) {
+    const std::string warning = app->conversation ? app->conversation->model().switchWarning() : "";
+    if (warning.empty()) {
+        then();
+        return;
+    }
+    Question::Spec q;
+    q.message = "Leave this conversation?";
+    q.detail = warning;
+    q.buttons = {"Leave", "Cancel"};
+    q.defaultButton = 0;
+    q.cancelButton = 1;
+    Question::ask(GTK_WINDOW(app->window), q, [app, then](int answer) {
+        if (answer == 0 && !app->dead) then();
+    });
+}
+
+static void newConversation(App* app) {
+    if (app->dead || !conversationAvailable() || app->remote) return;
+    mayLeaveConversation(app, [app] {
+        makeConversation(app);
+        app->conversation->setFolder(app->rootDir);
+        app->conversation->newConversation();
+        showConversationPane(app);
+    });
+}
+
+static void openConversation(App* app, const Acp::SavedSession& saved) {
+    App* has = windowWithSession(saved.id);
+    if (has && has != app) {
+        gtk_window_present(GTK_WINDOW(has->window));
+        showConversationPane(has);
+        return;
+    }
+    auto go = [app, saved, has] {
+        makeConversation(app);
+        if (!has) app->conversation->open(saved);
+        showConversationPane(app);
+    };
+    if (has) go();
+    else mayLeaveConversation(app, go);
+}
+
+// The agent's list for the folder, in the palette once it has answered.
+static void openPastConversation(App* app) {
+    if (app->dead || !conversationAvailable() || app->remote) return;
+    showConversationPane(app);
+    app->conversation->setFolder(app->rootDir);
+    app->pastWanted = true;
+    app->conversation->listPast();
+}
+
+static void showPastConversations(App* app) {
+    if (app->dead || !app->palette) return;
+    const Acp::Pane& m = app->conversation->model();
+    const Acp::PastList& past = m.past();
+    auto sessions = std::make_shared<std::vector<Acp::SavedSession>>();
+    PalettePanel::Pick pick;
+    const double now = (double)time(nullptr);
+    char* r = realpath(app->rootDir.c_str(), nullptr);
+    const std::string root = r ? r : app->rootDir;
+    free(r);
+    for (const Acp::SessionSummary& s : past.sessions) {
+        if (s.sessionId == m.sessionId()) continue;   // on show
+        sessions->push_back({s.sessionId, s.title, s.cwd});
+        pick.labels.push_back(s.title.empty() ? "Untitled conversation" : s.title);
+        std::vector<std::string> more;
+        if (windowWithSession(s.sessionId)) more.push_back("open in another window");
+        if (!s.cwd.empty()) {
+            char* c = realpath(s.cwd.c_str(), nullptr);
+            const std::string cwd = c ? c : s.cwd;
+            free(c);
+            if (cwd != root) more.push_back(cwd.substr(cwd.find_last_of('/') + 1));
+        }
+        const double when = AgentTranscript::parseTime(s.updatedAt);
+        if (when > 0) more.push_back(AgentsPanel::ageText(when, now));
+        std::string detail;
+        for (const std::string& w : more) detail += (detail.empty() ? "" : " · ") + w;
+        pick.details.push_back(detail);
+    }
+    pick.placeholder = "Select a past conversation to open";
+    pick.emptyText = !pick.labels.empty() ? "No conversation matches"
+                     : past.message.empty() ? "No other past conversations in this folder."
+                                            : past.message;
+    pick.choose = [app, sessions](int i) {
+        if (!app->dead && i >= 0 && (size_t)i < sessions->size()) openConversation(app, (*sessions)[(size_t)i]);
+    };
+    app->palette->showPick(pick);
+}
+
+// File > New Conversation and File > Open Past Conversation… (the pane's
+// menu has both too).
+static void act_new_conversation(GSimpleAction*, GVariant*, gpointer userp) {
+    App* app = static_cast<App*>(userp);
+    if (app->dead) return;
+    if (!conversationAvailable() || app->remote) {
+        gtk_widget_error_bell(app->window);
+        return;
+    }
+    newConversation(app);
+}
+
+static void act_past_conversation(GSimpleAction*, GVariant*, gpointer userp) {
+    App* app = static_cast<App*>(userp);
+    if (app->dead) return;
+    if (!conversationAvailable() || app->remote) {
+        gtk_widget_error_bell(app->window);
+        return;
+    }
+    openPastConversation(app);
+}
+
+// Edit > Insert @-Mention in Conversation, Alt+K (the Mac's Option+K with
+// its pane on show): the file on show, its selected lines if any, as a chip
+// of the next message, the keyboard in the box. The pane comes on show
+// first when it is hidden: Linux has no Claude Code @-mention for the key
+// to fall back to.
+static void act_insert_mention(GSimpleAction*, GVariant*, gpointer userp) {
+    App* app = static_cast<App*>(userp);
+    if (app->dead) return;
+    if (!conversationAvailable() || app->remote) {
+        gtk_widget_error_bell(app->window);
+        return;
+    }
+    const Acp::Draft::Selection sel = conversationSelection(app);
+    if (sel.path.empty()) {
+        gtk_widget_error_bell(app->window);
+        flashStatus(app, "Nothing to add: no file is on show");
+        return;
+    }
+    if (!app->layout->conversationShown()) showConversationPane(app);
+    const bool lines = sel.end > sel.start;
+    app->conversationPane->context()->addFile(sel.path, lines ? sel.first : 0, lines ? sel.last : 0);
+    if (app->conversationPane->asking())
+        flashStatus(app, baseName(sel.path) + " goes with your next message");
+    else
+        app->conversationPane->focusComposer();
+}
+
+// View > Antigravity Conversation says why it is off: as the Mac's menu
+// item, "(needs agent.harness = antigravity)" while another harness is set.
+static void relabelConversationMenu() {
+    if (!g.menuBar) return;
+    const std::string want = conversationAvailable() ? "Antigravity Conversation"
+                                                     : "Antigravity Conversation (needs agent.harness = antigravity)";
+    std::function<bool(GMenuModel*)> walk = [&](GMenuModel* m) -> bool {
+        for (int i = 0; i < g_menu_model_get_n_items(m); i++) {
+            char* action = nullptr;
+            if (g_menu_model_get_item_attribute(m, i, G_MENU_ATTRIBUTE_ACTION, "s", &action)) {
+                const bool is = strcmp(action, "win.conversation") == 0;
+                g_free(action);
+                if (is && G_IS_MENU(m)) {
+                    char* label = nullptr;
+                    g_menu_model_get_item_attribute(m, i, G_MENU_ATTRIBUTE_LABEL, "s", &label);
+                    const bool same = label && want == label;
+                    g_free(label);
+                    if (same) return true;
+                    GMenuItem* item = g_menu_item_new_from_model(m, i);
+                    g_menu_item_set_label(item, want.c_str());
+                    g_menu_remove(G_MENU(m), i);
+                    g_menu_insert_item(G_MENU(m), i, item);
+                    g_object_unref(item);
+                    return true;
+                }
+            }
+            GMenuLinkIter* links = g_menu_model_iterate_item_links(m, i);
+            GMenuModel* child = nullptr;
+            while (g_menu_link_iter_get_next(links, nullptr, &child)) {
+                const bool found = walk(child);
+                g_object_unref(child);
+                if (found) {
+                    g_object_unref(links);
+                    return true;
+                }
+            }
+            g_object_unref(links);
+        }
+        return false;
+    };
+    walk(g.menuBar);
 }
 
 // ------------------------------------------------------ file tree actions
@@ -4270,6 +4739,18 @@ static void ensureAgents(App* app) {
         app->agents->onNote = [app](const std::string& text) {
             if (!app->dead) flashStatus(app, text);
         };
+        // A session of the harness the pane talks to opens in it.
+        app->agents->canOpenInConversation = [app](const std::string& agent) {
+            return !app->dead && !app->remote && conversationAvailable() &&
+                   agent == AgentHarness::info(g.settings->settings().agentKind()).name;
+        };
+        app->agents->conversationHas = [](const std::string& sessionId) {
+            return windowWithSession(sessionId) != nullptr;
+        };
+        app->agents->onOpenInConversation = [app](const std::string& id, const std::string& title,
+                                                   const std::string& cwd) {
+            if (!app->dead) openConversation(app, {id, title, cwd});
+        };
     // A window over SSH has no worktrees list: AgentWorktrees runs this machine's git.
     if (app->remote) return;
     app->worktrees = new AgentWorktrees(app->rootDir, app->agents->model());
@@ -4458,6 +4939,9 @@ static void updateSidebarAgentsDot(App* app) {
                 break;
             }
 #endif
+    // The window's conversation pane waiting for an answer, as the Mac's.
+    if (app->conversationNumber && TerminalAttention::mark(app->conversationNumber) == Attention::Mark::Waiting)
+        waiting = true;
     app->sidebarIcons->setDot(SidebarPanels::Panel::Agents, waiting);
 }
 
@@ -5066,6 +5550,9 @@ static std::vector<HintRow> hintsRows(App* app) {
     }
     if (conversationHasKeyboard(app) || askHasKeyboard(app))
         row("workbench.action.chat.cancel", "Stop the agent's turn");
+    if (conversationHasKeyboard(app)) plain(keyed("shift+tab"), "Next mode");
+    if (conversationAvailable() && !app->remote)
+        row("claude-code.insertAtMentioned", "Add the file or lines to the conversation");
     pane("workbench.view.scm", "Git panel", app->gitShown ? "open" : "hidden");
     if (app->gitShown) {
         plain(keyed("enter"), "Show the diff or commit");
@@ -5427,7 +5914,10 @@ static void applyWindowSettings(App* app) {
     if (app->testGutter) app->testGutter->refreshSoon();   // test.<language> may have changed
     if (app->treeFollow) app->treeFollow->settingsApplied();   // explorer.auto-reveal
     updateConversationAction(app);   // agent.harness: the pane needs Antigravity's
+    relabelConversationMenu();
+    AntigravitySettingsWatch::homeMayHaveMoved();   // agent.antigravity-home
     if (app->conversationPane) app->conversationPane->setDark(st.isDark());
+    if (app->conversation) app->conversation->settingsChanged();   // agent.conversation-idle-minutes
 #ifdef MUTIBLE_ENABLE_TERMINAL
     if (app->termDock)
         for (Terminal* t : app->termDock->all()) t->applySettings(st);
@@ -5658,6 +6148,7 @@ static void onIsActive(GObject* w, GParamSpec*, gpointer userp) {
         app->editor->checkExternalChange();
         if (app->lsp) app->lsp->lookAgainForMissingServer();   // installed elsewhere
         if (app->conversationAsk) app->conversationAsk->filesMayHaveChanged();   // edited elsewhere
+        conversationLookedAt(app);   // a done mark on its pane goes
         if (app->git) app->git->refresh();   // commits made elsewhere
         if (app->gitGutter) app->gitGutter->refreshSoon();
         if (app->lineHistory) app->lineHistory->refreshSoon();
@@ -5862,6 +6353,8 @@ static void initShared() {
     g_menu_append_submenu(G_MENU(bar), "Bookmarks", G_MENU_MODEL(g.bookmarksMenu));
     fillBookmarksMenu();
     gtk_application_set_menubar(g.gapp, bar);
+    g.menuBar = G_MENU_MODEL(g_object_ref(bar));
+    relabelConversationMenu();
     // The list moves the menu and the dock's copy of the desktop file.
     g.recentListener = RecentList::listen([] {
         fillRecentMenu();
@@ -6903,7 +7396,9 @@ static App* newWindow(const std::string& root, const std::string& file,
             updateTreeFocusActions(app);
         },
         reviewPageRecord,
-        [app](const TabSessions::PageTab& p, int at) { return restoreReviewPage(app, p, at); }});
+        [app](const TabSessions::PageTab& p, int at) { return restoreReviewPage(app, p, at); },
+        [app] { return app->dead ? TabSessions::Conversation() : conversationRecord(app); },
+        [app](const TabSessions::Conversation& c) { recallConversation(app, c); }});
     // A window brought back is the same window in the backups: its own
     // unsaved buffers come back to it (Persistence::backupKey).
     if (record) app->persist->setBackupKey(record->backupKey);
@@ -7332,6 +7827,9 @@ static App* newWindow(const std::string& root, const std::string& file,
     addAction(app, "conversationallow", G_CALLBACK(act_conversation_allow));
     addAction(app, "conversationdeny", G_CALLBACK(act_conversation_deny));
     addAction(app, "conversationcancel", G_CALLBACK(act_conversation_cancel));
+    addAction(app, "newconversation", G_CALLBACK(act_new_conversation));
+    addAction(app, "pastconversation", G_CALLBACK(act_past_conversation));
+    addAction(app, "insertmention", G_CALLBACK(act_insert_mention));
     updateConversationAction(app);
     addAction(app, "newbrowsertab",  G_CALLBACK(act_new_browser_tab));
     addAction(app, "savebookmark",   G_CALLBACK(act_save_bookmark));
@@ -7485,6 +7983,7 @@ static App* newWindow(const std::string& root, const std::string& file,
         app->browser->restore(saved.browser, saved.browserActive);
     }
 #endif
+    restoreConversation(app);   // its pane as it was, its agent not started
     StartupLog::markf("window: session restored (%d tabs)", app->editor->tabCount());
 
     // A file named on the command line opens before the window is shown, so it

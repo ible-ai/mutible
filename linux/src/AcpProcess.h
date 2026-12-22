@@ -7,7 +7,9 @@
 // Its stdout is read on the GLib main loop, framed into lines
 // (Acp::LineSplitter) and handed out in order; lines written to its stdin
 // wait in a buffer while the pipe is full, so a long prompt never blocks the
-// main loop. It knows nothing of the protocol: the owner
+// main loop. A mutible started in a mutible terminal does not hand that
+// terminal's MUTIBLE_TERMINAL_ID, MUTIBLE_PID and MUTIBLE_NONCE on. It
+// knows nothing of the protocol: the owner
 // (ConversationSession.h) feeds each line to the core and sends back what
 // that gives.
 //
@@ -32,6 +34,10 @@ public:
     // reason in *why, when it could not be started.
     static std::shared_ptr<AcpProcess> start(const std::string& line, const std::string& folder,
                                              std::string* why);
+    // The temp folder an agent started now is granted (agy writes there
+    // without asking): AntigravityGrants::tempGrant of TMPDIR as start()
+    // passes it on, symlinks resolved.
+    static std::string temporaryFolder();
     ~AcpProcess();
     AcpProcess(const AcpProcess&) = delete;
     AcpProcess& operator=(const AcpProcess&) = delete;

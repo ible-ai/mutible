@@ -87,6 +87,12 @@ public:
         // tab `at`, not on show (null: left out).
         std::function<bool(const Document*, TabSessions::PageTab*)> pageRecord;
         std::function<Document*(const TabSessions::PageTab&, int at)> restorePage;
+        // The Antigravity Conversation the window has (its session, title,
+        // folder, whether the pane shows, its width); and a saved one handed
+        // back, read before the first tab rewrites the session, put back
+        // by the window once it is up.
+        std::function<TabSessions::Conversation()> conversation;
+        std::function<void(const TabSessions::Conversation&)> recallConversation;
     };
 
     Persistence(Editor* editor, const std::string& root, Host host);

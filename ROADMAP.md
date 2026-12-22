@@ -80,12 +80,13 @@ says what each built and what is left.
   after a restart, and the dots from the client. Left there: agy calling
   mutible's own tools (decided: not yet), New Agent Task and Request a
   Change in the pane (they stay in the terminal until the pane has been
-  used for a while), and the rest of the Linux app's pane. The GTK port
+  used for a while). The GTK port
   has the pane, the agent's process, the conversation and its permission
-  requests since 2026-12-22 (`linux/PARITY.md` 3.12); its part two is
-  context (the selection chip, @, pasted pictures, slash commands), past
-  conversations, modes and models, the idle stop (`Acp::idleVerdict`)
-  and the advance warning. Done 2026-12-21: the agent stopped after
+  requests since 2026-12-22 (`linux/PARITY.md` 3.12), and its part two
+  since 2026-12-22 too: context (the selection chip, @, pasted pictures,
+  slash commands, Alt+K), past conversations, Open in Conversation, the
+  pane after a restart, modes and models, the idle stop
+  (`Acp::idleVerdict`), the advance warning, and the dots. Done 2026-12-21: the agent stopped after
   agent.conversation-idle-minutes (30) with nothing to do and resumed on
   the next message, and the pane's own width, kept per window. Worth a look: the
   same protocol for the inline agent, which might give a read-only run
@@ -184,10 +185,11 @@ agy's sessions with their Evidence, plan usage shows agy's figures, and a
 bar offers agy's hook. Still to do there: New Agent Task, Request a
 Change and @-mentions (Linux has none for Claude Code either), the hooks'
 menu items and the Agents panel's hooks line, hiding the Claude Code IDE
-Link item under Antigravity, and the Antigravity Conversation pane's
-part two (3.12 has its first part: the pane, the agent's process, the
-conversation, and answering permission requests, on Ctrl+Alt+I, with
-Show Hover moved to Ctrl+Alt+Shift+I).
+Link item under Antigravity. The Antigravity Conversation pane is done
+(3.12: the pane, the agent's process, the conversation, and answering
+permission requests, on Ctrl+Alt+I, with Show Hover moved to
+Ctrl+Alt+Shift+I; part two, December 2026: context,
+modes and models, past conversations, the idle stop, and the dots).
 
 ## Android parity
 

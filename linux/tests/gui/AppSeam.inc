@@ -136,6 +136,18 @@ void MCGuiOpenWindowRestoring(const std::string& folder, const std::string& reco
     if (!windows.empty()) newWindow(folder, "", &windows[0]);
 }
 
+int MCGuiConversationNumber(GtkWindow* window) {
+    for (App* a : g.windows)
+        if (!a->dead && GTK_WINDOW(a->window) == window) return a->conversationNumber;
+    return 0;
+}
+
+std::string MCGuiConversationRecordId(GtkWindow* window) {
+    for (App* a : g.windows)
+        if (!a->dead && GTK_WINDOW(a->window) == window) return conversationRecord(a).id;
+    return "";
+}
+
 void MCGuiAnswerFolderChooser(std::function<std::string(const std::string& start)> answer) {
     if (!answer) {
         gFolderChooserHook = nullptr;

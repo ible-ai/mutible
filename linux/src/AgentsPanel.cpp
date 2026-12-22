@@ -21,8 +21,10 @@ GtkWidget* makeLabel(const std::string& text, const char* css, float xalign = 0)
     return l;
 }
 
+}  // namespace
+
 // The tree's compact age, a short date past yesterday.
-std::string ageText(double then, double now) {
+std::string AgentsPanel::ageText(double then, double now) {
     if (then <= 0) return "";
     GDateTime* a = g_date_time_new_from_unix_local((gint64)then);
     GDateTime* b = g_date_time_new_from_unix_local((gint64)now);
@@ -43,8 +45,6 @@ std::string ageText(double then, double now) {
     g_date_time_unref(b);
     return s;
 }
-
-}  // namespace
 
 AgentsPanel::AgentsPanel(const std::string& folder) : model_(folder) {
     root_ = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
@@ -120,6 +120,12 @@ AgentsPanel::AgentsPanel(const std::string& folder) : model_(folder) {
         auto* s = static_cast<AgentsPanel*>(p);
         if (!s->menuWorktree_.empty() && s->onOpenFolderInNewWindow)
             s->onOpenFolderInNewWindow(s->menuWorktree_);
+    });
+    add("conversation", +[](GSimpleAction*, GVariant*, gpointer p) {
+        auto* s = static_cast<AgentsPanel*>(p);
+        if (s->menuRow_ < 0 || s->menuRow_ >= (int)s->rows_.size() || !s->onOpenInConversation) return;
+        const RowInfo r = s->rows_[s->menuRow_];
+        s->onOpenInConversation(r.sessionId, r.title.empty() ? r.text : r.title, r.cwd);
     });
     add("scratchpad", +[](GSimpleAction*, GVariant*, gpointer p) {
         auto* s = static_cast<AgentsPanel*>(p);
@@ -216,12 +222,15 @@ void AgentsPanel::rebuild() {
             r.depth = depth;
             r.key = s.transcript;
             r.sessionId = s.sessionId;
+            r.agent = s.agent;
+            r.cwd = s.cwd;
+            r.title = s.title;
             r.worktree = s.worktreePath;
             r.scratchpad = s.scratchpad;
             r.text = s.name;
             r.running = s.runningAt(now);
             r.detail = AgentView::detailLine(r.running,
-                                             ageText(std::max(s.lastActivity, s.written), now),
+                                             AgentsPanel::ageText(std::max(s.lastActivity, s.written), now),
                                              s.whereText(), s.filesTouched, s.bashCommands);
             r.tooltip = s.name;
             if (!s.cwd.empty()) r.tooltip += "\n" + s.cwd;
@@ -432,6 +441,15 @@ void AgentsPanel::openMenuFor(int row) {
                 struct stat st;
                 return !d.empty() && stat(d.c_str(), &st) == 0 && S_ISDIR(st.st_mode);
             };
+            // A session of the harness the pane talks to. One that is busy
+            // elsewhere (a terminal) would be written by two at once.
+            if (r.depth == 0 && !r.sessionId.empty() && canOpenInConversation && onOpenInConversation &&
+                canOpenInConversation(r.agent)) {
+                const bool here = conversationHas && conversationHas(r.sessionId);
+                const char* label = here ? "Show Conversation" : "Open in Conversation";
+                g_menu_append(sec, label, here || !r.running ? "agents.conversation" : "agents.none");
+                menuLabels_ += std::string("|") + label;
+            }
             if (isDir(r.worktree) && onOpenFolderInNewWindow) {
                 menuWorktree_ = r.worktree;
                 g_menu_append(sec, "Open Worktree in New Window", "agents.worktree");

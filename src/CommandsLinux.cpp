@@ -115,6 +115,12 @@ const std::vector<LinuxRow>& linuxRows() {
         // Global: the terminal asks too (an idle one for a command, a busy one a
         // task), so Ctrl+I there is not the program's Tab; Tab itself still is.
         {"inlineChat.start", "ctrl+i", Global, nullptr, nullptr},
+        // The Mac's Option+K with its conversation pane on show, the Claude
+        // Code extension's Linux key: the file on show, or its selected
+        // lines, as a chip of the Antigravity Conversation pane's next
+        // message (ConversationContext.h). Linux has no @-mention for Claude
+        // Code to fall back to, so it is named for the pane.
+        {"claude-code.insertAtMentioned", "alt+k", 0, "Insert @-Mention in Conversation", nullptr},
         {"editor.action.commentLine", "ctrl+/", 0, nullptr, nullptr},
         // Ctrl+L is Select Line's (D1), so the task key is the Mac's Option+Cmd+L
         // with Alt and Ctrl; Alt+C is markdown-all-in-one's, in Markdown only.
@@ -304,6 +310,9 @@ const std::vector<LinuxRow>& linuxRows() {
         {"mutible.conversation.allow", "ctrl+enter", 0, nullptr, nullptr},
         {"mutible.conversation.deny", "ctrl+backspace", 0, nullptr, nullptr},
         {"workbench.action.chat.cancel", "ctrl+.", 0, nullptr, nullptr},
+        // Which conversation the pane has, keyless as on the Mac.
+        {"workbench.action.chat.newChat", "", 0, nullptr, nullptr},
+        {"workbench.action.chat.history", "", 0, nullptr, nullptr},
         // Safari's Cmd+T on the Mac, the same letter with Ctrl here; a Page
         // command, so Go to Symbol in Workspace keeps Ctrl+T everywhere else.
         {"mutible.browser.newTab", "ctrl+t", 0, nullptr, nullptr},

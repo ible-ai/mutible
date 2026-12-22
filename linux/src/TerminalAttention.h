@@ -36,6 +36,17 @@ int waitingCount();
 // The next waiting terminal after `current` in `order`, 0 for none.
 int nextWaiting(const std::vector<int>& order, int current);
 
+// ---- the Antigravity Conversation panes (ConversationPane.h), on the
+// board under numbers past every terminal's (Attention::kFirstPane), as the
+// Mac's: a pane says its state on every change, and a window's dots and
+// title count it with its terminals'.
+int takePaneNumber();
+void pane(int number, Attention::Mark state, const std::string& message, const std::string& sessionId,
+          const std::string& cwd);
+// The user looked at it: a done mark goes.
+void paneSeen(int number);
+// Its window closed.
+void paneClosed(int number);
 // Called whenever a mark or a message changed (the app redraws).
 void setChangedHandler(std::function<void()> handler);
 

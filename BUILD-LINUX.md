@@ -1712,6 +1712,30 @@ These need a person on Linux with agy installed and signed in, and
   the window ends agy (`pgrep -f 'agy acp'` finds nothing a second
   later). Not installed (agent.command naming nothing) and not signed in
   read plainly.
+- [ ] Part two (HANDOFF item 191). Select lines in the editor and see
+  their chip above the box; × takes it off until another selection. Type
+  `@` and a few letters, pick a file with the arrows and Enter, and `/`
+  for agy's commands. Paste a screenshot (from GNOME's screenshot tool or
+  a browser's Copy Image) and drag a file and a folder from Files onto
+  the pane; send, and see agy describe the picture. Alt+K in the editor
+  adds the file or the selected lines, with the pane hidden too.
+- [ ] The pickers under the box: Shift+Tab steps through the modes (only
+  the last one is sent), Accept edits and Auto are in the warning color
+  with ⚠, the menus open on a click and read well in both themes, and a
+  new conversation starts in the mode picked last. Add an allow rule for
+  the folder to ~/.gemini/antigravity-cli/settings.json in an editor and
+  see Default marked a moment later; take it out and see it go.
+- [ ] New Conversation and Open Past Conversation… (View menu and the
+  pane's … menu), the question when a reply is still coming, and the
+  Agents panel's Open in Conversation on a session started with `agy -i`
+  in a terminal. Quit with the pane open and start mutible again: the
+  pane is back with its conversation, and agy starts only on a click in
+  the box (`pgrep -f 'agy acp'`). With agent.conversation-idle-minutes =
+  0.5, agy stops half a minute after a reply and the next message goes on
+  with the same conversation.
+- [ ] A permission request in a window that is not in front: the other
+  window's title leads with "(1 waiting)", the Agents icon has its dot,
+  and Ctrl+Alt+W goes to the pane.
 
 ### Sessions and losing work
 
