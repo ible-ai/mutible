@@ -4,10 +4,14 @@
 #import "EditorController+Private.h"   // MCTab, closeTabEverywhere:prompt:
 #import "SessionStore.h"
 #include <algorithm>
+#include <atomic>
 #include <cstdio>
 #include <ctime>
 #include <crt_externs.h>
+#include <fcntl.h>
 #include <mach-o/dyld.h>
+#include <pthread.h>
+#include <spawn.h>
 #include <objc/runtime.h>
 #include <string>
 #include <sys/socket.h>
@@ -26,6 +30,7 @@
 #import "Keymap.h"
 #include "Commands.h"
 #include "../../../tests/GuiRetry.h"
+#include "../../../tests/GuiSplit.h"
 
 // The panel's close without the question (TerminalPanel.mm), for the
 // terminals a suite left open: they go between suites, unasked.
@@ -66,6 +71,9 @@ static NSMutableArray<MCGuiItem *> *gItems;
 static int gPass, gFail, gSlow, gLeaks;
 static int gSuitePass, gSuiteFail;
 static NSString *gSuite;
+// When the suite running began: each suite's line ends with its seconds,
+// which CI's split into processes is made from (mac/tests/gui/suite-times.txt).
+static CFAbsoluteTime gSuiteStarted;
 static NSString *gStep;
 static NSMutableArray<NSNumber *> *gAnswers;
 static NSMutableArray<NSString *> *gPromptTexts;
@@ -924,6 +932,119 @@ static NSArray<NSString *> *SuiteNames(NSString *list) {
     return out;
 }
 
+// A main thread that never comes back: a step stuck in a loop (a layout
+// that never settles, 2026-12-21) holds the run loop, so neither a wait's
+// limit nor the run's own (both on the main thread) can end the run, and
+// CI's job was cancelled at its limit with nothing said. A thread of its
+// own watches the runner's beat (every 50 ms while a suite waits); when
+// none comes for MC_GUI_STUCK_SECONDS (120, times MC_GUI_WAIT_SCALE), it
+// says which suite and step, samples the process (the main thread's
+// stack, where it is stuck), and ends the run as failed. No retry follows
+// (the run did not end itself, tests/GuiRetry.h): it would stick again.
+static std::atomic<double> gBeat{0};
+static std::atomic<bool> gBeatEnded{false};
+static char gBeatSuite[128], gBeatStep[512];
+
+static void Beat(void) {
+    gBeat = CFAbsoluteTimeGetCurrent();
+}
+
+static void NoteBeatPlace(void) {
+    // Copied out on the main thread, so the watcher reads plain bytes.
+    snprintf(gBeatSuite, sizeof gBeatSuite, "%s", gSuite.UTF8String ?: "");
+    snprintf(gBeatStep, sizeof gBeatStep, "%s", gStep.UTF8String ?: "");
+}
+
+static void *WatchTheMainThread(void *) {
+    const double limit =
+        (Env(@"MC_GUI_STUCK_SECONDS").doubleValue > 0 ? Env(@"MC_GUI_STUCK_SECONDS").doubleValue : 120) *
+        MCGuiWaitScale();
+    for (;;) {
+        sleep(2);
+        if (gBeatEnded) return nullptr;
+        const double quiet = CFAbsoluteTimeGetCurrent() - gBeat.load();
+        if (quiet < limit) continue;
+        std::printf("  FAIL [%s] Harness.mm  the main thread has not come back for %.0f s: the run is "
+                    "stuck and ends here  (in: %s)\n",
+                    gBeatSuite, quiet, gBeatStep);
+        std::fflush(stdout);
+        // Where it is stuck: two seconds of samples, the main thread's part.
+        char out[] = "/tmp/mcgui-stuck-XXXXXX";
+        const int fd = mkstemp(out);
+        if (fd >= 0) close(fd);
+        char pid[16];
+        snprintf(pid, sizeof pid, "%d", getpid());
+        const char *argv[] = {"/usr/bin/sample", pid, "2", "-mayDie", "-file", out, nullptr};
+        pid_t sampler = 0;
+        posix_spawn_file_actions_t hush;   // sample's own chatter
+        posix_spawn_file_actions_init(&hush);
+        posix_spawn_file_actions_addopen(&hush, 1, "/dev/null", O_WRONLY, 0);
+        posix_spawn_file_actions_addopen(&hush, 2, "/dev/null", O_WRONLY, 0);
+        const bool spawned = fd >= 0 && posix_spawn(&sampler, argv[0], &hush, nullptr, (char *const *)argv,
+                                                     *_NSGetEnviron()) == 0;
+        posix_spawn_file_actions_destroy(&hush);
+        if (spawned) {
+            int st = 0;
+            while (waitpid(sampler, &st, 0) < 0 && errno == EINTR) {
+            }
+            // The main thread's trunk (its first 40 lines), then each of
+            // this program's own functions under it, once, in the order
+            // they first show: the whole tree is thousands of lines.
+            FILE *f = fopen(out, "r");
+            char line[4096];
+            int shown = 0, trunk = 0;
+            bool inMain = false;
+            std::vector<std::string> ours;
+            char exe[PATH_MAX];
+            uint32_t size = sizeof exe;
+            _NSGetExecutablePath(exe, &size);
+            const char *slash = strrchr(exe, '/');
+            const std::string mark = std::string("(in ") + (slash ? slash + 1 : exe) + ")";
+            while (f && fgets(line, sizeof line, f)) {
+                if (strstr(line, "com.apple.main-thread")) {
+                    inMain = true;
+                    std::printf("    the main thread, sampled for 2 s:\n");
+                    continue;
+                } else if (inMain && (line[0] == '\n' || strstr(line, "Thread_"))) {
+                    break;
+                }
+                if (!inMain) continue;
+                line[strcspn(line, "\n")] = 0;
+                if (trunk < 40) {
+                    if (strlen(line) > 220) strcpy(line + 217, "...");
+                    std::printf("    %s\n", line);
+                    trunk++;
+                    shown++;
+                }
+                const char *in = strstr(line, mark.c_str());
+                if (!in) continue;
+                // "<tree> <count> <function>  (in guitest) + <offset>"
+                const char *p = line;
+                while (*p && !isdigit((unsigned char)*p)) p++;
+                while (isdigit((unsigned char)*p)) p++;
+                while (*p == ' ') p++;
+                std::string fn(p, in - p);
+                while (!fn.empty() && fn.back() == ' ') fn.pop_back();
+                if (!fn.empty() && std::find(ours.begin(), ours.end(), fn) == ours.end() && ours.size() < 40)
+                    ours.push_back(fn);
+            }
+            if (f) fclose(f);
+            if (!ours.empty()) std::printf("    this program's functions in it:\n");
+            for (const std::string &fn : ours) std::printf("      %s\n", fn.c_str());
+            if (!shown) std::printf("    (no sample of the main thread)\n");
+        }
+        if (fd >= 0) unlink(out);
+        // The scratch world goes, as at a run's end (the main thread is
+        // not coming back to remove it).
+        NSString *scratch = MCGuiScratch();
+        if (scratch.length && !Env(@"MC_GUI_KEEP").length && [scratch hasPrefix:@"/tmp/mcgui-"])
+            [[NSFileManager defaultManager] removeItemAtPath:scratch error:nil];
+        std::printf("\nGUI checks: stuck in %s after %.0f s without the main thread\n", gBeatSuite, quiet);
+        std::fflush(stdout);
+        _exit(1);
+    }
+}
+
 @implementation MCGuiRunner {
     NSUInteger _index;
     MCGuiItem *_waiting;
@@ -941,6 +1062,9 @@ static NSArray<NSString *> *SuiteNames(NSString *list) {
 
 - (void)start {
     _started = [NSDate date];
+    Beat();
+    pthread_t watcher;
+    if (pthread_create(&watcher, nullptr, WatchTheMainThread, nullptr) == 0) pthread_detach(watcher);
     NSString *only = Env(@"MC_GUI_SUITES");
     NSArray<NSString *> *wanted = SuiteNames(only);
     // MC_GUI_SKIP_SUITES leaves suites out: CI runs the list as two
@@ -964,6 +1088,54 @@ static NSArray<NSString *> *SuiteNames(NSString *list) {
         // runs in a process of its own (BackupsSuite): only when named.
         if (!wanted.count && [name hasPrefix:@"_"]) continue;
         chosen.push_back(&s);
+    }
+    // MC_GUI_SHARD=<k>/<n>: this process's share of the chosen suites, CI
+    // running n processes at once (.github/workflows/ci.yml), split by the
+    // time each suite took on CI (tests/GuiSplit.h) as the table says,
+    // MC_GUI_SUITE_TIMES or mac/tests/gui/suite-times.txt beside the build.
+    // Suites named (a retry, a "_" child app, `guitest a b`) are run
+    // whole: the share is of the full list only.
+    NSString *shard = Env(@"MC_GUI_SHARD");
+    if (shard.length && !wanted.count) {
+        int k = 0, n = 0;
+        if (!GuiSplit::parseShard(shard.UTF8String, &k, &n)) {
+            MCGuiCheck(NO, [NSString stringWithFormat:@"MC_GUI_SHARD is \"%@\", not <k>/<n>", shard],
+                       __FILE__, __LINE__);
+        } else {
+            NSString *tablePath = Env(@"MC_GUI_SUITE_TIMES");
+            if (!tablePath.length) {
+                char exe[PATH_MAX];
+                uint32_t size = sizeof exe;
+                _NSGetExecutablePath(exe, &size);
+                tablePath = [[[[NSString stringWithUTF8String:exe] stringByResolvingSymlinksInPath]
+                    stringByDeletingLastPathComponent]
+                    stringByAppendingPathComponent:@"../mac/tests/gui/suite-times.txt"];
+            }
+            NSString *text = [NSString stringWithContentsOfFile:tablePath encoding:NSUTF8StringEncoding
+                                                          error:NULL];
+            MCGuiCheck(text != nil, [NSString stringWithFormat:@"the suites' times, %@, can be read",
+                                     tablePath], __FILE__, __LINE__);
+            const auto times = GuiSplit::parseTimes(text.UTF8String ?: "");
+            std::vector<std::string> names;
+            for (const Suite *s : chosen) names.push_back(s->name);
+            const std::vector<int> where = GuiSplit::split(names, times, n);
+            std::vector<const Suite *> mine;
+            double seconds = 0;
+            std::string lacking;
+            for (size_t i = 0; i < chosen.size(); i++) {
+                if (where[i] != k - 1) continue;
+                mine.push_back(chosen[i]);
+                const auto t = times.find(names[i]);
+                seconds += t != times.end() ? t->second : GuiSplit::unknownTime(times);
+                if (t == times.end()) lacking += " " + names[i];
+            }
+            std::printf("Share %d of %d: %zu of %zu suites, %.0f s by their times on CI%s%s\n", k, n,
+                        mine.size(), chosen.size(), seconds,
+                        lacking.empty() ? "" : "; not in the table yet, so counted at its median:",
+                        lacking.c_str());
+            std::fflush(stdout);
+            chosen = mine;
+        }
     }
     // MC_GUI_SHUFFLE=<seed>: the chosen suites in the order the seed gives
     // (tests/GuiRetry.h), the same on every machine, so the soak
@@ -1007,11 +1179,14 @@ static NSArray<NSString *> *SuiteNames(NSString *list) {
 }
 
 - (void)endSuite {
-    if (gSuite) std::printf("%s: %d passed, %d failed\n", gSuite.UTF8String, gSuitePass, gSuiteFail);
+    if (gSuite)
+        std::printf("%s: %d passed, %d failed (%.1f s)\n", gSuite.UTF8String, gSuitePass, gSuiteFail,
+                    CFAbsoluteTimeGetCurrent() - gSuiteStarted);
     std::fflush(stdout);
 }
 
 - (void)next {
+    Beat();
     if (_waiting) {
         BOOL finished = NO, timedOut = [_deadline timeIntervalSinceNow] < 0;
         if (_waiting.kind == MCGuiKindWait) {
@@ -1043,6 +1218,7 @@ static NSArray<NSString *> *SuiteNames(NSString *list) {
     CountOnScreen();
     MCGuiItem *item = gItems[_index++];
     gStep = item.name;
+    NoteBeatPlace();
     switch (item.kind) {
     case MCGuiKindSuite:
         gStep = @"what the suite left";
@@ -1051,10 +1227,23 @@ static NSArray<NSString *> *SuiteNames(NSString *list) {
         [self endSuite];
         gSuite = item.name;
         gSuitePass = gSuiteFail = 0;
+        gSuiteStarted = CFAbsoluteTimeGetCurrent();
         gWorldAtStart = LookAtWorld();
         gAlertsAtStart = gAlerts.count;
         std::printf("Suite %s\n", item.name.UTF8String);
         std::fflush(stdout);
+        NoteBeatPlace();
+        // The app's current event is the last one the run loop took, which
+        // a suite's synthetic clicks and keys can leave behind: compare's
+        // left one with Command held, and find_bar after it read its plain
+        // Return in the replace field as Command+Return, Replace All
+        // (2026-12-22, when CI's split first ran them in that order). An
+        // event of no kind, taken before the suite's first step, is the
+        // current one instead.
+        [NSApp postEvent:[NSEvent otherEventWithType:NSEventTypeApplicationDefined location:NSZeroPoint
+                                       modifierFlags:0 timestamp:0 windowNumber:0 context:nil
+                                             subtype:0 data1:0 data2:0]
+                 atStart:YES];
         break;
     case MCGuiKindStep:
         if (Env(@"MC_GUI_VERBOSE").length) MCGuiNote(@"%@", item.name);
@@ -1090,6 +1279,7 @@ static NSArray<NSString *> *SuiteNames(NSString *list) {
 }
 
 - (void)finish {
+    gBeatEnded = true;
     CountOnScreen();
     gStep = @"the end";
     gOutside = YES;

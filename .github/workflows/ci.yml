@@ -62,8 +62,12 @@ jobs:
             ccache-macos-${{ steps.ccache.outputs.compiler }}-
 
       # The app, the core tests and the GUI checks in one make, so its jobs
-      # are shared across all three.
+      # are shared across all three. It took 329 s with main's compiler
+      # cache (2026-12-12) and 470 s with an older one (2026-12-22, main's
+      # runs having saved none since); 20 minutes leaves room for a cache
+      # missing most of the build.
       - name: Build the app, the core tests and the GUI checks
+        timeout-minutes: 20
         run: |
           mkdir -p "$RUNNER_TEMP/ci-logs"
           make app build/run_tests guitest-build 2>&1 | tee "$RUNNER_TEMP/ci-logs/build.log"
@@ -84,16 +88,32 @@ jobs:
         timeout-minutes: 10
         run: make latex-sweep 2>&1 | tee "$RUNNER_TEMP/ci-logs/latex-sweep.log"
 
-      # Three processes at once (scripts/ci-together.sh), each with its own
+      # Four processes at once (scripts/ci-together.sh), each with its own
       # log in ci-logs for the summary: the core tests (`make test`'s
-      # binary), and the GUI checks as two halves. The halves are split by
-      # the time each suite took on CI (November 2026, about 290 s each):
-      # the second runs the suites named in GUI_SECOND_HALF, the first
-      # every other suite, so a new suite runs in the first without being
-      # listed. A name here that no suite has fails the run (Harness.mm).
-      # Each harness process has a scratch world of its own (Harness.h:
-      # /tmp/mcgui-*, its own home, defaults suite, pasteboard, TMPDIR and
-      # control sockets; docs/ci.md lists what was checked for sharing).
+      # binary), and the GUI checks as three shares (MC_GUI_SHARD=k/3). The
+      # shares are drawn from mac/tests/gui/suite-times.txt, each suite's
+      # time on CI, longest first, each to the share with the least so far
+      # (tests/GuiSplit.h): every process reads the same table and draws the
+      # same split, so no list here names a share's suites, and a suite the
+      # table lacks goes to the share with the least time then, counted at
+      # the table's median, rather than all to one (the two halves of
+      # November, one named and the other the rest, had grown to 570 s and
+      # 330 s by 2026-12-22, every new suite in the first). Remake the table
+      # from a run's log with scripts/gui-suite-times.sh when the shares'
+      # times (each one's "Share k of 3: ... s" line, then its "GUI checks:
+      # ... (s)") drift apart.
+      #
+      # Why three: the runner has three cores, and a GUI process uses about
+      # half of one (mostly it waits on timers and child processes: 4.5
+      # minutes of CPU in 9.3 of wall here, 2026-12-21), so three of them
+      # beside the core tests (one core, about 7 minutes) still fit. The
+      # GUI suites totalled 903 s of CI time on 2026-12-22 outside
+      # GUI_ALONE, so three shares of about 300 s leave the core tests the
+      # longest of the four, with room for the GUI suites to grow by half
+      # before a share is. Each harness process has a scratch world of its
+      # own (Harness.h: /tmp/mcgui-*, its own home, defaults suite,
+      # pasteboard, TMPDIR and control sockets; docs/ci.md lists what was
+      # checked for sharing).
       #
       # The GUI checks are the whole app driven offscreen
       # (mac/tests/gui/Harness.h): no window ever reaches the screen. The
@@ -120,26 +140,30 @@ jobs:
       # the run's page and the run goes on. At most three suites a job
       # (scripts/ci-summary.sh fails the job past that). The core tests
       # are never retried. docs/ci.md, "Retries", says why and what a
-      # FLAKY line asks for.
+      # FLAKY line asks for. A main thread stuck in a step (no wait's limit
+      # can end that run) fails its suite after three minutes here
+      # (MC_GUI_STUCK_SECONDS, 120 s times the waits' 1.5) with a sample of
+      # where it is stuck: on 2026-12-21 and 22 split_editor's layout spun
+      # and the job sat until its own limit, twice.
+      #
+      # Its limit: the step took 592 s on 2026-12-12 (the halves 475 s,
+      # then GUI_ALONE 117 s); the shares and the core tests about 430 s
+      # and GUI_ALONE about 140 s now, and a retry of three suites adds
+      # two minutes at most. 20 minutes is twice that, and a hang ends
+      # itself in three.
       - name: Run the core tests and the GUI checks
         id: gui
+        timeout-minutes: 20
         env:
           MC_GUI_RETRIES: '3'
           MC_GUI_WAIT_SCALE: '1.5'
           MC_TIMING_SCALE: '1.5'
           PICTURES: ${{ runner.temp }}/gui-pictures
-          GUI_SECOND_HALF: >-
-            agent_autosave agent_panel agents auto_close bookmarks browser_find
-            browser_tabs browserpages config_writes folding format_consent
-            git_actions git_gutter git_panel git_review git_verbs idelink keymap
-            language latex lsp_fixes lsp_open_tabs lsp_watch
-            markdown_preview markdown_side markdown_width multicaret_rows palette
-            paste previews problems server_consent split_editor
-            structure swatch_escape terminal_exec terminal_links
-            terminal_marks terminal_paste terminal_pty terminal_reflow
-            terminal_zoom tools_consent tree worktree_review
+          # How many shares; a fourth would need its line below (and
+          # scripts/soak.sh reads it).
+          GUI_SHARES: '3'
           # The suites whose CPU-time bounds are tight run alone after the
-          # two halves: beside other processes on the runner's few cores a
+          # shares: beside other processes on the runner's few cores a
           # thread's CPU time rises too (shared caches, the virtual cores'
           # siblings), and keystroke failed at 1.23 ms against 1 on
           # 2026-11-17 with both halves running.
@@ -149,8 +173,9 @@ jobs:
           together=0
           scripts/ci-together.sh "$RUNNER_TEMP/ci-logs" \
             core-tests './build/run_tests' \
-            gui-checks-1 'MC_GUI_SKIP_SUITES="$GUI_SECOND_HALF $GUI_ALONE" MC_GUI_SNAPSHOTS="$PICTURES/first-half" ./build/guitest' \
-            gui-checks-2 'MC_GUI_SNAPSHOTS="$PICTURES/second-half" ./build/guitest $GUI_SECOND_HALF' || together=$?
+            gui-checks-1 'MC_GUI_SHARD=1/$GUI_SHARES MC_GUI_SKIP_SUITES="$GUI_ALONE" MC_GUI_SNAPSHOTS="$PICTURES/share-1" ./build/guitest' \
+            gui-checks-2 'MC_GUI_SHARD=2/$GUI_SHARES MC_GUI_SKIP_SUITES="$GUI_ALONE" MC_GUI_SNAPSHOTS="$PICTURES/share-2" ./build/guitest' \
+            gui-checks-3 'MC_GUI_SHARD=3/$GUI_SHARES MC_GUI_SKIP_SUITES="$GUI_ALONE" MC_GUI_SNAPSHOTS="$PICTURES/share-3" ./build/guitest' || together=$?
           alone=0
           scripts/ci-together.sh "$RUNNER_TEMP/ci-logs" \
             gui-checks-alone 'MC_GUI_SNAPSHOTS="$PICTURES/alone" ./build/guitest $GUI_ALONE' || alone=$?
@@ -162,11 +187,12 @@ jobs:
       # every grid terminal's pty (stage 5), every message through the protocol's
       # encoding and back and 200 us late on the host's thread, as the GTK
       # job's loopback step runs its own. A step of its own after the
-      # halves, so their timing is undisturbed. Each suite ends with the
+      # shares, so their timing is undisturbed. Each suite ends with the
       # harness's check that every tab's text is the host's.
+      # It took 164 s on 2026-12-12; 8 minutes is three times that.
       - name: GUI checks with the session's host
         id: session
-        timeout-minutes: 16
+        timeout-minutes: 8
         env:
           MUTIBLE_SESSION_HOST: 'on'
           MUTIBLE_HOST: loopback
@@ -200,7 +226,10 @@ jobs:
       # or benchmark in the binary (main.mm gets their stubs), the zip
       # holding the app, and the deployment target checked again on what
       # would ship.
+      # 14 s on 2026-12-12: it compiles main.mm again without the demo
+      # scenes and links.
       - name: Build the release zip
+        timeout-minutes: 10
         run: make dist-zip RELEASE=1
 
       - name: Check the release build

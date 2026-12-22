@@ -44,9 +44,10 @@ jobs:
   macos:
     name: macOS GUI suites, several rounds
     runs-on: macos-26
-    # A round is about 7 minutes (two halves at once, then the suites run
-    # alone), the build about 3 with main's compiler cache: ten rounds,
-    # the most scripts/soak.sh runs, fit with room.
+    # A round is about 8 minutes (CI's three shares at once, about 5,
+    # then the suites run alone, about 2.5; 2026-12-22), the build 6 to 8
+    # with main's compiler cache: ten rounds, the most scripts/soak.sh
+    # runs, fit with room.
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v5

@@ -9,8 +9,9 @@
 # OUTDIR/rounds.tsv, so `MC_GUI_SHUFFLE=<seed>` with the same suites plays
 # that order again. Without SUITES a round runs as CI's job does
 # (.github/workflows/ci.yml, whose lists are read from it here): on the Mac
-# two halves at once (GUI_SECOND_HALF and the rest) then the suites with
-# tight bounds alone (GUI_ALONE), on GTK the two halves. With SUITES, the
+# GUI_SHARES processes at once, each a share of the suites split by their
+# times on CI (MC_GUI_SHARD, tests/GuiSplit.h), then the suites with tight
+# bounds alone (GUI_ALONE), on GTK the two halves. With SUITES, the
 # names this app has run in one process (a name only the other app has is
 # left out). The GTK rounds alternate MALLOC_PERTURB_ between 165 and 90
 # (glibc fills freed and new blocks with them), which once exposed a read
@@ -48,6 +49,15 @@ ci_list() {
         injob && !grab && index($0, key) { grab = 1; indent = index($0, key) - 1; next }
         grab { match($0, /^ */); if ($0 ~ /[^ ]/ && RLENGTH > indent) { printf "%s ", $0; next } exit }
     ' "$top/.github/workflows/ci.yml" | xargs
+}
+
+# A one-line value from ci.yml: VAR's (`VAR: '3'`) in JOB, unquoted.
+ci_value() {
+    awk -v job="  $1:" -v key="$2:" '
+        $0 == job { injob = 1; next }
+        injob && /^  [^ #]/ { injob = 0 }
+        injob && $1 == key { sub(/^[^:]*: */, ""); gsub(/\047/, ""); print; exit }
+    ' "$top/.github/workflows/ci.yml"
 }
 
 # The suites this app has (each MC_GUI_SUITE(name) in its suite files).
@@ -109,13 +119,15 @@ for r in $(seq 1 "$rounds"); do
                 'MC_GUI_SNAPSHOTS="$PICTURES/suites" ./build/guitest $SOAK_SUITES'
             status=$?
         else
-            GUI_SECOND_HALF="$(ci_list macos GUI_SECOND_HALF)"
+            GUI_SHARES="$(ci_value macos GUI_SHARES)"
             GUI_ALONE="$(ci_list macos GUI_ALONE)"
-            export GUI_SECOND_HALF GUI_ALONE
+            export GUI_SHARES GUI_ALONE
+            shares=()
+            for k in $(seq 1 "${GUI_SHARES:-1}"); do
+                shares+=("gui-checks-$k" "MC_GUI_SHARD=$k/\$GUI_SHARES MC_GUI_SKIP_SUITES=\"\$GUI_ALONE\" MC_GUI_SNAPSHOTS=\"\$PICTURES/share-$k\" ./build/guitest")
+            done
             together=0
-            scripts/ci-together.sh "$dir" \
-                gui-checks-1 'MC_GUI_SKIP_SUITES="$GUI_SECOND_HALF $GUI_ALONE" MC_GUI_SNAPSHOTS="$PICTURES/first-half" ./build/guitest' \
-                gui-checks-2 'MC_GUI_SNAPSHOTS="$PICTURES/second-half" ./build/guitest $GUI_SECOND_HALF' || together=$?
+            scripts/ci-together.sh "$dir" "${shares[@]}" || together=$?
             alone=0
             scripts/ci-together.sh "$dir" \
                 gui-checks-alone 'MC_GUI_SNAPSHOTS="$PICTURES/alone" ./build/guitest $GUI_ALONE' || alone=$?

@@ -138,7 +138,8 @@ a trap.
   images are named (`macos-26`, `ubuntu-26.04`), never `latest`; a newer
   push cancels a PR's older run, and every push to main gets a run of
   its own (since 2026-11-19, `docs/ci.md`).
-  How CI is made quick (ccache, two harness processes, `GUI_ALONE`,
+  How CI is made quick (ccache, the Mac's GUI checks as three shares split
+  by `mac/tests/gui/suite-times.txt`, `GUI_ALONE`, GTK's
   `GUI_SECOND_HALF`): `docs/notes/build.md`. `scripts/ci-local.sh` runs on the Mac
   what CI runs, without Docker (`--quick` before a push: core tests,
   build, check-minos, the sweep; the full run adds g++, the sanitizers,
