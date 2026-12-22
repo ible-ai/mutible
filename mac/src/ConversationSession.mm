@@ -1,13 +1,16 @@
 // ConversationSession.mm — see ConversationSession.h.
 #import "ConversationSession.h"
 #import "AcpProcess.h"
+#import "AntigravitySettingsWatch.h"
 #import "AppSettings.h"
 #import "TreeDetails.h"   // MCAppDefaults
 
 #include "AgentHarness.h"
 #include "Settings.h"
 
+#include <limits.h>
 #include <memory>
+#include <stdlib.h>
 #include <time.h>
 
 static NSString *CSNS(const std::string &s) {
@@ -28,6 +31,12 @@ static NSMutableSet<MCAcpProcess *> *EndingProcesses(void) {
 static NSString *ModeKey(void) {
     const AgentHarness::Kind kind = [AppSettings shared].settings.agentKind();
     return [@"conversationMode." stringByAppendingString:CSNS(AgentHarness::info(kind).name)];
+}
+
+// A path with its symlinks resolved; as it is when it cannot be.
+static std::string Resolved(const std::string &path) {
+    char real[PATH_MAX];
+    return realpath(path.c_str(), real) ? std::string(real) : path;
 }
 
 // How long after a Shift+Tab the mode it came to is asked for.
@@ -52,6 +61,11 @@ static double IdleNow(void) {
     uint64_t _seenActivity;
     NSUInteger _idleToken;
     BOOL _idleArmed;
+    // Where the agent writes without asking (Acp::Pane::setGrants): known
+    // for Antigravity, with the temp folder its last process was started
+    // with.
+    BOOL _grantsKnown;
+    NSString *_tempFolder;
 }
 
 - (instancetype)initWithFolder:(NSString *)folder {
@@ -64,6 +78,9 @@ static double IdleNow(void) {
         _lastUse = IdleNow();
         [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(settingsChanged:)
                                                    name:MCSettingsDidChangeNotification object:nil];
+        [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(agentSettingsChanged:)
+                                                   name:MCAntigravitySettingsDidChangeNotification
+                                                 object:nil];
         _pane->setModeMemory(
             [] {
                 NSString *m = [MCAppDefaults() stringForKey:ModeKey()];
@@ -139,6 +156,30 @@ static double IdleNow(void) {
     });
 }
 
+// ---- where the agent writes without asking
+
+// Antigravity's settings file changed (or the folder it is in): the
+// forecast is made again.
+- (void)agentSettingsChanged:(NSNotification *)note {
+    (void)note;
+    if (_closed || !_grantsKnown) return;
+    [self giveGrants];
+    [self changed];
+}
+
+- (void)giveGrants {
+    Acp::EditGrants g;
+    if (_grantsKnown) {
+        MCAntigravitySettingsWatch *watch = [MCAntigravitySettingsWatch shared];
+        g.known = true;
+        g.tempDir = _tempFolder.UTF8String ?: "";
+        g.ownDir = Resolved(watch.folder.UTF8String ?: "");
+        g.home = NSHomeDirectory().UTF8String ?: "";
+        g.rules = watch.rules;
+    }
+    _pane->setGrants(g, Resolved);
+}
+
 - (void)send:(const std::vector<std::string> &)lines {
     for (const std::string &line : lines) [_process sendLine:line];
 }
@@ -176,6 +217,12 @@ static double IdleNow(void) {
     }
     _process = p;
     _pid = p.pid;
+    // Antigravity's rule for writing unasked is known: its temp folder as
+    // this process got it, and its settings file read now.
+    _grantsKnown = kind == AgentHarness::Kind::Antigravity;
+    _tempFolder = _grantsKnown ? [MCAcpProcess temporaryFolder] : nil;
+    if (_grantsKnown) [[MCAntigravitySettingsWatch shared] reread];
+    [self giveGrants];
     [self send:_pane->started(agent)];
     [self changed];
 }

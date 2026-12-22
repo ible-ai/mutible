@@ -1001,6 +1001,174 @@ static void testAcpPaneSessions() {
         CHECK(marks(r) == 1 && r.lastRow().find("edited a.py") != std::string::npos);
     }
 
+    GROUP("acp-modes:foreseen");
+    {
+        // Before any edit, Default is marked when the agent's own rule says
+        // it will edit files in the folder without asking
+        // (AntigravityGrants.h), with the reason, for as long as that holds.
+        const std::string kTemp =
+            "This folder is inside the temporary folder, where Antigravity writes without asking";
+        auto grants = [](const std::string &temp, const std::string &settings = "") {
+            EditGrants g;
+            g.known = true;
+            g.tempDir = temp;
+            g.home = "/Users/me";
+            g.rules = AntigravityGrants::parseSettings(settings);
+            return g;
+        };
+        Talk t;
+        t.start();
+        t.answer("session/new", setupWith("s1", "default"));
+        // Nothing known (Claude Code, or no grants given yet): nothing foreseen.
+        CHECK(!t.mode().standsOut && t.mode().foreseenUnasked.empty() && !t.pane.forecast().unasked);
+        // The folder outside the temp folder: Default asks.
+        t.pane.setGrants(grants("/private/var/folders/xy/T"));
+        CHECK(!t.mode().standsOut && !t.mode().foreseen && t.mode().foreseenUnasked.empty());
+        // The same folder through a symlink into the temp folder.
+        uint64_t v = t.pane.version();
+        t.pane.setGrants(grants("/private/var/folders/xy/T"),
+                         [](const std::string &f) {
+                             return f == "/work" ? std::string("/var/folders/xy/T/work") : f;
+                         });
+        Picker m = t.mode();
+        CHECK(m.current == "default" && m.standsOut && m.foreseen && !m.seenUnasked);
+        CHECK((m.foreseenUnasked == std::vector<std::string>{"default"}) && m.foreseenWhy == kTemp);
+        CHECK(m.actedUnasked.empty());
+        const Choice *def = m.choice("default"), *plan = m.choice("plan");
+        CHECK(def && plan && !m.asks(*def) && m.asks(*plan) && modeAsks(*def));
+        // The same grants again change nothing; a settings file that
+        // changed does.
+        t.pane.setGrants(grants("/private/var/folders/xy/T"));
+        CHECK(t.pane.version() == v && !t.mode().foreseen);
+        t.pane.setGrants(grants("/private/var/folders/xy/T",
+                                "{\"permissions\":{\"allow\":[\"write_file(/work)\"]}}"));
+        CHECK(t.pane.version() != v);
+        m = t.mode();
+        CHECK(m.foreseen && m.standsOut &&
+              m.foreseenWhy == "Antigravity's settings allow writing here without asking: "
+                               "write_file(/work)");
+        // An ask rule takes it away; always-proceed marks every mode that
+        // says it asks.
+        t.pane.setGrants(grants("/private/var/folders/xy/T",
+                                "{\"permissions\":{\"allow\":[\"write_file(*)\"],"
+                                "\"ask\":[\"write_file(/work)\"]}}"));
+        CHECK(!t.mode().foreseen && !t.mode().standsOut);
+        t.pane.setGrants(grants("/x", "{\"toolPermission\":\"always-proceed\"}"));
+        CHECK((t.mode().foreseenUnasked == std::vector<std::string>{"default", "plan"}) &&
+              t.mode().foreseen);
+        // A pick of a foreseen mode stands out while it is on its way.
+        t.pane.setGrants(grants("/x", "{\"permissions\":{\"allow\":[\"write_file(/)\"]}}"));
+        std::vector<std::string> send;
+        CHECK(t.pane.pick("mode", "plan", send));
+        t.take(send);
+        t.answer("session/set_mode", Json::object());
+        t.update("s1", Json::object({{"sessionUpdate", "current_mode_update"},
+                                     {"currentModeId", "plan"}}));
+        CHECK(!t.mode().standsOut && !t.mode().foreseen);
+        CHECK(t.pane.pick("mode", "default", send));
+        t.take(send);
+        CHECK(t.mode().wantedName == "Default" && t.mode().standsOut && !t.mode().foreseen);
+        t.answer("session/set_mode", Json::object());
+        t.update("s1", Json::object({{"sessionUpdate", "current_mode_update"},
+                                     {"currentModeId", "default"}}));
+        CHECK(t.mode().foreseen);
+        // The after-the-fact mark is kept beside it: an edit unasked in the
+        // folder is still said, and marks the mode as seen too.
+        CHECK(t.say("go"));
+        t.update("s1", Json::object({{"sessionUpdate", "tool_call"}, {"toolCallId", "e1"},
+                                     {"kind", "edit"}, {"status", "completed"},
+                                     {"locations", Json::array().push(
+                                                       Json::object({{"path", "/work/a.py"}}))}}));
+        CHECK(t.lastRow().find("Antigravity edited a.py without asking you.") == 0);
+        t.endTurn();
+        CHECK(t.mode().seenUnasked && t.mode().foreseen);
+        // The forecast follows the conversation's folder: a new one
+        // elsewhere is not covered by write_file(/work).
+        Talk u;
+        u.start();
+        u.answer("session/new", setupWith("s1", "default"));
+        u.pane.setGrants(grants("/private/var/folders/xy/T",
+                                "{\"permissions\":{\"allow\":[\"write_file(/work)\"]}}"));
+        CHECK(u.mode().foreseen);
+        CHECK(u.say("hi"));
+        u.endTurn();
+        u.pane.setFolder("/elsewhere");
+        CHECK(u.mode().foreseen);   // the one on show keeps its own folder
+        send.clear();
+        u.pane.newConversation(send);
+        u.take(send);
+        u.answer("session/new", setupWith("s2", "default"));
+        CHECK(u.pane.folder() == "/elsewhere" && !u.mode().foreseen && !u.mode().standsOut);
+        // Not known: nothing foreseen, whatever the folder.
+        EditGrants none = grants("/");
+        none.known = false;
+        u.pane.setGrants(none);
+        CHECK(!u.pane.forecast().unasked && u.mode().foreseenUnasked.empty());
+    }
+
+    GROUP("acp-pane:temp-grant-judged");
+    {
+        // agy writes unasked under its temp folder wherever the conversation's
+        // folder is (the evidence's run 7): an edit there, outside the
+        // folder, that completes unasked in a turn of ours marks the mode
+        // too. Not one in the agent's own data folder (Plan's plan), not
+        // one asked about, not a command, not a replayed history, and not
+        // while the agent's rule is not known.
+        auto tool = [](const std::string &id, const std::string &kind, const std::string &path) {
+            Json u = Json::object({{"sessionUpdate", "tool_call"}, {"toolCallId", id},
+                                   {"title", "File"}, {"kind", kind}, {"status", "completed"}});
+            if (!path.empty())
+                u.set("locations", Json::array().push(Json::object({{"path", path}})));
+            return u;
+        };
+        auto marks = [](const Talk &t) {
+            size_t n = 0;
+            for (const PaneRow &r : t.pane.rows())
+                n += r.kind == PaneRow::Kind::Notice &&
+                     r.text.find("without asking you") != std::string::npos;
+            return n;
+        };
+        EditGrants g;
+        g.known = true;
+        g.tempDir = "/private/var/folders/xy/T";
+        g.ownDir = "/private/var/folders/xy/T/gem/antigravity-cli";
+        // Not known: an edit under the temp folder outside /work is left out.
+        Talk n;
+        n.start();
+        n.answer("session/new", setupWith("s1", "default"));
+        CHECK(n.say("go"));
+        n.update("s1", tool("e1", "edit", "/var/folders/xy/T/outside/words.txt"));
+        n.endTurn();
+        CHECK(marks(n) == 0);
+        // A replayed history is not judged.
+        Talk t;
+        t.pane.setGrants(g);
+        t.pane.restore({"old", "Old", ""});
+        t.pane.wake();
+        t.start();
+        t.update("old", tool("h1", "edit", "/var/folders/xy/T/outside/old.txt"));
+        t.answer("session/load", setupWith("old", "default"));
+        CHECK(marks(t) == 0 && !t.mode().standsOut);
+        // Its own data folder, a file outside both, a command: none.
+        CHECK(t.say("go"));
+        t.update("old", tool("p1", "edit",
+                             "/var/folders/xy/T/gem/antigravity-cli/brain/s/implementation_plan.md"));
+        t.update("old", tool("o1", "edit", "/Users/me/other/words.txt"));
+        t.update("old", tool("x1", "execute", "/var/folders/xy/T/outside"));
+        t.endTurn();
+        CHECK(marks(t) == 0 && !t.mode().standsOut);
+        // The temp folder, outside the conversation's folder: marked.
+        CHECK(t.say("again"));
+        t.update("old", tool("e2", "edit", "/var/folders/xy/T/outside/words.txt"));
+        CHECK(marks(t) == 1);
+        CHECK(t.lastRow() == "Antigravity edited /var/folders/xy/T/outside/words.txt without asking "
+                             "you. In Default mode it does not ask before every edit, so the mode "
+                             "is marked.");
+        t.endTurn();
+        CHECK(t.mode().seenUnasked && t.mode().standsOut && !t.mode().foreseen);
+        if (marks(t) != 1) std::printf("%s", paneRowsText(t.pane).c_str());
+    }
+
     GROUP("acp-sessions:replay-load");
     {
         // agy's own replay, by a window that had this conversation open.

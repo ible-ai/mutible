@@ -62,8 +62,19 @@
 //     it asks; whether it does depends on the user's settings, the folder
 //     and presets agy fetches, so nothing but what it did can tell. Files
 //     outside the folder are left out (agy's Plan mode writes its plan in
-//     its own folder without asking), and so are commands: one run without
-//     asking in a mode that asks was let through by the user's own rules.
+//     its own folder without asking), but for one in the temp folder agy
+//     grants (below), outside its own data folder; and so are commands: one
+//     run without asking in a mode that asks was let through by the user's
+//     own rules.
+//   - Before any edit, the mode is also marked when the agent's own rule
+//     says it will edit files in the folder without asking (`setGrants`,
+//     AntigravityGrants.h: the temp folder the agent was started with, and
+//     its settings.json's rules), with the reason, for as long as that
+//     holds: the port gives the grants again when the settings file
+//     changes, and the forecast follows the conversation's folder. Only
+//     the agent's request-review mode (agy's "default") is foreseen, or
+//     every mode under "always-proceed". Nothing is foreseen for an agent
+//     whose rule is not known (`EditGrants::known`).
 //   - A permission request waits for the user (AcpAsk.h): the first of those
 //     waiting is `ask`, answered in order by `answer` with its own number,
 //     so a press meant for one that was cancelled, replaced or answered
@@ -87,6 +98,7 @@
 #include "AcpContext.h"
 #include "AcpModes.h"
 #include "AcpRows.h"
+#include "AntigravityGrants.h"
 
 #include <cstdint>
 #include <functional>
@@ -136,6 +148,21 @@ struct PaneAgent {
     std::string name;          // "Antigravity" (AgentHarness::info(kind).name)
     std::string program;       // the program's name as agent.command has it ("agy")
     std::string installHint;   // where to get it ("antigravity.google")
+};
+
+// Where the agent writes without asking, as the port knows it when the
+// process starts and whenever its settings file changes
+// (AntigravityGrants.h).
+struct EditGrants {
+    bool known = false;        // the agent's rule is known (Antigravity's); else nothing is foreseen
+    std::string tempDir;       // tempGrant of TMPDIR as the agent was started, symlinks resolved
+    std::string ownDir;        // the agent's own data folder: its writes there are not judged
+    std::string home;          // for a ~ in a rule
+    AntigravityGrants::Rules rules;
+    bool operator==(const EditGrants &o) const {
+        return known == o.known && tempDir == o.tempDir && ownDir == o.ownDir &&
+               home == o.home && rules == o.rules;
+    }
 };
 
 // A conversation to go back to: a past one's, or the one a window had open.
@@ -240,6 +267,15 @@ public:
     }
     // None until there is a session.
     std::vector<Picker> pickers() const;
+    // Where the agent writes without asking; `resolve` gives a folder with
+    // its symlinks resolved ("" or none: as it is). A change bumps version().
+    void setGrants(const EditGrants &grants,
+                   std::function<std::string(const std::string &)> resolve = nullptr);
+    const EditGrants &grants() const { return grants_; }
+    // What the agent's rule says of its request-review mode in the
+    // conversation's folder (AntigravityGrants::foresee); nothing unasked
+    // while the grants are not known.
+    AntigravityGrants::Forecast forecast() const;
     // The user's pick. False for a value the picker does not offer.
     bool pick(const std::string &pickerId, const std::string &value,
               std::vector<std::string> &send);
@@ -379,6 +415,10 @@ private:
     std::vector<std::string> unasked_;   // modes seen acting without asking, for the pane's life
     std::set<std::string> askedCalls_;   // tool calls a permission request came for, this process
     std::set<std::string> judgedCalls_;  // tool calls looked at by judgeTools
+    EditGrants grants_;
+    std::function<std::string(const std::string &)> resolve_;
+    mutable std::string forecastFor_;    // the folder forecast_ is for; "" for none yet
+    mutable AntigravityGrants::Forecast forecast_;
     size_t turnTools_ = 0;           // the conversation's tool calls before this process's turns
     std::function<std::string()> readMode_;
     std::function<void(const std::string &)> writeMode_;

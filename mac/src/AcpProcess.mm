@@ -4,9 +4,12 @@
 #import "Lsp.h"   // MCSearchDirs
 
 #include "AcpClient.h"
+#include "AntigravityGrants.h"
 
 #include <fcntl.h>
+#include <limits.h>
 #include <signal.h>
+#include <stdlib.h>
 #include <unistd.h>
 
 #include <memory>
@@ -43,6 +46,15 @@ const NSUInteger kStderrKept = 16 * 1024;
     if (_task.running) kill(_task.processIdentifier, SIGTERM);
     const int fd = _inFD;
     if (fd >= 0) dispatch_async(_writeQueue, ^{ close(fd); });
+}
+
++ (NSString *)temporaryFolder {
+    // As -start builds the environment: TMPDIR is passed on as it is.
+    NSString *tmp = MCEnvironment()[@"TMPDIR"] ?: @"";
+    const std::string grant = AntigravityGrants::tempGrant(tmp.UTF8String ?: "");
+    char real[PATH_MAX];
+    NSString *resolved = realpath(grant.c_str(), real) ? [NSString stringWithUTF8String:real] : nil;
+    return resolved ?: [NSString stringWithUTF8String:grant.c_str()] ?: @"/tmp";
 }
 
 - (BOOL)running { return _task.running; }
