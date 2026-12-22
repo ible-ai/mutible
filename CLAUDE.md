@@ -123,7 +123,7 @@ a trap.
   release.sh does (`nm`, the zip's contents, check-minos); the Android
   release job signs with a key made in the job (`keytool`, random
   password), never the owner's release key. Every job has a
-  `timeout-minutes` (macOS 40, GTK 45, tsan 45, the rest 20; `ci:timeouts` checks
+  `timeout-minutes` (macOS 35, with its own steps' limits, GTK 45, tsan 45, the rest 20; `ci:timeouts` checks
   a new job has one), so a hang never holds a runner for six hours.
   **Since 2026-11-14** (`docs/ci.md`, the failure history and the branch
   protection): a seventh job, **CI passed**, is green only when the six

@@ -38,9 +38,12 @@ jobs:
     # Every job has a limit well past its usual length (the slowest of the Linux
     # jobs, ASan, takes about 7 minutes), so a hang fails the job instead of
     # holding a runner and main's status for the six hours GitHub allows. This
-    # one took about 18 minutes before the compiler cache and the GUI checks in
-    # two halves (2026-11-17); the GUI harness has a 25-minute backstop too.
-    timeout-minutes: 40
+    # one took 19 minutes on 2026-12-12 and about 24 on 2026-12-22 (run
+    # 50961417930: build 8.2, the core tests and GUI shares 7.2, GUI_ALONE
+    # 2.9 with a retry, the session host's about 3, the rest 1.5). 35 is half
+    # again that; its steps' own limits stop a hang sooner, and a stuck GUI
+    # run ends itself in three minutes (MC_GUI_STUCK_SECONDS).
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v5
 
@@ -147,10 +150,11 @@ jobs:
       # and the job sat until its own limit, twice.
       #
       # Its limit: the step took 592 s on 2026-12-12 (the halves 475 s,
-      # then GUI_ALONE 117 s); the shares and the core tests about 430 s
-      # and GUI_ALONE about 140 s now, and a retry of three suites adds
-      # two minutes at most. 20 minutes is twice that, and a hang ends
-      # itself in three.
+      # then GUI_ALONE 117 s). On 2026-12-22 (run 50961417930) the shares
+      # took 342, 354 and (less split_editor's 180 s stuck) about 343 s,
+      # the core tests 432 s beside them, then GUI_ALONE 172 s with one
+      # retry: about 10 minutes, and a retry of three suites adds two at
+      # most. 20 minutes is twice that, and a hang ends itself in three.
       - name: Run the core tests and the GUI checks
         id: gui
         timeout-minutes: 20
