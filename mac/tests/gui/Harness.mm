@@ -9,6 +9,7 @@
 #include <ctime>
 #include <crt_externs.h>
 #include <fcntl.h>
+#include <libproc.h>
 #include <mach-o/dyld.h>
 #include <pthread.h>
 #include <spawn.h>
@@ -16,6 +17,7 @@
 #include <string>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/sysctl.h>
 #include <sys/un.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -513,6 +515,149 @@ static World LookAtWorld(void) {
     return w;
 }
 
+// ---- processes the run leaves
+// A process the app starts that outlives it is the run's, never anyone
+// else's, when its arguments name the scratch folder or its environment
+// carries MC_GUI_SCRATCH for it (every child of the app inherits it). A
+// lasting host over SSH (`mutible host --folder ... --lasting`, which
+// `--stdio` starts detached, so its parent is launchd) is one: it ends
+// after its idle time with nothing unsaved or running, and otherwise never
+// (2026-12-22: 32 of remote_ssh's, from many runs, each holding main.tex
+// unsaved). The suite's end looks for those no longer under the run (a
+// LEAK, ended), and the first stage ends whatever of the world is left
+// once the run is over, however it ended.
+namespace {
+struct WorldProcess {
+    pid_t pid = 0, ppid = 0;
+    std::string command;
+};
+}  // namespace
+
+// `text` names `root` (as itself or under /private), followed by the end,
+// a slash or a quote, never by more of a longer name.
+static bool NamesRoot(const std::string &text, const std::string &root) {
+    for (const std::string &r : {root, "/private" + root}) {
+        for (size_t at = text.find(r); at != std::string::npos; at = text.find(r, at + 1)) {
+            const size_t end = at + r.size();
+            if (end == text.size() || text[end] == '/' || text[end] == '\'' || text[end] == '"' ||
+                text[end] == ' ')
+                return true;
+        }
+    }
+    return false;
+}
+
+// This user's processes of the world under `root` (not this one), with
+// their parents and command lines.
+static std::vector<WorldProcess> WorldProcesses(const std::string &root) {
+    std::vector<WorldProcess> found;
+    if (root.size() < 10) return found;   // "/tmp/mcgui-" and a name, never anything shorter
+    const int count = proc_listallpids(nullptr, 0);
+    if (count <= 0) return found;
+    std::vector<pid_t> pids((size_t)count + 64);
+    const int n = proc_listallpids(pids.data(), (int)(pids.size() * sizeof(pid_t)));
+    int argmax = 0;
+    size_t len = sizeof argmax;
+    int mib[3] = {CTL_KERN, KERN_ARGMAX, 0};
+    if (sysctl(mib, 2, &argmax, &len, nullptr, 0) != 0 || argmax <= 0) argmax = 1 << 20;
+    std::vector<char> buf((size_t)argmax);
+    const std::string marker = "MC_GUI_SCRATCH=";
+    for (int i = 0; i < n; i++) {
+        const pid_t pid = pids[(size_t)i];
+        if (pid <= 1 || pid == getpid()) continue;
+        struct proc_bsdinfo info = {};
+        if (proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, sizeof info) != (int)sizeof info) continue;
+        if (info.pbi_uid != getuid()) continue;
+        int args[3] = {CTL_KERN, KERN_PROCARGS2, pid};
+        size_t size = buf.size();
+        if (sysctl(args, 3, buf.data(), &size, nullptr, 0) != 0 || size < sizeof(int)) continue;
+        int argc = 0;
+        memcpy(&argc, buf.data(), sizeof argc);
+        // The executable's path, its padding, argc arguments, then the
+        // environment, each ended by a NUL.
+        size_t at = sizeof argc;
+        while (at < size && buf[at]) at++;
+        while (at < size && !buf[at]) at++;
+        std::string command;
+        bool ours = false;
+        for (int a = 0; at < size; a++) {
+            const std::string item(buf.data() + at);
+            at += item.size() + 1;
+            if (a < argc) {
+                if (NamesRoot(item, root)) ours = true;
+                if (command.size() < 300) command += (a ? " " : "") + item;
+            } else if (item.empty()) {
+                break;
+            } else if (item.compare(0, marker.size(), marker) == 0 && item.substr(marker.size()) == root) {
+                ours = true;
+            }
+        }
+        if (!ours) continue;
+        WorldProcess p;
+        p.pid = pid;
+        p.ppid = (pid_t)info.pbi_ppid;
+        p.command = command.empty() ? info.pbi_comm : command;
+        found.push_back(p);
+    }
+    return found;
+}
+
+// Whether `pid` is a child, grandchild, ... of `ancestor` now.
+static bool DescendsFrom(pid_t pid, pid_t ancestor) {
+    for (int depth = 0; pid > 1 && depth < 64; depth++) {
+        struct proc_bsdinfo info = {};
+        if (proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, sizeof info) != (int)sizeof info) return false;
+        pid = (pid_t)info.pbi_ppid;
+        if (pid == ancestor) return true;
+    }
+    return false;
+}
+
+// The world's processes no longer under this run (their parent gone, or
+// started detached), as their pids and lines naming them.
+static std::vector<WorldProcess> LeftOnTheirOwn(void) {
+    std::vector<WorldProcess> left;
+    NSString *scratch = MCGuiScratch();
+    if (!scratch.length) return left;
+    for (const WorldProcess &p : WorldProcesses(scratch.UTF8String))
+        if (!DescendsFrom(p.pid, getpid())) left.push_back(p);
+    return left;
+}
+
+// SIGTERM (which a host takes as its stop), then SIGKILL for what is still
+// there two seconds later; only to pids that still name the world as each
+// signal goes.
+static void EndWorldProcesses(const std::string &root, std::vector<pid_t> pids) {
+    auto still = [&root](std::vector<pid_t> &pids) {
+        std::vector<pid_t> now;
+        const std::vector<WorldProcess> world = WorldProcesses(root);
+        for (pid_t pid : pids)
+            for (const WorldProcess &p : world)
+                if (p.pid == pid) now.push_back(pid);
+        pids = now;
+    };
+    still(pids);
+    for (pid_t pid : pids) kill(pid, SIGTERM);
+    for (int i = 0; i < 20 && !pids.empty(); i++) {
+        usleep(100 * 1000);
+        still(pids);
+    }
+    for (pid_t pid : pids) kill(pid, SIGKILL);
+}
+
+NSDictionary<NSNumber *, NSString *> *MCGuiProcessesOnTheirOwn(void) {
+    NSMutableDictionary<NSNumber *, NSString *> *found = [NSMutableDictionary dictionary];
+    for (const WorldProcess &p : LeftOnTheirOwn())
+        found[@(p.pid)] = [NSString stringWithUTF8String:p.command.c_str()] ?: @"?";
+    return found;
+}
+
+void MCGuiEndProcessesOnTheirOwn(void) {
+    std::vector<pid_t> pids;
+    for (const WorldProcess &p : LeftOnTheirOwn()) pids.push_back(p.pid);
+    if (!pids.empty()) EndWorldProcesses(MCGuiScratch().UTF8String, pids);
+}
+
 static BOOL LeaksFail(void) { return ![Env(@"MC_GUI_LEAKS") isEqualToString:@"note"]; }
 static NSUInteger gAlertsAtStart;
 
@@ -688,6 +833,28 @@ static void CheckWhatSuiteLeft(NSString *suite) {
     if (now.treeColumns != was.treeColumns)
         Leak(suite, [NSString stringWithFormat:@"left the tree's columns changed (%ld, was %ld)",
                                                (long)now.treeColumns, (long)was.treeColumns]);
+    // Processes of this world running on their own: what a suite starts
+    // detached (a lasting host over SSH) it waits out or stops itself, so
+    // one still here is a leak (two seconds for one already ending).
+    std::vector<WorldProcess> loose = LeftOnTheirOwn();
+    for (int i = 0; i < 20 && !loose.empty(); i++) {
+        usleep(100 * 1000);
+        loose = LeftOnTheirOwn();
+    }
+    if (!loose.empty()) {
+        NSMutableArray<NSString *> *names = [NSMutableArray array];
+        std::vector<pid_t> pids;
+        for (const WorldProcess &p : loose) {
+            [names addObject:[NSString stringWithFormat:@"%d (parent %d) %s", (int)p.pid, (int)p.ppid,
+                                                        p.command.c_str()]];
+            pids.push_back(p.pid);
+        }
+        Leak(suite, [NSString stringWithFormat:@"left %lu process(es) of its world running on their own, which "
+                                               @"would outlive the run%@: %@",
+                                               (unsigned long)loose.size(), putBack ? @" (ended)" : @"",
+                                               [names componentsJoinedByString:@"; "]]);
+        if (putBack) EndWorldProcesses(MCGuiScratch().UTF8String, pids);
+    }
 }
 
 // Windows of this process on screen now; there must never be any.
@@ -1450,6 +1617,32 @@ static void InstallSwizzles(void) {
 }
 
 // ---------------------------------------------------------------- setup
+// The first stage's run, and a stop signal it passed on to it.
+static volatile pid_t gRunPid;
+static volatile sig_atomic_t gStopSignal;
+static void PassStopToRun(int sig) {
+    gStopSignal = sig;
+    if (gRunPid > 0) kill(gRunPid, sig);
+}
+
+// Once the run is over, whatever of its world still runs (a lasting host
+// over SSH, a server or shell the app's exit left, the processes of a run
+// killed partway) is said and ended, so no run leaves one on the Mac.
+// Said, not failed: a suite's own are failed by its LEAK line, and the
+// app's _exit leaves its servers' and shells' ends to here.
+static void EndWhatTheRunLeft(const std::string &root) {
+    const std::vector<WorldProcess> left = WorldProcesses(root);
+    if (left.empty()) return;
+    std::vector<pid_t> pids;
+    std::printf("guitest: %zu process(es) of the run's world still running, ended:\n", left.size());
+    for (const WorldProcess &p : left) {
+        std::printf("  %d %s\n", (int)p.pid, p.command.c_str());
+        pids.push_back(p.pid);
+    }
+    std::fflush(stdout);
+    EndWorldProcesses(root, pids);
+}
+
 // The scratch world, made before the real run (see Harness.h).
 static NSString *MakeWorld(void) {
     char tmpl[] = "/tmp/mcgui-XXXXXX";
@@ -1538,16 +1731,36 @@ int main(int argc, const char *argv[]) {
                 perror("execv");
                 _exit(2);
             }
+            // Stopped (SIGTERM, Ctrl+C, a hang-up), this stage passes the
+            // signal to the run and still ends what the run leaves.
+            if (run > 0) {
+                gRunPid = run;
+                struct sigaction sa = {};
+                sa.sa_handler = PassStopToRun;
+                sigemptyset(&sa.sa_mask);
+                for (int sig : {SIGTERM, SIGINT, SIGHUP}) sigaction(sig, &sa, nullptr);
+            }
             int status = 2;
+            bool signalled = false;
             if (run > 0) {
                 int st = 0;
                 while (waitpid(run, &st, 0) < 0 && errno == EINTR) {
                 }
                 status = WIFEXITED(st) ? WEXITSTATUS(st) : 128 + (WIFSIGNALED(st) ? WTERMSIG(st) : 0);
-                if (WIFSIGNALED(st)) {
+                signalled = WIFSIGNALED(st);
+                if (signalled) {
                     std::printf("\nguitest: the run ended with signal %d\n", WTERMSIG(st));
                     std::fflush(stdout);
                 }
+            }
+            EndWhatTheRunLeft(root.UTF8String);
+            // A run a signal ended never removed its world: it goes here,
+            // as the run's end would have removed it.
+            if ((signalled || gStopSignal) && !getenv("MC_GUI_KEEP"))
+                [[NSFileManager defaultManager] removeItemAtPath:root error:nil];
+            if (gStopSignal) {   // stopped: no retry
+                unlink(results.fileSystemRepresentation);
+                return 128 + (int)gStopSignal;
             }
             const char *retries = getenv("MC_GUI_RETRIES");
             status = GuiRetry::retryFailedSuites(status, results.fileSystemRepresentation,

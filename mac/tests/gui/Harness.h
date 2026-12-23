@@ -292,3 +292,12 @@ void MCGuiRunProcess(NSArray<NSString *> *argv, NSDictionary<NSString *, NSStrin
 // exit status (a signal's number when one killed it) and the output. A nil
 // `folder` opens nothing, as a launch from the Dock does (WindowRestoreSuite).
 void MCGuiRunChild(NSString *suite, NSString *folder, void (^done)(int status, NSString *out));
+// The processes of this run's world no longer under the run: started
+// detached (a lasting host over SSH, `mutible host --folder ... --lasting`,
+// and what it runs) or left by a parent that went; pid to command line.
+// What a suite starts so it waits out or stops before it ends: one still
+// running then is a LEAK line, and ended ("What a suite leaves",
+// docs/notes/verification.md).
+NSDictionary<NSNumber *, NSString *> *MCGuiProcessesOnTheirOwn(void);
+// Those processes ended: SIGTERM, then SIGKILL after two seconds.
+void MCGuiEndProcessesOnTheirOwn(void);

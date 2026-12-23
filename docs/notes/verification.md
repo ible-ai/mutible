@@ -49,6 +49,20 @@ found through that list.
   later) still waiting, was saved over lsp_watch's settings at its
   first tab switch, turning language servers off. A suite that leaves a
   tab unsaved, or deletes a file a tab holds, closes the tab itself.
+  A process of the run's world running on its own is a LEAK too
+  (2026-12-22): one whose arguments name the scratch folder or whose
+  environment carries the run's MC_GUI_SCRATCH, no longer under the run
+  (started detached, or its parent gone), still there two seconds after
+  the suite's end; it is ended (SIGTERM, then SIGKILL two seconds later).
+  A lasting host over SSH is the one such process the app starts, so
+  remote_ssh waits for its hosts to idle out before it ends
+  (`MCGuiProcessesOnTheirOwn`). Once the run is over, however it ended (a
+  failure, a signal the run took, or SIGTERM, SIGINT or SIGHUP to the
+  first stage, which passes it on to the run), the first stage lists and
+  ends whatever of the world still runs (`guitest: N process(es) of the
+  run's world still running, ended`), said, not failed (the app's `_exit`
+  leaves its servers' ends to it), and removes the world of a run a
+  signal ended. Only SIGKILL to the first stage escapes it.
   `MC_GUI_LEAKS=note` prints and changes nothing; "_" suites
   are skipped. A failed check with `MC_GUI_SNAPSHOTS` set leaves a
   picture of the test window (the first ten); CI keeps them as an
@@ -296,3 +310,4 @@ text is in place in its section.
 - **The harness's TMPDIR is not `NSTemporaryDirectory()`** (2026-12-21, the acp suite's forecast steps): the harness sets TMPDIR to its scratch world's `t/`, and a child the app starts gets that, but Cocoa's `NSTemporaryDirectory()` asks confstr and answers the user's own `/var/folders/.../T` whatever TMPDIR says. A check about what a child sees as its temp folder (agy's temp grant) takes `getenv("TMPDIR")`; the first run made its folder in the user's real temp folder. The suites' own folders are beside `t/`, not under it, so they are outside such a grant.
 - **A count made on a queue is not the result taken in** (2026-12-22, tree's "opened again, they show what changed while closed", FLAKY in CI run 50966664466): `MCTreeList` counts a listing (`MCTreeListingCount`, `MCTreeListedFolders`) as it starts on the tree's queue, and `applyTreeListings:` takes it in on a later turn of the main thread, so a wait for "deep listed" let the next step open the folder with its old children (guide.md shown, e.txt not). Delaying the main thread's half by 0.3 s fails the old wait every time. Wait for what the step reads (the folder's children in the tree's model), with the count as well when the check is that a listing happened.
 - **A CPU window across a wait counts all the main thread did meanwhile** (2026-12-22, large_file's append check, FLAKY on all three runs of PR #462 at 47 to 116 ms against CI's 37.5, then 6 to 32 on the retries): from the write to the check the wait lasts 0.2 to 0.3 s, and the window takes in whatever the main thread does then, not only the append (the append's own call is 1 to 3.5 ms; under `taskpolicy -b` the window read up to 83 ms here, in one run-loop pass around the take-in). Narrowing it would not have saved the check: one pass over the 23 million characters costs 10 ms of CPU on this Mac, so no time bound that holds on CI separates an append from whole-text work. Count what differs instead: `MCPieceOriginalCharactersRead()` (PieceString.h) gives the characters of a large text the thread read, 4,700 for the append and 23 million for a pass or a reload, on any machine. Two lessons from the search: a `sample` started from a process under `taskpolicy -b` is throttled with it (17 samples in 2 s; `taskpolicy -B -p <pid>` lifts it), and AppKit's display and layout now run from a run-loop source (UpdateCycle), not a before-waiting observer, so an observer cannot split them out.
+- **A detached process outlives every check that counts windows** (2026-12-22, 32 lasting hosts found running on the Mac, from release, nightly and agents' runs): remote_ssh's `ssh://` windows start `mutible host --folder ... --lasting` through `--stdio`, detached (its parent launchd), and it ends only after its idle time with nothing unsaved or running there. The LaTeX part's second window closed main.tex's tab (typed in, unsaved, `closeTab:prompt:NO`) and its window in the same step; the tab, still held by that turn's autorelease pool, closed its document on the host only when it was let go of (MCSessionDoc's dealloc), after the window had detached its link, so the DocClose never went and the host kept main.tex unsaved, never idle. Every run left one. `closeTab:prompt:` now closes the tab's document on the host itself, remote_ssh waits for its hosts to end, and the harness fails a suite that leaves a process of its world running on its own (above). To see why a host stays, run with `MC_GUI_KEEP=1` and read `<scratch>/t/Mutible/host-*.log`; `Host::busyReason` is the answer.
