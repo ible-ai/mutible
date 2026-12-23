@@ -213,6 +213,9 @@ static const NSInteger kCompareSelectedMenuTag = 7708;
 // Compare Selected, shown when any of them is.
 static const NSInteger kRowNewWindowMenuTag = 7711;
 static const NSInteger kOpenItemsLineMenuTag = 7709;
+// Open Parent Folder…, shown on a right click on the tree's empty space
+// (no row clicked), among the open items (EditorController+ParentFolder.mm).
+static const NSInteger kParentFolderMenuTag = 7712;
 
 // ---------------------------------------------------------------------------
 // The instance variables more than one category uses. A variable only one
@@ -620,6 +623,9 @@ typedef NS_ENUM(NSInteger, MCPane) { MCPaneNone, MCPaneEditor, MCPaneBrowser, MC
 - (NSString *)pathFromRoot:(NSString *)path;
 - (void)warn:(NSString *)msg;
 - (void)changeRootTo:(NSString *)dir;
+// The same keeping the tabs open and the terminals where they are (Open
+// Parent Folder's Widen This Window).
+- (void)changeRootTo:(NSString *)dir keepingTabs:(BOOL)keep;
 // Selects `path` in the tree and opens it when `open` is set. While the
 // tree is focused on a folder, a path outside it widens the focus first
 // when `widen` is set (a reveal), and is otherwise left out of the tree
@@ -633,6 +639,13 @@ typedef NS_ENUM(NSInteger, MCPane) { MCPaneNone, MCPaneEditor, MCPaneBrowser, MC
 // `widen` unset).
 - (FileItem *)treeOpenFoldersTo:(NSString *)path widen:(BOOL)widen;
 - (void)reloadTreeKeepingState:(BOOL)rescan alsoExpanding:(NSSet<NSString *> *)more;
+@end
+
+// EditorController+ParentFolder.mm (the rest is in EditorController.h).
+@interface EditorController (ParentFolderHooks)
+- (void)folderWidenedFrom:(NSString *)was;   // changeRootTo:keepingTabs:YES's last steps
+- (void)installTitlePathMenu;                // once, as the window is made
+- (BOOL)parentFolderShouldPopUpDocumentPathMenu:(NSMenu *)menu;
 @end
 
 // EditorController+WindowTitle.mm: the window's title (the core's

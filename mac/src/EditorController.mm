@@ -163,6 +163,12 @@ MC_TAB_PROPERTY(BOOL, diffIsCommit, setDiffIsCommit)
     [self.gitPanel stop];  // no autofetch for a closed window
     [self stopWatching];   // no file events for a closed window (the stream holds an unretained self)
 }
+// A Command-click on the title: the path's folders, those above the
+// window's offered to open (+ParentFolder).
+- (BOOL)window:(NSWindow *)window shouldPopUpDocumentPathMenu:(NSMenu *)menu {
+    (void)window;
+    return [self parentFolderShouldPopUpDocumentPathMenu:menu];
+}
 - (void)windowDidBecomeKey:(NSNotification *)note {
     [self checkExternalChange];
     if (self.gitPanelVisible) [self.gitPanel refresh];
@@ -244,6 +250,7 @@ MC_TAB_PROPERTY(BOOL, diffIsCommit, setDiffIsCommit)
     // Off without a tour, so Option+] and Option+[ type their characters.
     if (item.action == @selector(nextTourStop:) || item.action == @selector(previousTourStop:))
         return self.tourActive;
+    if (item.action == @selector(openParentFolder:)) return self.canOpenParentFolder;
     if (item.action == @selector(exportPDF:)) return self.canExportPDF;
     if (item.action == @selector(exportMarkdownHtml:)) return self.canExportMarkdownHtml;
     if (item.action == @selector(saveBrowserBookmark:)) return self.canSaveBrowserBookmark;

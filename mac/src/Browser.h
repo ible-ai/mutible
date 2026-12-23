@@ -8,7 +8,12 @@
 // and this window turns that down unless the user asked: a click in the
 // page, Tab from the toolbar, or a page loaded from the toolbar while the
 // keyboard is still there; never while the browser is hidden.
+// The editor window's right click (or Control-click) is first offered to
+// titleMenuForEvent, which gives a menu for a click on the title bar (the
+// path's folders, EditorController+ParentFolder.mm) or nil to let the
+// window handle the click as before.
 @interface MCKeyboardWindow : NSWindow
+@property(nonatomic, copy) NSMenu *(^titleMenuForEvent)(NSEvent *event);
 @end
 
 // A web view that never takes the keyboard by itself (Browser.mm's opening

@@ -20,6 +20,8 @@
 //     widened to show a path, and which parts fit the bar; and Add to
 //     Focus, several folders as roots: the set's rules (nested folders
 //     merged), reveals, a saved set checked, and the label row's labels.
+//   - ParentFolder: Open Parent Folder…, the folders above a window's
+//     folder, their labels, and the window title's path menu.
 //   - TreeReveal: the tree following the active tab (explorer.auto-reveal):
 //     the scroll that centers a row unless it is already in view, and a
 //     change made while the tree is hidden kept for when it shows.
@@ -536,3 +538,39 @@ struct Target {
 bool target(const std::string &windowFolder, const std::string &row, bool isDir, Target *out);
 
 }  // namespace TreeNewWindow
+
+namespace ParentFolder {
+
+// Open Parent Folder… (2026-12-22, the owner: "I think you should always
+// be able to open parent folders, but if you don't want to expand access,
+// you should be forced to open a new mbl window"). A window's folder is all
+// it covers (the tree, Find in Folder, the language servers' root, the
+// agents' workspace and Git), so a folder above it opens only by a choice:
+// in a window of its own (the default) or by widening this window to it. A
+// folder some window is on already brings that window forward and asks
+// nothing; the app matches the windows, since they are its objects.
+
+// The folders above `folder`, nearest first, ending at "/". None for "/",
+// "", or a path that does not start at "/". Trailing and doubled slashes
+// are dropped ("/a//b/" is /a/b, above which are /a and /).
+std::vector<std::string> above(const std::string &folder);
+
+// How the palette and the menus name a folder: "~" for `home` and
+// "~/Code" below it, else the path itself ("/Users", "/").
+std::string label(const std::string &folder, const std::string &home);
+
+// The window title's path menu (Finder's, on a Command-click or a right
+// click on the title), nearest first: `shown` (the file on show, "" for
+// none) and the folders between it and the window's folder (Inside), the
+// window's folder (Window), then each folder above it (Above). A file not
+// inside the window's folder is left out, so the menu starts at the
+// window's folder.
+struct Entry {
+    enum class Kind { Inside, Window, Above };
+    std::string path;
+    Kind kind;
+    bool isDir;   // false only for `shown` itself
+};
+std::vector<Entry> pathMenu(const std::string &folder, const std::string &shown);
+
+}  // namespace ParentFolder

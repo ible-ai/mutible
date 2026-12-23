@@ -142,6 +142,9 @@ typedef NS_ENUM(NSInteger, MCPaneDirection) {
 - (BOOL)hasFocus;                 // the keyboard is in one of the terminals
 // The window's folder changed: every terminal at a prompt moves there.
 - (void)setDirectory:(NSString *)dir;
+// The window widened to a folder above (Open Parent Folder): only the
+// terminals opened from here on start there; the others stay as they are.
+- (void)setStartDirectory:(NSString *)dir;
 @end
 
 #ifdef __cplusplus

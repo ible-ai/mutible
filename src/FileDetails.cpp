@@ -1108,3 +1108,56 @@ bool target(const std::string &windowFolder, const std::string &row, bool isDir,
 }
 
 }  // namespace TreeNewWindow
+
+namespace ParentFolder {
+
+// "/a//b/" as "/a/b"; "" for a path not starting at "/".
+static std::string cleaned(const std::string &path) {
+    if (path.empty() || path[0] != '/') return "";
+    std::string out;
+    out.reserve(path.size());
+    for (char ch : path)
+        if (ch != '/' || out.empty() || out.back() != '/') out += ch;
+    while (out.size() > 1 && out.back() == '/') out.pop_back();
+    return out;
+}
+
+std::vector<std::string> above(const std::string &folder) {
+    std::vector<std::string> out;
+    std::string f = cleaned(folder);
+    while (f.size() > 1) {
+        const size_t slash = f.rfind('/');
+        f = slash == 0 ? "/" : f.substr(0, slash);
+        out.push_back(f);
+    }
+    return out;
+}
+
+std::string label(const std::string &folder, const std::string &home) {
+    const std::string f = cleaned(folder), h = cleaned(home);
+    if (f.empty()) return folder;
+    if (!h.empty() && h != "/") {
+        if (f == h) return "~";
+        if (f.size() > h.size() && f.compare(0, h.size(), h) == 0 && f[h.size()] == '/')
+            return "~" + f.substr(h.size());
+    }
+    return f;
+}
+
+std::vector<Entry> pathMenu(const std::string &folder, const std::string &shown) {
+    std::vector<Entry> out;
+    const std::string f = cleaned(folder);
+    if (f.empty()) return out;
+    const std::string s = cleaned(shown);
+    std::string rel;
+    if (!s.empty() && s != f && TreeFocus::relative(f, s, &rel) && !rel.empty()) {
+        out.push_back({s, Entry::Kind::Inside, false});
+        for (std::string up = TreeFocus::parent(rel); !up.empty(); up = TreeFocus::parent(up))
+            out.push_back({f == "/" ? "/" + up : f + "/" + up, Entry::Kind::Inside, true});
+    }
+    out.push_back({f, Entry::Kind::Window, true});
+    for (const std::string &a : above(f)) out.push_back({a, Entry::Kind::Above, true});
+    return out;
+}
+
+}  // namespace ParentFolder

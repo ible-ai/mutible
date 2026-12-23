@@ -288,6 +288,23 @@
 - (void)compareSelected:(id)sender;
 @end
 
+// EditorController+ParentFolder.mm: Open Parent Folder…, a folder above the
+// window's: the window already on it comes forward, else a question, Open
+// in New Window (the default) or Widen This Window (the window's folder
+// becomes it, tabs kept); the title's path menu offers the same folders.
+@interface EditorController (ParentFolder)
+- (void)openParentFolder:(id)sender;   // a menu item's representedObject, else the palette's pick
+- (void)openParentFolderAt:(NSString *)folder;
+- (void)widenToFolder:(NSString *)folder;
+// A window on a folder of this Mac, not on /.
+@property(nonatomic, readonly) BOOL canOpenParentFolder;
+// The folders above the window's, nearest first, as the window spells them.
+@property(nonatomic, readonly) NSArray<NSString *> *parentFoldersOffered;
+// The title's path menu (a right click on the title bar); nil when there is
+// nothing above to offer.
+- (NSMenu *)titlePathMenu;
+@end
+
 // EditorController+TreeFocus.mm: Focus on Folder, the tree rooted at one
 // folder inside the window's (the selected folder, or the selected file's
 // or the active file's folder), with a breadcrumb back up; Add to Focus,

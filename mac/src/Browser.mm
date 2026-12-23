@@ -87,6 +87,19 @@
         return NO;
     return [super makeFirstResponder:responder];
 }
+- (void)sendEvent:(NSEvent *)event {
+    const BOOL rightClick = event.type == NSEventTypeRightMouseDown ||
+                            (event.type == NSEventTypeLeftMouseDown &&
+                             (event.modifierFlags & NSEventModifierFlagControl));
+    if (rightClick && self.titleMenuForEvent) {
+        NSMenu *m = self.titleMenuForEvent(event);
+        if (m && self.contentView) {
+            [NSMenu popUpContextMenu:m withEvent:event forView:self.contentView];
+            return;
+        }
+    }
+    [super sendEvent:event];
+}
 @end
 
 

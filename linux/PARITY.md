@@ -1756,6 +1756,21 @@ These may run in parallel.
   with the window's record now keeping the tree's open folders, selection
   and scroll; checked by the `tree_focus` suite. Differs from the Mac:
   GtkListView nudges a clicked row cut by the edge wholly into view.
+- [ ] **4.13 Open Parent Folder.** Added to the Mac on 2026-12-22: "Open
+  Parent Folder" in `../docs/notes/tree.md`,
+  `mac/src/EditorController+ParentFolder.mm`, the `tree_parent` GUI suite.
+  The core's `ParentFolder` (`FileDetails.h`: `above`, `label`,
+  `pathMenu`; `tree:parent-folder`) and the registry's
+  `mutible.openParentFolder` (no key) are in. A folder above the window's
+  from the File menu, the palette (a pick list, nearest first), the tree's
+  right click on empty space and the focus row, and the title's path menu;
+  a window already on it comes forward, else a question: Open in New
+  Window (the default) or Widen This Window, which moves the window there
+  through the same change of folder as Open Folder but keeps the tabs
+  open and the terminals where they are. Not ported: GTK has no title
+  path menu of its own (a header bar's title could take a right click),
+  and its `openFolder` closes the tabs, so widening needs that path to
+  keep them first.
 
 ## Reported by the owner
 
