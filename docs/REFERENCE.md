@@ -319,7 +319,7 @@ mutible looks for these programs on your PATH, in Homebrew's folders (keg-only l
 
 ## Settings and transparency
 
-Settings… (<kbd>⌘,</kbd>) opens ~/.config/mutible/settings.conf, written the first time with every setting listed and commented out. Changes apply as soon as the file is saved. Each panel has its own background color, opacity and text color; opacity applies only to the background, so text stays solid, and window.blur frosts what is behind the window. Syntax and Markdown colors can be changed too.
+Settings… (<kbd>⌘,</kbd>) opens ~/.config/mutible/settings.conf, written the first time with every setting listed and commented out. Changes apply as soon as the file is saved. Each panel has its own background color, opacity and text color; opacity applies only to the background, so text stays solid, and window.blur frosts what is behind the window. Syntax and Markdown colors can be changed too. On the Mac, a see-through window or any titlebar.* key has mutible draw the title bar itself, and a double-click on its empty part still does what System Settings > Desktop & Dock > "Double-click a window's title bar to" says: Zoom, Fill, Minimize, or nothing.
 
 ```
 window.blur = true

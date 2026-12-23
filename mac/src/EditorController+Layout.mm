@@ -6,6 +6,7 @@
 #import "WrapIndentContainer.h"
 #import "PageZoom.h"
 #import "ProcessesPanel.h"
+#import "TitlebarDoubleClick.h"
 
 @implementation EditorController (Layout)
 
@@ -18,8 +19,10 @@
                        // it (see applySettings); layoutContainer keeps the
                        // panels below it.
                        NSWindowStyleMaskFullSizeContentView;
-    // MCKeyboardWindow (Browser.h): a web page cannot take the keyboard.
-    self.window = [[MCKeyboardWindow alloc] initWithContentRect:frame
+    // MCKeyboardWindow (Browser.h): a web page cannot take the keyboard;
+    // MCTitlebarWindow (TitlebarDoubleClick.h): a double-click on the empty
+    // title bar zooms, fills or minimizes, as System Settings says.
+    self.window = [[MCTitlebarWindow alloc] initWithContentRect:frame
                                               styleMask:style
                                                 backing:NSBackingStoreBuffered
                                                   defer:NO];
