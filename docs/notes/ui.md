@@ -197,6 +197,35 @@ container (PanelHost, laid out by hand in layoutContainer)
   NSWindow, not the view, makes a clicked view first responder before
   `mouseDown:` when it accepts it; the suite does that part by hand,
   since no mouse-down reaches a window never on screen.
+- **A double-click on the empty title bar** (2026-12-22,
+  `TitlebarDoubleClick.{h,mm}`, the `titlebar_double_click` suite) does
+  what System Settings > Desktop & Dock > "Double-click a window's title
+  bar to" says. The split starts below `contentLayoutRect`, so the bar is
+  one strip: `titlebarView` with `titleLabel` over all but its first and
+  last 80 points; the sidebar's icon row, the tab strip and the
+  terminal's drag bar (editor hidden) are all under it and keep their own
+  double-clicks. The editor's window is an `MCTitlebarWindow` (an
+  `MCKeyboardWindow`), whose `sendEvent:` takes a left mouse-down with
+  clickCount 2 whose hit view is the content's and lets a press drag the
+  window (`mouseDownCanMoveWindow`, a control only when a plain label),
+  only while `titlebarAppearsTransparent`, and runs the preference as
+  AppKit reads it: `AppleActionOnDoubleClick` "Maximize" is
+  `performZoom:`, "Minimize" `performMiniaturize:`, "None" nothing, "Fill"
+  and any other word the Window menu's Fill (`_zoomFill:`, else Zoom);
+  without the key, `AppleMiniaturizeOnDoubleClick`. AppKit registers
+  "Maximize", so a Mac where `defaults read -g AppleActionOnDoubleClick`
+  finds nothing zooms (macOS 27.2). Trap: AppKit declines to handle the
+  double-click of a transparent title bar (`-[NSTitledFrame
+  gestureRecognizer:shouldAttemptToRecognizeWithEvent:]` answers NO for
+  its double-click recognizer unless the private
+  `titlebarHandlesDoubleClickWhenTransparent` is set), and the content's
+  views win the bar's hit test there, so with a custom title bar the
+  double-click did nothing at all, on the label and on the bare bar
+  alike; the system's own bar (no `titlebar.*` key, opaque window) never
+  had the bug and is left to AppKit. A mouse-down sent to a window never
+  on screen reaches no view, but the window's own `sendEvent:` runs, so
+  the suite sends the press there; `performZoom:` does change an
+  offscreen window's frame, Minimize and Fill are recorded, not run.
 - Window tabbing is off (`setAllowsAutomaticWindowTabbing:NO`, or Cmd+W closes
   a merged group); `window.releasedWhenClosed = NO` (or ARC and the legacy
   release double-free it on close).
@@ -210,3 +239,4 @@ text is in place in its section.
 - UI map (read this before UI work): the sidebar's icon row would draw past a 0-wide host, which does not clip, so the host hides it under a point wide.
 - UI map (read this before UI work): with scroll bars that take room (a mouse, no trackpad; CI's runners; `MC_GUI_SCROLLBARS=always`), an autohiding bar came and went with the text's height and gave the rows a new width, and under non-contiguous layout the new width's height is only what is laid out: the text fit, the bar went, the rows widened, the text grew past the pane, the bar came back.
 - UI map (read this before UI work): NSTextView refuses the first mouse, so a click into a window that is not key only brought it forward; CodeTextView says YES.
+- UI map (read this before UI work): AppKit declines to handle the double-click of a transparent title bar (`-[NSTitledFrame gestureRecognizer:shouldAttemptToRecognizeWithEvent:]` answers NO for its double-click recognizer unless the private `titlebarHandlesDoubleClickWhenTransparent` is set), and the content's views win the bar's hit test there, so with a custom title bar the double-click did nothing at all, on the label and on the bare bar alike; `MCTitlebarWindow` does it.

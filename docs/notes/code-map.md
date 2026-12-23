@@ -361,7 +361,10 @@ goes here first, with tests; the GUI only displays it.
   off the main thread; `docs/notes/session-host.md`),
   `PalettePanel`, `Navigation`, `HintsSearchBox` (the hints panel's search box),
   `SidebarIcons` (`MCSidebarHost`, the split view's first subview, and its
-  row of panel icons, workbench.sidebar-icons).
+  row of panel icons, workbench.sidebar-icons),
+  `TitlebarDoubleClick` (`MCTitlebarWindow`, the editor's window: a
+  double-click on the empty custom title bar does the system's Zoom, Fill
+  or Minimize; `docs/notes/ui.md`).
 - Agents: `AgentPanel` (Cmd+I), `ChangePanel` (Request a Change),
   `ControlServer`, `ControlCommands`, `IdeLinkServer` (Claude Code's /ide),
   `AtMention` (Insert @-Mention in Claude Code, Option+K),
