@@ -37,18 +37,19 @@ found through that list.
 
 ## Distribution
 
-- **Since 2026-12-01 GitHub hides ible-ai** from anyone not signed in (the
-  "owner marked spammy" flag; `docs/ci.md`): the repo, every release's zip
-  and the GitHub tap answer 404, so `brew` through the GitHub tap fails for
-  everyone but a signed-in owner. Public installs go through Codeberg and
-  mut.ible.ai instead ("The website" below), and `release.sh` ends with
-  `scripts/codeberg-publish.sh X`, which does all of it. The owner's own
-  copy, while it is tapped from GitHub: `gh release download vX -R
-  ible-ai/mutible -p Mutible.zip`, check its sha256 against the cask, move it
-  to `$(brew --cache --cask ible-ai/tap/mutible)`, then `brew upgrade --cask
-  ible-ai/tap/mutible`.
+- **From 2026-12-01 to 12-11 GitHub hid ible-ai** from anyone not signed
+  in (the "owner marked spammy" flag; `docs/ci.md`): the repo, every
+  release's zip and the GitHub tap answered 404. The flag was lifted on
+  2026-12-11; on 2026-12-22 the repo, a release's zip, the raw tap and the
+  API all answered 200 signed out. Codeberg and mut.ible.ai ("The website"
+  below), set up for those days, stay as a mirror: `release.sh` still ends
+  with `scripts/codeberg-publish.sh X`. If the flag comes back, the
+  owner's own copy is upgraded by `gh release download vX -R
+  ible-ai/mutible -p Mutible.zip`, its sha256 checked against the cask,
+  moved to `$(brew --cache --cask ible-ai/tap/mutible)`, then `brew
+  upgrade --cask ible-ai/tap/mutible`.
 
-- `ible-ai/mutible` (public until 2026-12-01, above); each `vX.Y.Z` GitHub Release carries the zip
+- `ible-ai/mutible` (public; hidden 2026-12-01 to 12-11, above); each `vX.Y.Z` GitHub Release carries the zip
   and the signed APK.
 - `ible-ai/homebrew-tap` holds only `Casks/mutible.rb`, written by
   `release.sh` from `packaging/mutible.rb` (the only copy anyone edits). The
