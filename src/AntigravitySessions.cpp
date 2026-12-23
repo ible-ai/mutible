@@ -56,6 +56,53 @@ std::string transcriptPath(const std::string &brain, const std::string &id) {
     return join(join(brain, id), ".system_generated/logs/transcript.jsonl");
 }
 
+std::vector<std::string> conversationsInOpenFiles(const std::vector<std::string> &paths,
+                                                  const std::string &cliDir) {
+    std::vector<std::string> out;
+    std::string root = cliDir;
+    while (root.size() > 1 && root.back() == '/') root.pop_back();
+    auto idLike = [](const std::string &id) {
+        if (id.size() < 8 || id.size() > 128) return false;
+        for (char c : id)
+            if (!std::isalnum((unsigned char)c) && c != '-' && c != '_') return false;
+        return true;
+    };
+    auto add = [&](const std::string &id) {
+        if (idLike(id) && std::find(out.begin(), out.end(), id) == out.end()) out.push_back(id);
+    };
+    for (const std::string &p : paths) {
+        std::string rest;
+        if (root.empty()) {
+            rest = p;
+        } else {
+            if (p.size() <= root.size() + 1 || p.compare(0, root.size(), root) != 0 ||
+                p[root.size()] != '/')
+                continue;
+            rest = p.substr(root.size());   // "/conversations/<id>.db", ...
+        }
+        for (const char *dir : {"/conversations/", "/presence/", "/brain/"}) {
+            const std::string d = dir;
+            size_t at = root.empty() ? rest.rfind(d) : (rest.compare(0, d.size(), d) == 0 ? 0 : std::string::npos);
+            if (at == std::string::npos) continue;
+            std::string name = rest.substr(at + d.size());
+            if (d == "/brain/") {
+                add(name.substr(0, name.find('/')));
+            } else if (name.find('/') == std::string::npos) {
+                for (const char *ext : {".db-wal", ".db-shm", ".db", ".lock"}) {
+                    const std::string e = ext;
+                    if (name.size() > e.size() && name.compare(name.size() - e.size(), e.size(), e) == 0 &&
+                        (d == "/presence/") == (e == ".lock")) {
+                        add(name.substr(0, name.size() - e.size()));
+                        break;
+                    }
+                }
+            }
+            break;
+        }
+    }
+    return out;
+}
+
 std::string pathFromFileUri(const std::string &uri) {
     static const std::string kScheme = "file://";
     if (uri.size() <= kScheme.size()) return "";

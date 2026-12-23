@@ -9,6 +9,7 @@
 #include "AgentEvidence.h"
 #include "AgentIndex.h"
 
+#include <set>
 #include <string>
 #include <vector>
 
@@ -64,6 +65,38 @@ std::string detailLine(RowState state, const std::string &age, const std::string
 // The panel's summary: "1 waiting · 2 running · 3 sessions", "1 session";
 // "" for none.
 std::string summaryLine(int waiting, int running, int total);
+
+// ------------------------------------- agents in the window's terminals
+// The owner's rule (2026-12-22): "regardless of how the spec came to be, we
+// should be able to show what is running." Every agent (Claude Code, agy)
+// running in one of the window's terminals has a row: its session's, found
+// from its process (Claude Code's sessions/<pid>.json, the conversation
+// files agy holds open) and listed whatever folder it recorded
+// (Index::setPinned); or, when no recorded session matches, a row from the
+// process and the terminal alone. Matching by folder stays for the
+// sessions not running in the window's terminals.
+struct RunningAgent {
+    long long terminal = 0;     // the terminal's id (TerminalView terminalID)
+    int pid = 0;                // its process, 0 when not known (a remote terminal)
+    std::string agent;          // "Claude Code", "Antigravity"
+    std::string title;          // the terminal's title
+    std::vector<std::string> sessions;   // the session ids its process is in; [] unknown
+};
+// Every session id the running agents are in: Index::setPinned's.
+std::set<std::string> sessionsOf(const std::vector<RunningAgent> &running);
+// Those with no row among the listed sessions (`listed`: the ids of every
+// row, a session's own and a subagent's): each gets a row of its own, in
+// the order given.
+std::vector<size_t> unlisted(const std::vector<RunningAgent> &running,
+                             const std::set<std::string> &listed);
+// Such a row's name: the terminal's title without the agent's own marks
+// ("Antigravity CLI · Fix the build" and "✳ Fix the build" are "Fix the
+// build"), else "<agent> in a terminal" for a title that says nothing (empty,
+// the program's or the shell's own name).
+std::string runningName(const std::string &title, const std::string &agent);
+// Its second line: "running · Antigravity · in a terminal, no session found"
+// ("waiting for you · ..." and "done · ..." from the terminal's mark).
+std::string runningDetail(RowState state, const std::string &agent);
 
 // What the panel shows when it has no rows.
 //   projectsMissing: the transcripts folder is not there. `agent` names

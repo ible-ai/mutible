@@ -512,6 +512,63 @@ static void testAgentIndex() {
         w.refresh();
         CHECK(w.rows().empty());
     }
+    GROUP("agentindex:pinned");
+    // A session running in one of the window's terminals is listed whatever
+    // folder it worked in (the owner, 2026-12-22): o1 worked in /Users/user/Other.
+    {
+        CountingFs pfs;
+        Index w(pfs.fs, {projects.string(), tmpRoot.string()});
+        w.setFolder("/Users/user/Nowhere");
+        RefreshStats prs;
+        w.refresh(&prs);
+        CHECK(w.rows().empty() && w.find(other.string()) == nullptr);
+        // Pinned after it was decided out: read again from the start, in full.
+        w.setPinned({"o1"});
+        CHECK(w.refresh(&prs));
+        std::vector<Index::Row> r = w.rows();
+        CHECK(r.size() == 1);
+        if (r.size() == 1) {
+            CHECK(r[0].session->transcript == other.string() && r[0].depth == 0);
+            CHECK(r[0].session->cwd == "/Users/user/Other" && r[0].session->bashCommands == 2000);
+        }
+        CHECK(prs.read == 1 && prs.bytesRead > 200 * 1024);
+        // A pinned session's subagents come with it.
+        w.setPinned({"o1", sid});
+        CHECK(w.refresh());
+        r = w.rows();
+        CHECK(r.size() == 3);
+        int subs = 0;
+        for (const Index::Row &row : r) subs += row.depth == 1;
+        CHECK(subs == 1);
+        // A pin taken away: the session goes.
+        w.setPinned({sid});
+        CHECK(w.refresh());
+        r = w.rows();
+        CHECK(r.size() == 2 && w.find(other.string()) == nullptr);
+        // No folder (the root or the home folder): only the pinned, and no
+        // other transcript is read at all.
+        Index none(pfs.fs, {projects.string(), tmpRoot.string()});
+        none.setFolder("");
+        CHECK(!none.refresh());
+        none.setPinned({"o1"});
+        prs = RefreshStats();
+        CHECK(none.refresh(&prs));
+        CHECK(none.rows().size() == 1 && prs.read == 1);
+        CHECK(none.rows().size() == 1 && none.rows()[0].session->transcript == other.string());
+    }
+    GROUP("agentindex:claude-process");
+    {
+        CHECK(claudeSessionOfProcess("{\"pid\":3456,\"sessionId\":\"abc-1\",\"cwd\":\"/\"}", 3456) ==
+              "abc-1");
+        CHECK(claudeSessionOfProcess("{\"pid\":3457,\"sessionId\":\"abc-1\"}", 3456).empty());
+        CHECK(claudeSessionOfProcess("{\"sessionId\":\"abc-2\"}", 9) == "abc-2");
+        CHECK(claudeSessionOfProcess("{\"pid\":9,\"sessionId\":\"../x\"}", 9).empty());
+        CHECK(claudeSessionOfProcess("{\"pid\":9}", 9).empty());
+        CHECK(claudeSessionOfProcess("not json", 9).empty());
+        CHECK(claudeSessionFile("/Users/u/.claude/projects", 42) == "/Users/u/.claude/sessions/42.json");
+        CHECK(claudeSessionFile("/Users/u/.claude/projects/", 42) == "/Users/u/.claude/sessions/42.json");
+    }
+
     // A transcript replaced by a shorter one is read again from the start.
     {
         put(mainT, prompt(sid, folder, "2026-11-06T08:00:00Z", "A new start") + "\n");

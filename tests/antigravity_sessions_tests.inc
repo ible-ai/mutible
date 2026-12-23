@@ -323,6 +323,72 @@ static void testAntigravitySessions() {
         }
     }
 
+    GROUP("agysessions:open-files");
+    {
+        // As libproc lists agy 1.6.2's open files: its log, the summaries
+        // database, the current conversation's files, its presence lock and
+        // its brain folder, and folders it watches.
+        const std::string c = "/Users/u/.gemini/antigravity-cli";
+        const std::string id = "644fc7ed-74af-413b-ac5f-e7fa1f479c11";
+        const std::vector<std::string> open = {
+            c + "/log/cli-20261222_211807.log", c + "/conversation_summaries.db",
+            c + "/conversation_summaries.db-wal", c + "/brain", c + "/conversations",
+            c + "/conversations/" + id + ".db-shm", c + "/presence/" + id + ".lock",
+            c + "/conversations/" + id + ".db", c + "/brain/" + id + "/.system_generated",
+            "/Users/u/project/conversations/somebody-elses.db"};
+        CHECK(conversationsInOpenFiles(open, c) == std::vector<std::string>{id});
+        CHECK(conversationsInOpenFiles(open, c + "/") == std::vector<std::string>{id});
+        // Another home's files are not this one's.
+        CHECK(conversationsInOpenFiles(open, "/Users/u/.other/antigravity-cli").empty());
+        // A subagent's brain folder beside it: both, in order.
+        CHECK(conversationsInOpenFiles({c + "/brain/" + id, c + "/brain/5b1c0e2a-7d3f-4c1e"}, c) ==
+              (std::vector<std::string>{id, "5b1c0e2a-7d3f-4c1e"}));
+        // Not ids: too short, a dot, a lock that is not in presence.
+        CHECK(conversationsInOpenFiles({c + "/brain/x", c + "/brain/../../etc", c + "/conversations/" + id + ".lock",
+                                        c + "/presence/" + id + ".db"},
+                                       c)
+                  .empty());
+        CHECK(conversationsInOpenFiles({c + "/conversations/" + id + ".db"}, "") ==
+              std::vector<std::string>{id});
+    }
+
+    GROUP("agysessions:pinned");
+    {
+        // agy run in a terminal whose shell sat outside the window's folder
+        // records that folder (the owner's: file:///); the conversation
+        // running in the window's terminal is listed all the same.
+        const char *const kOther = "0f9e8d7c-6b5a-4938-8271-605f4e3d2c1b";
+        AgentIndex::Options opt;
+        opt.catalog = catalogReader(cli);
+        AgentIndex::Index index(fs, opt, AgentTranscript::antigravity());
+        index.setFolder(folder);
+        index.refresh();
+        CHECK(index.rows().size() == 3);
+        index.setPinned({kOther});
+        CHECK(index.refresh());
+        std::vector<AgentIndex::Index::Row> rows = index.rows();
+        CHECK(rows.size() == 4);
+        bool found = false;
+        for (const AgentIndex::Index::Row &r : rows)
+            if (r.session->sessionId == kOther) {
+                found = true;
+                CHECK(r.depth == 0 && r.session->cwd == other && r.session->description == "Fix the build.");
+            }
+        CHECK(found);
+        // With no folder (a window on / or the home folder): only it.
+        AgentIndex::Index none(fs, opt, AgentTranscript::antigravity());
+        none.setFolder("");
+        CHECK(!none.refresh());
+        none.setPinned({kOther});
+        CHECK(none.refresh());
+        rows = none.rows();
+        CHECK(rows.size() == 1 && rows[0].session->sessionId == kOther);
+        // Unpinned: gone.
+        none.setPinned({});
+        none.refresh();
+        CHECK(none.rows().empty());
+    }
+
     GROUP("agysessions:evidence");
     {
         AgentEvidence::Evidence ev = AgentEvidence::read(fs, editT);

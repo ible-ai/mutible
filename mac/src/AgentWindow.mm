@@ -62,6 +62,12 @@ static NSString *Resolved(NSString *path) {
 - (MCAgentModel *)model {
     if (!_model) {
         _model = [[MCAgentModel alloc] initWithFolder:_root];
+        __weak id<MCAgentWorkHost> weakHost = _host;
+        _model.terminals = ^NSArray<TerminalView *> * {
+            id<MCAgentWorkHost> host = weakHost;
+            return host ? [host controlTerminals] : @[];
+        };
+        [_model refresh];   // with the terminals' agents
         __weak MCAgentWindow *weakSelf = self;
         _worktreeObserver = [NSNotificationCenter.defaultCenter
             addObserverForName:MCAgentModelWorktreesDidChangeNotification object:_model queue:nil

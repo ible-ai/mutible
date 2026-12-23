@@ -95,6 +95,74 @@ const char *stateWords(RowState s) {
     return "";
 }
 
+std::set<std::string> sessionsOf(const std::vector<RunningAgent> &running) {
+    std::set<std::string> out;
+    for (const RunningAgent &r : running)
+        for (const std::string &id : r.sessions)
+            if (!id.empty()) out.insert(id);
+    return out;
+}
+
+std::vector<size_t> unlisted(const std::vector<RunningAgent> &running,
+                             const std::set<std::string> &listed) {
+    std::vector<size_t> out;
+    for (size_t i = 0; i < running.size(); i++) {
+        bool found = false;
+        for (const std::string &id : running[i].sessions)
+            if (!id.empty() && listed.count(id)) { found = true; break; }
+        if (!found) out.push_back(i);
+    }
+    return out;
+}
+
+// A title's leading marks: spaces, '*', and the symbols agents draw there
+// (Claude Code's ✳ and braille spinner, U+2700-U+27BF and U+2800-U+28FF;
+// the middle dot and bullets).
+static size_t skipMarks(const std::string &t, size_t i) {
+    while (i < t.size()) {
+        unsigned char c = (unsigned char)t[i];
+        if (c == ' ' || c == '*' || c == '\t') { i++; continue; }
+        if (c == 0xE2 && i + 2 < t.size()) {
+            unsigned char c1 = (unsigned char)t[i + 1];
+            // U+2700-U+28FF: E2 9C 80 .. E2 A3 BF; U+2022 bullet E2 80 A2; U+00B7 is C2 B7.
+            if ((c1 >= 0x9C && c1 <= 0xA3) || (c1 == 0x80 && (unsigned char)t[i + 2] == 0xA2)) {
+                i += 3;
+                continue;
+            }
+        }
+        if (c == 0xC2 && i + 1 < t.size() && (unsigned char)t[i + 1] == 0xB7) { i += 2; continue; }
+        break;
+    }
+    return i;
+}
+
+std::string runningName(const std::string &title, const std::string &agent) {
+    std::string t = title;
+    for (const char *prefix : {"Antigravity CLI", "Antigravity", "Claude Code"}) {
+        const std::string p = prefix;
+        if (t.compare(0, p.size(), p) == 0 && (t.size() == p.size() || t[p.size()] == ' ')) {
+            t = t.substr(p.size());
+            break;
+        }
+    }
+    size_t i = skipMarks(t, 0);
+    t = t.substr(i);
+    while (!t.empty() && (t.back() == ' ' || t.back() == '\t')) t.pop_back();
+    std::string lower;
+    for (char c : t) lower += (char)std::tolower((unsigned char)c);
+    static const char *const kNothing[] = {"", "agy", "claude", "zsh", "bash", "sh", "fish", "-zsh",
+                                           "antigravity", "claude code"};
+    for (const char *n : kNothing)
+        if (lower == n) return agent + " in a terminal";
+    return AgentIndex::describePrompt(t, 80);
+}
+
+std::string runningDetail(RowState state, const std::string &agent) {
+    std::string out = stateWords(state);
+    if (!agent.empty()) out += " · " + agent;
+    return out + " · in a terminal, no session found";
+}
+
 const char *stateWord(RowState s) {
     return s == RowState::Waiting ? "waiting" : stateWords(s);
 }

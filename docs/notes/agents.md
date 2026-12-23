@@ -1596,6 +1596,80 @@ over JSON-RPC with a tool table, the lock file, the tools' JSON shapes. Mac
   `mutible statusline` logging and chaining, undo byte for byte, and a
   symlinked settings file kept a link through both).
 
+## Agents running in the window's terminals (Mac, 2026-12-22)
+
+- **What the owner hit**: `mutible` run from `/` opened a window on `/`; a
+  terminal in it started in `/`; the window then opened ~/Code/zigging. The
+  shell stayed in `/`, but `mutible state` said the terminal's cwd was
+  zigging. agy run there recorded its workspace as `file:///`, and the
+  Agents panel, which listed agy conversations by workspace, showed nothing
+  for the conversation running in the window's own terminal.
+- **The rule** (the owner's words): "regardless of how the spec came to
+  be, we should be able to show what is running." Every agent (Claude Code,
+  agy) running in one of the window's terminals gets a row: its session's,
+  whatever folder it recorded, or, when no recorded session matches, a row
+  from the process and the terminal alone. Matching by folder stays for
+  sessions not running in the window's terminals.
+- **What agy 1.6.2 exposes** (read on the owner's Mac, 2026-12-22, read
+  only): the running agy holds open its current conversation's
+  `<cli>/conversations/<id>.db` (-wal, -shm), `<cli>/presence/<id>.lock`
+  and `<cli>/brain/<id>` (a folder). Its log `<cli>/log/cli-<time>.log`
+  (agy's stdout and stderr) starts "Starting language server process with
+  pid N" and later says "Created conversation <id>", but in words a version
+  may change, and every `agy usage --json` run leaves one too.
+  `daemon/cli_<port>.json` has the pid, a port and a CSRF token, and no
+  conversation. The presence folder holds a lock for every conversation
+  ever opened, not only live ones. mutible uses the open files.
+- **Claude Code** keeps `<config>/sessions/<pid>.json` while it runs
+  (`pid`, `sessionId`, `cwd`, `status`, ...; 2.1.345), the config folder
+  being the projects folder's parent. A Claude Code session started from a
+  shell outside the window's folder had the same gap, and the same fix.
+- **Core**: `AgentIndex::Index::setPinned(ids)` lists those sessions
+  whatever folder they worked in (a catalogued one by its own or its
+  parent's id, a Claude Code one by its transcript's name, `<id>.jsonl`
+  or `<id>/subagents/...`), even with no folder (a window on `/` or home,
+  where only the pinned are visited and nothing else is read); an id added
+  re-reads a session decided out, an id removed starts afresh.
+  `AgentIndex::claudeSessionOfProcess`, `claudeSessionFile`,
+  `AntigravitySessions::conversationsInOpenFiles` (paths under the cli
+  folder's real path only), `AgentView::RunningAgent`, `sessionsOf`,
+  `unlisted`, `runningName` (the title less "Antigravity CLI · " or
+  Claude Code's ✳ and spinner), `runningDetail`.
+- **Mac**: `MCAgentModel` asks the window's terminals (`terminals`, set by
+  MCAgentWindow from the host's `controlTerminals`) every 2 s and before
+  each refresh: `runsAntigravity` or `runsClaudeCode`, `foregroundPid`
+  (new on TerminalView: the foreground process group's leader, 0 on a
+  remote shell), the title. A change refreshes. On the queue,
+  `findSessionsOf:` lists an agy's open files through libproc
+  (PROC_PIDLISTFDS, PROC_PIDFDVNODEPATHINFO: about a hundred descriptors,
+  well under a millisecond, only for agy processes in the window's
+  terminals; never lsof) and reads a Claude Code's sessions file; the ids
+  found are pinned for the model's life (so a session that ran here stays
+  after the agent exits, and across a folder change). A row so found
+  carries its terminal (`MCAgentWork.terminal`: its state from the tab's
+  dot, Show Terminal in its menu). An agent with no row is an
+  `MCAgentRunning` ("R <state> <name> | <detail>"), drawn as a session
+  row with a dot, after the pending tasks; a pending task's own terminal
+  gets no running row.
+- **The terminal's folder** (part B): `TerminalView setDirectory:` (the
+  window's folder changed) set `_cwd` to the new folder whether or not the
+  ` cd` was typed, and it is typed only at an idle, integrated prompt. Now
+  `_cwd` follows only the shell: OSC 7 (the integration's precmd) after the
+  typed cd, and, for a shell without the integration, `directory` asks
+  libproc for the shell's cwd. With no shell yet, the next one starts in
+  the new folder. Kept from before, unlike VS Code (which never cds an
+  existing terminal when the folder changes): an idle shell at its prompt
+  is still moved, as the owner has had since 1.0. Linux was right already
+  (`Terminal::directory()`: VTE's OSC 7, then /proc/<pid>/cwd; no cd typed).
+- Checked by `agentindex:pinned`, `agentindex:claude-process`,
+  `agysessions:open-files`, `agysessions:pinned`, `agentview:running`, and
+  the `agents` suite's steps from "a terminal whose shell is outside the
+  window's folder runs agy in another folder's conversation": a stand-in
+  agy (a shell script typed as agy) in a terminal started in another
+  folder holds "Fix the build"'s conversation files open, and its row comes
+  with its terminal; then one holding none gets an R row, whose Show
+  Terminal works, gone when it ends. Linux: `linux/PARITY.md` item 3.13.
+
 ## Traps
 
 Each trap's first sentence, in the order it appears above; the whole
@@ -1626,3 +1700,6 @@ text is in place in its section.
 - The Antigravity Conversation pane's idle stop: Trap: a prompt sent between the idle stop and the process's exit must wait for the next process (`sendPending` holds while stopping), or it is written into the one that is ending and lost.
 - Default marked up front where it will edit unasked: Trap: the harness's TMPDIR is not `NSTemporaryDirectory()`, which is the user's own `/var/folders/.../T` whatever TMPDIR says; a check of the agent's temp grant takes `getenv("TMPDIR")`.
 - Default marked up front where it will edit unasked: Trap: the harness's folders are not under the agent's temp grant (TMPDIR is `/tmp/mcgui-*/t/`, the suites' folders beside `t/`), so the other acp checks hold as they were.
+- Agents running in the window's terminals: Trap: a session's recorded folder is where the agent was started, not the window's; a shell left outside the window's folder (the window opened another folder, the shell was busy or not at its prompt) records `/` or home, which no folder match ever lists. Find a running agent's session from its process, never from its folder alone.
+- Agents running in the window's terminals: Trap: open files' paths from libproc are real paths (`/private/tmp/...`), so the cli folder they are matched against must be realpath'd first, or the GUI checks' `/tmp` home matches nothing.
+- Agents running in the window's terminals: Trap: agy's presence folder keeps a lock file for every conversation ever opened; only the one an agy process holds open is live, so listing the folder says nothing about what runs.

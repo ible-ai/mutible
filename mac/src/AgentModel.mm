@@ -4,6 +4,7 @@
 #import "Environment.h"
 #import "CompareView.h"
 #import "GitPanel.h"
+#import "Terminal.h"
 
 #include "AgentHarness.h"
 #include "AgentIndex.h"
@@ -11,6 +12,7 @@
 #include "AgentView.h"
 
 #include <CoreServices/CoreServices.h>
+#include <libproc.h>
 #include <memory>
 #include <set>
 #include <sys/stat.h>
@@ -61,6 +63,8 @@ static NSString *RealPath(NSString *p) {
 @property(nonatomic, readwrite, copy) NSArray<MCAgentFileGroup *> *groups;
 @property(nonatomic, readwrite, copy) NSArray<MCAgentWork *> *subagents;
 @property(nonatomic, readwrite, copy) NSString *agent;
+@property(nonatomic, readwrite, weak) TerminalView *terminal;
+@property(nonatomic) NSInteger terminalID;   // its terminal's id, 0 none (set on the queue)
 @end
 @implementation MCAgentWork
 - (BOOL)runningAt:(NSDate *)now {
@@ -72,6 +76,39 @@ static NSString *RealPath(NSString *p) {
     return branch.length ? [NSString stringWithFormat:@"%@ · %@", self.agent, branch] : self.agent;
 }
 @end
+
+@interface MCAgentRunning ()
+@property(nonatomic, readwrite, copy) NSString *agent, *name;
+@property(nonatomic, readwrite) NSInteger terminalID;
+@property(nonatomic, readwrite) pid_t pid;
+@property(nonatomic, readwrite, weak) TerminalView *terminal;
+@end
+@implementation MCAgentRunning
+@end
+
+// The files a process holds open (libproc: its descriptors, then each
+// vnode's path), for the conversation a running agy is in. Only the user's
+// own processes answer. About a hundred descriptors for agy 1.6.2: well
+// under a millisecond, and only for agy processes in the window's terminals.
+static std::vector<std::string> OpenFilesOf(pid_t pid) {
+    std::vector<std::string> out;
+    if (pid <= 0) return out;
+    int bytes = proc_pidinfo(pid, PROC_PIDLISTFDS, 0, nullptr, 0);
+    if (bytes <= 0) return out;
+    std::vector<struct proc_fdinfo> fds((size_t)bytes / sizeof(struct proc_fdinfo) + 32);
+    bytes = proc_pidinfo(pid, PROC_PIDLISTFDS, 0, fds.data(), (int)(fds.size() * sizeof(struct proc_fdinfo)));
+    if (bytes <= 0) return out;
+    const size_t n = MIN(fds.size(), (size_t)bytes / sizeof(struct proc_fdinfo));
+    for (size_t i = 0; i < n && i < 4096; i++) {
+        if (fds[i].proc_fdtype != PROX_FDTYPE_VNODE) continue;
+        struct vnode_fdinfowithpath vi;
+        if (proc_pidfdinfo(pid, fds[i].proc_fd, PROC_PIDFDVNODEPATHINFO, &vi, sizeof vi) ==
+                (int)sizeof vi &&
+            vi.pvip.vip_path[0] == '/')
+            out.emplace_back(vi.pvip.vip_path);
+    }
+    return out;
+}
 
 @interface MCAgentWorktree ()
 @property(nonatomic, readwrite, copy) NSString *path, *branch, *head, *agentId, *label, *transcript;
@@ -145,6 +182,15 @@ static void MCAgentFSCallback(ConstFSEventStreamRef stream, void *info, size_t n
     BOOL _refreshQueued, _gitQueued, _stopped;
     NSUInteger _folderGeneration;   // drops results for a folder no longer shown
     NSDictionary<NSString *, MCAgentWork *> *_byTranscript;
+    // The agents in the window's terminals (main thread): what the last
+    // look found, its signature, and the terminals by id.
+    NSTimer *_terminalTimer;
+    NSString *_terminalSig;
+    NSMapTable<NSNumber *, TerminalView *> *_terminalByID;
+    NSArray<MCAgentRunning *> *_allRunning;
+    // Session ids found from their processes, kept for the window's life
+    // (only on _queue).
+    std::set<std::string> _pins;
 }
 
 + (NSString *)defaultProjectsDir {
@@ -176,6 +222,9 @@ static void MCAgentFSCallback(ConstFSEventStreamRef stream, void *info, size_t n
         _scratchpads = @[];
         _worktrees = @[];
         _tasks = @[];
+        _allRunning = @[];
+        _pinnedSessions = [NSSet set];
+        _terminalByID = [NSMapTable strongToWeakObjectsMapTable];
         AgentIndex::Options opt;
         opt.projectsDir = U8(_projectsDir);
         opt.tmpRoot = U8(_tmpRoot);
@@ -193,8 +242,61 @@ static void MCAgentFSCallback(ConstFSEventStreamRef stream, void *info, size_t n
                         [weakSelf antigravityDirMayHaveChanged];
                     }];
         self.folder = folder;
+        // Agents started (or ended) in the window's terminals: a look every
+        // 2 s, a refresh when what runs there changed.
+        _terminalTimer = [NSTimer timerWithTimeInterval:2.0 repeats:YES block:^(NSTimer *t) {
+            (void)t;
+            [weakSelf terminalsMayHaveChanged];
+        }];
+        _terminalTimer.tolerance = 0.5;
+        [NSRunLoop.mainRunLoop addTimer:_terminalTimer forMode:NSRunLoopCommonModes];
     }
     return self;
+}
+
+// ------------------------------------------------- the window's terminals
+// On the main thread: the agents running in the window's terminals, as the
+// queue wants them (their sessions found there), and the terminals by id.
+- (std::vector<AgentView::RunningAgent>)lookAtTerminals:(NSString **)signature {
+    std::vector<AgentView::RunningAgent> out;
+    NSMutableString *sig = [NSMutableString string];
+    [_terminalByID removeAllObjects];
+    NSArray<TerminalView *> *terms = self.terminals ? self.terminals() : @[];
+    for (TerminalView *t in terms) {
+        AgentHarness::Kind kind;
+        if (t.runsAntigravity) kind = AgentHarness::Kind::Antigravity;
+        else if (t.runsClaudeCode) kind = AgentHarness::Kind::ClaudeCode;
+        else continue;
+        AgentView::RunningAgent r;
+        r.terminal = t.terminalID;
+        r.pid = (int)t.foregroundPid;
+        r.agent = AgentHarness::info(kind).name;
+        r.title = U8(t.title ?: @"");
+        [_terminalByID setObject:t forKey:@(t.terminalID)];
+        [sig appendFormat:@"%lld:%d:%s:%@\n", r.terminal, r.pid, r.agent.c_str(), t.title ?: @""];
+        out.push_back(std::move(r));
+    }
+    if (signature) *signature = sig;
+    return out;
+}
+
+- (void)terminalsMayHaveChanged {
+    if (_stopped || !self.terminals) return;
+    NSString *sig = nil;
+    [self lookAtTerminals:&sig];
+    if ([sig isEqualToString:_terminalSig ?: @""]) return;
+    [self refresh];
+}
+
+- (NSArray<MCAgentRunning *> *)running {
+    // A pending task's terminal has the task's row.
+    NSMutableSet<NSNumber *> *taskTerms = [NSMutableSet set];
+    for (MCAgentTask *t in [self pendingTasks])
+        if (t.terminal) [taskTerms addObject:@(t.terminal.terminalID)];
+    NSMutableArray<MCAgentRunning *> *out = [NSMutableArray array];
+    for (MCAgentRunning *r in _allRunning)
+        if (![taskTerms containsObject:@(r.terminalID)]) [out addObject:r];
+    return out;
 }
 
 // On _queue (or in init): the index of Antigravity's sessions, from
@@ -225,12 +327,15 @@ static void MCAgentFSCallback(ConstFSEventStreamRef stream, void *info, size_t n
 }
 
 - (void)dealloc {
+    [_terminalTimer invalidate];
     if (_settingsObserver) [NSNotificationCenter.defaultCenter removeObserver:_settingsObserver];
     [self stopStream];
 }
 
 - (void)stop {
     _stopped = YES;
+    [_terminalTimer invalidate];
+    _terminalTimer = nil;
     [self stopStream];
 }
 
@@ -340,17 +445,48 @@ static void MCAgentFSCallback(ConstFSEventStreamRef stream, void *info, size_t n
     if (_stopped) return;
     const NSUInteger gen = _folderGeneration;
     NSString *projects = self.projectsDir;
+    NSString *sig = nil;
+    auto running = std::make_shared<std::vector<AgentView::RunningAgent>>([self lookAtTerminals:&sig]);
+    _terminalSig = sig;
     __weak MCAgentModel *weakSelf = self;
     dispatch_async(_queue, ^{
         MCAgentModel *s = weakSelf;
         if (!s) return;
-        [s refreshOnQueueForGeneration:gen projects:projects force:NO];
+        [s refreshOnQueueForGeneration:gen projects:projects force:NO running:*running];
     });
+}
+
+// On _queue: each running agent's sessions, from its process, and the pins.
+- (void)findSessionsOf:(std::vector<AgentView::RunningAgent> &)running projects:(NSString *)projects {
+    const std::string agyName = AgentHarness::info(AgentHarness::Kind::Antigravity).name;
+    std::string cliReal;
+    for (AgentView::RunningAgent &r : running) {
+        if (r.pid <= 0) continue;
+        if (r.agent == agyName) {
+            if (cliReal.empty()) cliReal = U8(RealPath(_queueAntigravityDir));
+            r.sessions = AntigravitySessions::conversationsInOpenFiles(OpenFilesOf(r.pid), cliReal);
+        } else {
+            const std::string file = AgentIndex::claudeSessionFile(U8(projects), r.pid);
+            NSData *d = [NSData dataWithContentsOfFile:@(file.c_str())];
+            if (d.length && d.length < 256 * 1024) {
+                const std::string id = AgentIndex::claudeSessionOfProcess(
+                    std::string((const char *)d.bytes, d.length), r.pid);
+                if (!id.empty()) r.sessions.push_back(id);
+            }
+        }
+        for (const std::string &id : r.sessions) _pins.insert(id);
+    }
+    _index->setPinned(_pins);
+    _agyIndex->setPinned(_pins);
 }
 
 // On _queue: reads what changed and, when anything shown changed, copies the
 // rows and publishes them.
-- (void)refreshOnQueueForGeneration:(NSUInteger)gen projects:(NSString *)projects force:(BOOL)force {
+- (void)refreshOnQueueForGeneration:(NSUInteger)gen
+                           projects:(NSString *)projects
+                              force:(BOOL)force
+                            running:(std::vector<AgentView::RunningAgent>)running {
+    [self findSessionsOf:running projects:projects];
     struct stat st;
     const BOOL missing = stat(projects.fileSystemRepresentation, &st) != 0;
     const BOOL agyMissing = stat(_queueAntigravityDir.fileSystemRepresentation, &st) != 0;
@@ -397,6 +533,13 @@ static void MCAgentFSCallback(ConstFSEventStreamRef stream, void *info, size_t n
         s.depth = r.depth;
         s.agent = fromAgy.count(r.session)
                       ? @(AgentHarness::info(AgentHarness::Kind::Antigravity).name) : nil;
+        // The terminal it runs in, when its process said so.
+        for (const AgentView::RunningAgent &ra : running)
+            if (std::find(ra.sessions.begin(), ra.sessions.end(),
+                          x.agentId.empty() ? x.sessionId : x.agentId) != ra.sessions.end()) {
+                s.terminalID = (NSInteger)ra.terminal;
+                sig += "t" + std::to_string(ra.terminal);
+            }
         NSMutableArray<MCAgentFileGroup *> *groups = [NSMutableArray array];
         for (const AgentView::FileGroup &g : AgentView::groupFiles(x.files)) {
             MCAgentFileGroup *fg = [MCAgentFileGroup new];
@@ -453,6 +596,26 @@ static void MCAgentFSCallback(ConstFSEventStreamRef stream, void *info, size_t n
             if (!s.subagents) s.subagents = @[];
     }
 
+    // Agents in the window's terminals with no row: rows from the process.
+    std::set<std::string> listed;
+    for (const AgentIndex::Index::Row &r : rows) {
+        listed.insert(r.session->sessionId);
+        if (!r.session->agentId.empty()) listed.insert(r.session->agentId);
+    }
+    NSMutableArray<MCAgentRunning *> *runningRows = [NSMutableArray array];
+    for (size_t i : AgentView::unlisted(running, listed)) {
+        const AgentView::RunningAgent &ra = running[i];
+        MCAgentRunning *x = [MCAgentRunning new];
+        x.agent = NS(ra.agent);
+        x.name = NS(AgentView::runningName(ra.title, ra.agent));
+        x.terminalID = (NSInteger)ra.terminal;
+        x.pid = ra.pid;
+        [runningRows addObject:x];
+        sig += "R" + std::to_string(ra.terminal) + ra.agent + U8(x.name) + '\n';
+    }
+    NSMutableSet<NSString *> *pinned = [NSMutableSet set];
+    for (const std::string &id : _pins) [pinned addObject:NS(id)];
+
     NSMutableArray<NSString *> *pads = [NSMutableArray array];
     for (const std::string &p : _index->scratchpads()) [pads addObject:NS(p)];
     NSArray<MCAgentWorktree *> *worktrees = [self labelledWorktreesAt:now];
@@ -470,6 +633,11 @@ static void MCAgentFSCallback(ConstFSEventStreamRef stream, void *info, size_t n
         s.antigravityMissing = agyMissing;
         s.sessions = published;
         s->_byTranscript = byCopy;
+        for (MCAgentWork *w in byCopy.allValues)
+            if (w.terminalID) w.terminal = [s->_terminalByID objectForKey:@(w.terminalID)];
+        for (MCAgentRunning *x in runningRows) x.terminal = [s->_terminalByID objectForKey:@(x.terminalID)];
+        s->_allRunning = runningRows;
+        s->_pinnedSessions = pinned;
         s.sessionCount = byCopy.count;
         s.scratchpads = pads;
         s.loaded = YES;

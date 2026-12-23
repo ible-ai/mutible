@@ -88,6 +88,19 @@ bool read(const std::string &databasePath, std::vector<Summary> *out, std::strin
 std::vector<AgentIndex::CatalogEntry> catalog(const std::vector<Summary> &summaries,
                                               const std::string &brainDir);
 
+// The conversations a running agy is in, from the files it holds open (the
+// Mac's libproc, Linux's /proc/<pid>/fd): agy 1.6.2 keeps its current
+// conversation's <cli>/conversations/<id>.db (and -wal, -shm) open, its
+// <cli>/presence/<id>.lock, and its <cli>/brain/<id> folder. Its log
+// (<cli>/log/cli-<time>.log, "Starting language server process with pid
+// N", then "Created conversation <id>") says it too, but in words a
+// version may change; daemon/cli_<port>.json gives the pid and no
+// conversation. Ids in the order first seen, no duplicates; only paths
+// under `cliDir` (its real path, as the system reports open files) count,
+// any when it is "".
+std::vector<std::string> conversationsInOpenFiles(const std::vector<std::string> &paths,
+                                                  const std::string &cliDir);
+
 // For AgentIndex::Options::catalog: reads `cliDir`'s database on every
 // call (an empty list when there is none).
 std::function<std::vector<AgentIndex::CatalogEntry>()> catalogReader(const std::string &cliDir);

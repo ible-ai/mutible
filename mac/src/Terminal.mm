@@ -1492,9 +1492,19 @@ static std::set<MCHostNonceKey> &HostBashShells() {
 
 - (void)setDirectory:(NSString *)dir {
     if (!dir.length) return;
-    _cwd = dir;
-    [_linkCache removeAllObjects];
-    [self updatePrompt];
+    // The terminal's folder is the shell's, as the shell reports it (OSC 7
+    // through the integration, or its process's), never the window's
+    // folder by assumption: a shell that is not moved here (a program such
+    // as agy holds the terminal, it is not at its prompt yet, no
+    // integration) stays where it is, and `directory` (mutible state's
+    // cwd, @-mentions, links) with it. A shell the cd below moves reports
+    // its new folder itself. With no shell yet, the next one starts here.
+    if (_shellPid <= 0) {
+        _cwd = dir;
+        [_linkCache removeAllObjects];
+        [self updatePrompt];
+        return;
+    }
     if (!_lineMode) {
         // At ZLE's prompt, as a typed command (space: kept out of history);
         // whatever was typed there comes back at the next prompt.
@@ -1546,7 +1556,23 @@ static std::set<MCHostNonceKey> &HostBashShells() {
     return [NSString stringWithUTF8String:out.c_str()] ?: @"";
 }
 - (BOOL)lineMode { return _lineMode; }
-- (NSString *)directory { return _cwd; }
+- (NSString *)directory {
+    // A shell without the integration never reports its folder: ask its
+    // process (libproc's vnode info, a few microseconds).
+    if (!_integrated && !_remote && _shellPid > 0) {
+        struct proc_vnodepathinfo vpi;
+        if (proc_pidinfo(_shellPid, PROC_PIDVNODEPATHINFO, 0, &vpi, sizeof vpi) == (int)sizeof vpi &&
+            vpi.pvi_cdir.vip_path[0] == '/')
+            return [NSFileManager.defaultManager stringWithFileSystemRepresentation:vpi.pvi_cdir.vip_path
+                                                                             length:strlen(vpi.pvi_cdir.vip_path)];
+    }
+    return _cwd;
+}
+
+- (pid_t)foregroundPid {
+    if (_closed || _remote || ![self foregroundIsOther]) return 0;
+    return [self ptyForeground];
+}
 
 // ---- the pty, as this terminal's MCPty has it or the session's host says
 // (TermShell, looked at after each read and every 200 ms on the host's
