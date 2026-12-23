@@ -49,6 +49,9 @@
     // has its own item above, so never two).
     [m addItemWithTitle:@"Open in New Window" action:@selector(openTreeRowInNewWindow:)
           keyEquivalent:@""].tag = kRowNewWindowMenuTag;
+    // On empty space: a folder above the window's (+ParentFolder).
+    [m addItemWithTitle:@"Open Parent Folder…" action:@selector(openParentFolder:)
+          keyEquivalent:@""].tag = kParentFolderMenuTag;
     // A folder's bookmarks as browser tabs, and a bookmark file as its
     // text (+Bookmarks); each shown only on its kind of row.
     [m addItemWithTitle:@"Open All in Browser Tabs" action:@selector(openBookmarksInTabs:)
@@ -913,13 +916,15 @@ static void FSCallback(ConstFSEventStreamRef stream, void *info, size_t n,
     NSArray<FileItem *> *acted = [self treeActedOnItems];   // the rows a right click acts on
     const BOOL comparable = [self treeItemsCompare:acted];
     const BOOL rowNewWindow = [self treeNewWindowTargetFor:clicked folder:nil file:nil];
-    const BOOL openItems = rowNewWindow || comparable || self.canOpenBookmarksInTabs ||
-                           self.canOpenBookmarkAsText;
+    const BOOL parentFolder = self.outline.clickedRow < 0 && self.canOpenParentFolder;
+    const BOOL openItems = rowNewWindow || comparable || parentFolder ||
+                           self.canOpenBookmarksInTabs || self.canOpenBookmarkAsText;
     for (NSMenuItem *item in menu.itemArray) {
         if (item.tag == kCompareSelectedMenuTag) item.hidden = !comparable;
         if (item.action == @selector(renameSelected:)) item.hidden = keep || acted.count > 1;
         if (item.tag == kWorktreeMenuTag) item.hidden = !wt;
         if (item.tag == kRowNewWindowMenuTag) item.hidden = !rowNewWindow;
+        if (item.tag == kParentFolderMenuTag) item.hidden = !parentFolder;
         if (item.tag == kOpenItemsLineMenuTag) item.hidden = !openItems;
         if (item.tag == kNotOnWorktreeMenuTag && item.action != @selector(renameSelected:))
             item.hidden = keep;
@@ -1321,13 +1326,25 @@ static void FSCallback(ConstFSEventStreamRef stream, void *info, size_t n,
     return YES;
 }
 
-- (void)changeRootTo:(NSString *)dir {
+- (void)changeRootTo:(NSString *)dir { [self changeRootTo:dir keepingTabs:NO]; }
+
+// The one way a window changes folder: Open Folder, Open Recent and
+// `mutible -r` (the old folder's tabs saved and closed, the new folder's
+// brought back, every terminal moved there), and Open Parent Folder's Widen
+// This Window (`keep`: the tabs stay open as they are, the terminals stay
+// where they are, and new ones start in the new folder; +ParentFolder).
+// Either way the tree, the language servers, the Git and Agents panels,
+// the watcher, the title and the session's host follow the new folder.
+- (void)changeRootTo:(NSString *)dir keepingTabs:(BOOL)keep {
+    NSString *was = _root.path;
     _treeGeneration++;        // the old folder's listings under way are dropped
     [_treePending removeAllObjects];
     if (!self.hasNoFolder) [self saveSession];   // the old folder's tabs, for when it is back
     [self emptyWindowTakesFolder];   // a window with no folder has one from here on
-    [self dropAllTabs];       // no stale preview or image over the new folder
-    [self.navigator clear];   // places in the old folder
+    if (!keep) {
+        [self dropAllTabs];       // no stale preview or image over the new folder
+        [self.navigator clear];   // places in the old folder
+    }
     _root = [FileItem new];
     _root.path = dir; _root.isDir = YES;
     [self forgetTreeFocus];   // a focus belongs to its folder
@@ -1335,14 +1352,16 @@ static void FSCallback(ConstFSEventStreamRef stream, void *info, size_t n,
     [_root loadChildren];
     [self.lsp setRoot:dir];   // servers belong to the old folder
     [self.outline reloadData];
-    [self.terminalPanel setDirectory:dir];   // keep terminal cwds in sync
+    if (keep) [self.terminalPanel setStartDirectory:dir];   // new terminals only
+    else [self.terminalPanel setDirectory:dir];   // keep terminal cwds in sync
     self.terminalPanel.projectRoot = dir;
     self.gitPanel.root = dir;           // the panel follows the folder
     [_agents setRoot:dir];              // and so do the agents
     [self startWatching:dir];           // watch the new folder
     [self updateTitle];
     [self sessionFolderChanged];        // the new folder's host, and what it kept
-    [self restoreSession];              // the new folder's tabs from last time
+    if (keep) [self folderWidenedFrom:was];   // the tabs kept, recorded for the new folder
+    else [self restoreSession];         // the new folder's tabs from last time
     [self finishSessionAttach];
 }
 

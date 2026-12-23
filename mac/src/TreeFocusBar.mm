@@ -330,6 +330,9 @@ CGFloat MCTreeFocusBarHeight(void) { return MCPanelHeight(FontElement::Tree, 24,
     NSMenuItem *it = [m addItemWithTitle:@"Show Whole Folder in Tree"
                                   action:@selector(showWholeFolder:) keyEquivalent:@""];
     it.target = self;
+    // A folder above the window's, through the responder chain to the
+    // window's controller (EditorController+ParentFolder.mm).
+    [m addItemWithTitle:@"Open Parent Folder…" action:@selector(openParentFolder:) keyEquivalent:@""];
     return m;
 }
 

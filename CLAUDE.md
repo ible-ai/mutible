@@ -412,7 +412,7 @@ session has a display. Check first.
   editing: keystroke, multiedit, editor_keys, editor_links, auto_close,
   bracket_pairs, folding, foldperf, multicaretclick, multicaret_rows, find_bar,
   large_file, save, paste, zoomfit, spell_check, indent_settings;
-  files and windows: tree, tree_hidden, tree_focus, folder_picker, preview_tabs, split_editor, search,
+  files and windows: tree, tree_hidden, tree_focus, tree_parent, folder_picker, preview_tabs, split_editor, search,
   replace_in_folder, backups, window_restore, new_window, palette, symbols, keymap, config_writes,
   daily_work, structure, utf16, hints_panel, swatch_escape, sidebar_icons,
   first_click, font_sizes;

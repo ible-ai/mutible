@@ -362,6 +362,11 @@ const std::vector<Command>& all() {
         // In the terminal's grid Ctrl+R stays the shell's history search.
         {"workbench.action.openRecent", "Open Recent…", "File", "ctrl+r", A, "openRecent:", 0, 0,
          nullptr},
+        // A folder above the window's, in a window of its own or by
+        // widening this one (EditorController+ParentFolder.mm). VS Code
+        // has no such command, so no key.
+        {"mutible.openParentFolder", "Open Parent Folder…", "File", "", A, "openParentFolder:", 0,
+         0, nullptr},
         {"mutible.latex.exportPDF", "Export PDF…", "File", "shift+cmd+s", A, "exportPDF:", 0, 0,
          nullptr},
         // A Markdown file as a standalone page (VS Code has no export).

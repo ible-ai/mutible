@@ -835,6 +835,7 @@ static BOOL MCWindowTabAction(SEL a) {
 
 // -------------------------------- menu actions -> frontmost window's controller
 - (void)openFolder:(id)sender      { [[self current] openFolder:sender]; }
+- (void)openParentFolder:(id)sender { [[self current] openParentFolder:sender]; }
 - (void)saveCurrentFile:(id)sender { [[self current] saveCurrentFile:sender]; }
 - (void)saveFileAs:(id)sender      { [[self current] saveFileAs:sender]; }
 - (void)saveAllFiles:(id)sender    { [[self current] saveAllFiles:sender]; }
@@ -1006,6 +1007,7 @@ static BOOL MCWindowTabAction(SEL a) {
     if (item.action == @selector(showSessionInBrowser:) ||
         item.action == @selector(copySessionBrowserLink:))
         return [self current] != nil;
+    if (item.action == @selector(openParentFolder:)) return [self current].canOpenParentFolder;
     if (item.action == @selector(exportPDF:)) return [self current].canExportPDF;
     if (item.action == @selector(exportMarkdownHtml:)) return [self current].canExportMarkdownHtml;
     if (item.action == @selector(saveBrowserBookmark:)) return [self current].canSaveBrowserBookmark;
@@ -1389,6 +1391,11 @@ static void BuildMenu(void) {
                                                  keyEquivalent:@"r"];
     openRecent.keyEquivalentModifierMask = NSEventModifierFlagControl;
     [fileMenu addItem:openRecent];
+    // A folder above the window's: in a window of its own, or this window
+    // widened to it (EditorController+ParentFolder.mm). No key: VS Code
+    // has no such command.
+    [fileMenu addItemWithTitle:@"Open Parent Folder…"
+                        action:@selector(openParentFolder:) keyEquivalent:@""];
     [fileMenu addItem:[NSMenuItem separatorItem]];
     [fileMenu addItemWithTitle:@"Save"
                         action:@selector(saveCurrentFile:)

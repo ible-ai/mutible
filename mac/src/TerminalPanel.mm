@@ -321,6 +321,10 @@ static const int kResizeCells = 4;
     for (TerminalView *t in self.terminals) [t setDirectory:dir];
 }
 
+- (void)setStartDirectory:(NSString *)dir {
+    if (dir.length) _dir = dir;
+}
+
 // The pane the keyboard is in, in the shown tab, if any.
 - (TerminalView *)focusedTerminal {
     if (_selected < 0) return nil;

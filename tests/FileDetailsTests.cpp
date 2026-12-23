@@ -656,4 +656,48 @@ static void testFileDetails() {
         CHECK(!target("/", "/notes.txt", false, &t) && !target("/", "/", true, &t));
         CHECK(target("/r", "/r/src", true, nullptr));
     }
+
+    GROUP("tree:parent-folder");
+    {
+        using ParentFolder::above;
+        using V = std::vector<std::string>;
+        CHECK(above("/Users/me/Code/x") == (V{"/Users/me/Code", "/Users/me", "/Users", "/"}));
+        CHECK(above("/a//b/") == (V{"/a", "/"}));
+        CHECK(above("/a") == V{"/"});
+        CHECK(above("/").empty() && above("").empty() && above("rel/path").empty());
+        CHECK(above("//").empty());
+
+        using ParentFolder::label;
+        CHECK(label("/Users/me", "/Users/me") == "~");
+        CHECK(label("/Users/me/Code", "/Users/me") == "~/Code");
+        CHECK(label("/Users/me/Code/", "/Users/me/") == "~/Code");
+        CHECK(label("/Users/meadow", "/Users/me") == "/Users/meadow");   // not below home
+        CHECK(label("/Users", "/Users/me") == "/Users");
+        CHECK(label("/", "/Users/me") == "/");
+        CHECK(label("/x", "") == "/x" && label("/x", "/") == "/x");
+
+        using ParentFolder::pathMenu;
+        using K = ParentFolder::Entry::Kind;
+        auto paths = [](const std::vector<ParentFolder::Entry> &m) {
+            V out;
+            for (const auto &e : m) out.push_back(e.path);
+            return out;
+        };
+        // A file two folders down: the file, its folders, the window's, then above.
+        auto m = pathMenu("/u/r", "/u/r/src/deep/a.txt");
+        CHECK(paths(m) == (V{"/u/r/src/deep/a.txt", "/u/r/src/deep", "/u/r/src", "/u/r", "/u", "/"}));
+        CHECK(m.size() == 6 && m[0].kind == K::Inside && !m[0].isDir && m[1].kind == K::Inside &&
+              m[1].isDir && m[2].kind == K::Inside && m[3].kind == K::Window && m[4].kind == K::Above &&
+              m[5].kind == K::Above && m[5].isDir);
+        // A file at the top; none; one outside the folder; the folder itself.
+        CHECK(paths(pathMenu("/u/r/", "/u/r/a.txt")) == (V{"/u/r/a.txt", "/u/r", "/u", "/"}));
+        CHECK(paths(pathMenu("/u/r", "")) == (V{"/u/r", "/u", "/"}));
+        CHECK(paths(pathMenu("/u/r", "/elsewhere/a.txt")) == (V{"/u/r", "/u", "/"}));
+        CHECK(paths(pathMenu("/u/r", "/u/rx/a.txt")) == (V{"/u/r", "/u", "/"}));
+        CHECK(paths(pathMenu("/u/r", "/u/r")) == (V{"/u/r", "/u", "/"}));
+        // A window on /: nothing above it.
+        auto top = pathMenu("/", "/etc/hosts");
+        CHECK(paths(top) == (V{"/etc/hosts", "/etc", "/"}) && top.back().kind == K::Window);
+        CHECK(pathMenu("", "/a").empty() && pathMenu("rel", "").empty());
+    }
 }

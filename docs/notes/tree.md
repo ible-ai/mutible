@@ -581,6 +581,47 @@ found through that list.
   a side open in a tab is its `sourceText`, else read with
   `MCReadDiskText` off the main thread (16 MB), then `showComparison:
   preview:NO`. Checked by the `compare` suite.
+- **Open Parent Folder** (2026-12-22, the owner: "I think you should
+  always be able to open parent folders, but if you don't want to expand
+  access, you should be forced to open a new mbl window"; they had started
+  mutible from `/` to reach a parent, which gave a window on the whole disk
+  with its terminals in `/`. `EditorController+ParentFolder.mm`, the core's
+  `ParentFolder` in FileDetails, `tree:parent-folder`, `make guitest
+  SUITES=tree_parent`): `mutible.openParentFolder` (File menu, palette, no
+  key: VS Code has no such command) shows an `MCPalettePick` of
+  `ParentFolder::above(rootPath)`, labelled by `ParentFolder::label` (~,
+  ~/Code, /Users, /), nearest first. A menu item whose `representedObject`
+  is a folder skips the pick (the title's path menu). The tree's right
+  click has it among the open items only when no row was clicked
+  (`clickedRow < 0`: empty space; tag `kParentFolderMenuTag`), and the
+  focus row's right click (TreeFocusBar) always. `openParentFolderAt:`
+  brings forward a window already on the folder (`controlControllerRootedAt:`,
+  as `mutible window --folder`) and asks nothing; else a sheet: Open in New
+  Window (first, Return), Widen This Window, Cancel (Esc). Widening is
+  `changeRootTo:keepingTabs:YES`, the one change of folder Open Folder,
+  Open Recent and `mutible -r` take (not a second path): it skips
+  `dropAllTabs`, the navigator's clear and `restoreSession`, moves no
+  terminal (`MCTerminalPanel setStartDirectory:`, so only new ones start
+  there; `projectRoot` follows), and ends in `folderWidenedFrom:`: each
+  backup written again under the new folder (`backedUpPath` cleared, so
+  `tabNeedsBackup:`), the new folder's session saved with the kept tabs,
+  the tab on show sent to the restarted servers (`documentOpened:`), and
+  the old folder opened in the tree with the file on show selected. The
+  tree's focus is dropped, as for any change of folder. A tab's document
+  on the session's host stays on the old folder's host, as a terminal
+  does ("Each document and terminal keeps the link it was opened on",
+  SessionLink.h). **The title's path menu**: `ParentFolder::pathMenu`
+  (the file on show, its folders inside the window's, the window's own
+  folder checked, then those above), filled into AppKit's own path menu on
+  a Command-click on the title (`window:shouldPopUpDocumentPathMenu:`,
+  only while a file is the `representedURL`) and shown by
+  `MCKeyboardWindow sendEvent:` on a right click or Control-click in the
+  title strip right of the traffic lights (`titleMenuForEvent`, any title
+  bar, with the Adjust Settings item after it when mutible draws the
+  title bar). An inside entry reveals in the tree, an above one asks as
+  above. Not for a window over SSH, an empty window, or one on `/`
+  (`canOpenParentFolder`). How the sheet, the right click on a real title
+  bar and the Command-click menu look and feel needs the owner's eyes.
 
 ## The file tree (GTK) over SSH (2026-11-21)
 

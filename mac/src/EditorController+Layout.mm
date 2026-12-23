@@ -29,6 +29,7 @@
     // combined with the ARC release that's a double-free that crashes on close.
     self.window.releasedWhenClosed = NO;
     self.window.delegate = self;
+    [self installTitlePathMenu];   // a right click on the title bar (+ParentFolder)
     self.window.minSize = NSMakeSize(640, 400);
     [self.window center];
     [self placeRestoredWindow];   // a window brought back: where it was
