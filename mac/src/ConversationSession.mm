@@ -98,7 +98,11 @@ static double IdleNow(void) {
 
 - (const Acp::Pane &)model { return *_pane; }
 - (pid_t)pid { return _process ? _process.pid : _pid; }
-- (BOOL)processRunning { return _process.running; }
+// Until its exit is handled (process:exited:), not NSTask's own flag: that
+// goes false first, and a draw between the two showed Start with no word of
+// why (the pane still Ready, not yet Stopped), though start does nothing
+// until the exit is in (CI run 51242792033, acp).
+- (BOOL)processRunning { return _process != nil; }
 - (NSString *)launchLine { return _launchLine; }
 
 - (void)changed {
