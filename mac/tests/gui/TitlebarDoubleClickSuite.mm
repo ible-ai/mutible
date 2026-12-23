@@ -251,7 +251,19 @@ MC_GUI_SUITE(titlebar_double_click) {
         [s.calls removeAllObjects];
         SetPreference(s, @"Maximize", nil);
         [w sendEvent:Press(w, NSMakePoint(NSWidth(w.frame) / 2, y), 1, 0)];
+        // A Control-click is a right click: the title bar's path menu
+        // (Open Parent Folder) answers it. Its menu would pop up and wait
+        // for a choice no one makes offscreen, so the menu is asked for
+        // here and none is given; what matters is that the double-click
+        // went to it and not to the zoom.
+        MCKeyboardWindow *kw = [w isKindOfClass:[MCKeyboardWindow class]] ? (MCKeyboardWindow *)w : nil;
+        NSMenu *(^titleMenu)(NSEvent *) = kw.titleMenuForEvent;
+        __block int menuAsked = 0;
+        kw.titleMenuForEvent = ^NSMenu *(NSEvent *) { menuAsked++; return nil; };
         DoubleClick(w, NSMakePoint(NSWidth(w.frame) / 2, y), NSEventModifierFlagControl);
+        kw.titleMenuForEvent = titleMenu;
+        GCHECK(kw != nil);
+        GCHECK(menuAsked >= 1);
         // The tab strip keeps its own double-click (it opens an untitled
         // tab on its empty part, keeps a preview tab on a tab).
         DoubleClick(w, NSMakePoint(NSWidth(s.c.sidebarHost.frame) + 300,
