@@ -40,6 +40,9 @@
 // Markdown (a session's prompts and Claude's messages, A6) as the
 // Markdown preview draws it, laid out for `width` points.
 - (NSAttributedString *)agentMarkdown:(NSString *)markdown width:(CGFloat)width;
+// The window's terminals, every tab's: the Agents panel lists the agents
+// running in them whatever folder they recorded (AgentModel.h).
+- (NSArray<TerminalView *> *)controlTerminals;
 @end
 
 @interface MCAgentWindow : NSObject

@@ -54,6 +54,39 @@ static void testAgentView() {
           "running \xC2\xB7 5 min \xC2\xB7 worktree-agent-a1 \xC2\xB7 3 files, 12 commands");
     CHECK(detailLine(false, "", "", 0, 0) == "finished \xC2\xB7 no files or commands");
 
+    GROUP("agentview:running");
+    {
+        std::vector<RunningAgent> running(3);
+        running[0].terminal = 1;
+        running[0].agent = "Antigravity";
+        running[0].title = "Antigravity CLI \xC2\xB7 Fix the build";
+        running[0].sessions = {"a1", "a2"};
+        running[1].terminal = 2;
+        running[1].agent = "Claude Code";
+        running[1].title = "\xE2\x9C\xB3 Rename the parser";
+        running[1].sessions = {"c1"};
+        running[2].terminal = 3;
+        running[2].agent = "Antigravity";
+        running[2].title = "agy";
+        CHECK(sessionsOf(running) == (std::set<std::string>{"a1", "a2", "c1"}));
+        // a2 is listed (a subagent's id counts too); c1 is not, nor the third.
+        CHECK(unlisted(running, {"a2", "zz"}) == (std::vector<size_t>{1, 2}));
+        CHECK(unlisted(running, {"a1", "c1"}) == std::vector<size_t>{2});
+        CHECK(unlisted({}, {"a1"}).empty());
+        CHECK(runningName(running[0].title, "Antigravity") == "Fix the build");
+        CHECK(runningName(running[1].title, "Claude Code") == "Rename the parser");
+        // Claude Code's braille spinner.
+        CHECK(runningName("\xE2\xA0\x82 Working", "Claude Code") == "Working");
+        CHECK(runningName("agy", "Antigravity") == "Antigravity in a terminal");
+        CHECK(runningName("", "Claude Code") == "Claude Code in a terminal");
+        CHECK(runningName("Antigravity CLI", "Antigravity") == "Antigravity in a terminal");
+        CHECK(runningName("\xC3\x84rger", "Antigravity") == "\xC3\x84rger");
+        CHECK(runningDetail(RowState::Running, "Antigravity") ==
+              "running \xC2\xB7 Antigravity \xC2\xB7 in a terminal, no session found");
+        CHECK(runningDetail(RowState::Waiting, "Claude Code") ==
+              "waiting for you \xC2\xB7 Claude Code \xC2\xB7 in a terminal, no session found");
+    }
+
     GROUP("agentview:row-state");
     // The terminal's mark (the tab's dot) wins over the transcript's age.
     CHECK(rowState(true, 0, 0) == RowState::Running && rowState(false, 0, 0) == RowState::Finished);

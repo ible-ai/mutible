@@ -11,7 +11,11 @@
 //
 // Above the sessions, a row for each task New Agent Task started whose
 // session has not shown up yet (AgentTaskBar.h): its name, its branch and
-// how long ago; a click shows its terminal. A session (or task) that works
+// how long ago; a click shows its terminal. Then a row for each agent
+// running in one of the window's terminals whose recorded session was not
+// found (MCAgentRunning): its name from the terminal's title, its state
+// from the tab's dot, and a click shows its terminal. A session found from
+// such a terminal's process is listed whatever folder it recorded. A session (or task) that works
 // in a worktree offers Compare with Main… in its menu, the review with
 // Apply to Main.
 //
@@ -60,6 +64,7 @@
 @property(nonatomic, readonly, copy) NSString *noticeText;    // the empty state, "" with rows
 @property(nonatomic, readonly, copy) NSString *summaryText;   // "1 running · 2 sessions"
 // One line per row on show: "T <name> | <detail>" for a task,
+// "R <state> <name> | <detail>" for an agent in a terminal with no session row,
 // "S <depth> <state> <name> | <detail>" (state: running, finished, or,
 // from its terminal's dot, waiting or done),
 // "G <title>", "F <path>" (with " (missing)" when it is gone).

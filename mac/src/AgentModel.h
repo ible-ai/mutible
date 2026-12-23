@@ -25,6 +25,18 @@
 // agent.antigravity-home (~/.gemini by default; followed when it changes): its
 // conversation_summaries.db, opened read-only, and its brain folder's
 // transcripts (AntigravitySessions.h). Its folder is watched with the others.
+//
+// What runs in the window's own terminals is shown whatever folder its
+// agent recorded (the owner's rule, 2026-12-22: "regardless of how the spec
+// came to be, we should be able to show what is running"). Every 2 s, and
+// before each refresh, the model asks the window's terminals (`terminals`)
+// which run Claude Code or agy and their foreground process; on its queue
+// it finds each one's session from the process (Claude Code's
+// <config>/sessions/<pid>.json beside the projects folder; the conversation
+// files agy holds open, through libproc) and pins it in the index
+// (Index::setPinned), for as long as the window lives. An agent whose
+// session cannot be found is a row of its own (`running`), from the process
+// and the terminal alone. Matching by folder stays for the rest.
 #import <Cocoa/Cocoa.h>
 
 @class MCComparison, TerminalView;
@@ -66,11 +78,25 @@
 @property(nonatomic, readonly, copy) NSArray<MCAgentWork *> *subagents;
 // "Antigravity" for an agy session, nil for Claude Code's.
 @property(nonatomic, readonly, copy) NSString *agent;
+// The window's terminal it runs in, found from its process (nil when none,
+// or gone).
+@property(nonatomic, readonly, weak) TerminalView *terminal;
 // Written in the last two minutes and not marked finished (R2.5).
 - (BOOL)runningAt:(NSDate *)now;
 // Where it worked, for the row: its worktree's branch, else its own branch,
 // after the agent's name for one that is not Claude Code's.
 @property(nonatomic, readonly, copy) NSString *whereText;
+@end
+
+// An agent running in one of the window's terminals whose session no
+// recorded one matches (or not yet): its row comes from the process and
+// the terminal alone.
+@interface MCAgentRunning : NSObject
+@property(nonatomic, readonly, copy) NSString *agent;   // "Antigravity", "Claude Code"
+@property(nonatomic, readonly, copy) NSString *name;    // from the terminal's title
+@property(nonatomic, readonly) NSInteger terminalID;
+@property(nonatomic, readonly) pid_t pid;               // 0 when not known
+@property(nonatomic, readonly, weak) TerminalView *terminal;
 @end
 
 // A worktree under the folder (R2.8).
@@ -123,6 +149,13 @@ extern NSNotificationName const MCAgentModelWorktreesDidChangeNotification;   //
 @property(nonatomic, readonly) BOOL worktreesLoaded;          // git has answered once
 @property(nonatomic, readonly) NSUInteger generation;         // grows with every publish
 - (MCAgentWork *)sessionForTranscript:(NSString *)transcript;
+// The window's terminals, asked on the main thread (AgentWindow sets it).
+@property(nonatomic, copy) NSArray<TerminalView *> * (^terminals)(void);
+// The agents running in them with no session row, minus the terminals of
+// the pending tasks (which have rows of their own): the panel's running rows.
+@property(nonatomic, readonly, copy) NSArray<MCAgentRunning *> *running;
+// The session ids found from the terminals' processes so far (pinned).
+@property(nonatomic, readonly, copy) NSSet<NSString *> *pinnedSessions;
 // The tasks started in this window (New Agent Task), newest first; a new
 // folder forgets them. addTask: posts MCAgentModelDidChangeNotification
 // and asks git about the worktrees again.

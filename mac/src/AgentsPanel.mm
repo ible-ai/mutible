@@ -38,6 +38,8 @@ static CGFloat FileRowHeight(void) { return MCPanelHeight(kPanel, 22, 13); }
 
 static NSString *KeyOf(id item) {
     if ([item isKindOfClass:MCAgentTask.class]) return [@"task:" stringByAppendingString:((MCAgentTask *)item).path];
+    if ([item isKindOfClass:MCAgentRunning.class])
+        return [NSString stringWithFormat:@"running:%ld", (long)((MCAgentRunning *)item).terminalID];
     if ([item isKindOfClass:MCAgentWork.class]) return ((MCAgentWork *)item).transcript;
     if ([item isKindOfClass:MCAgentFileGroup.class]) {
         MCAgentFileGroup *g = item;
@@ -58,13 +60,17 @@ static AgentView::RowState StateOf(MCAgentWork *s, NSDate *now) {
         MCTerminalAttention *att = [MCTerminalAttention shared];
         // A conversation pane says its own state, before any hook's.
         const NSInteger pane = [att paneForSession:s.sessionId];
-        TerminalView *term = pane ? nil : [att terminalForSession:s.sessionId transcript:s.transcript];
+        TerminalView *term =
+            pane ? nil : ([att terminalForSession:s.sessionId transcript:s.transcript] ?: s.terminal);
         const MCAttentionMark m = pane   ? [att markForPane:pane]
                                   : term ? [att markForTerminal:term]
                                          : MCAttentionNone;
         mark = m == MCAttentionWaiting ? 1 : m == MCAttentionDone ? 2 : 0;
     }
-    return AgentView::rowState([s runningAt:now], mark, (int)s.depth);
+    // Its agent holds one of the window's terminals now (found from its
+    // process): running, whatever its transcript's age, unless the mark says more.
+    const bool live = [s runningAt:now] || (s.depth == 0 && s.terminal != nil);
+    return AgentView::rowState(live, mark, (int)s.depth);
 }
 
 // The row's second line, from the core's words and the tree's ages.
@@ -73,6 +79,17 @@ static NSString *DetailOf(MCAgentWork *s, NSDate *now) {
     NSString *age = t > 0 ? MCCompactAge([NSDate dateWithTimeIntervalSince1970:t], now) : @"";
     return ANS(AgentView::detailLine(StateOf(s, now), AU8(age), AU8(s.whereText),
                                      (int)s.filesTouched, (int)s.bashCommands));
+}
+
+// An agent in one of the window's terminals with no session row: its
+// terminal's mark (the tab's dot), else running.
+static AgentView::RowState RunningStateOf(MCAgentRunning *r) {
+    const MCAttentionMark m = r.terminal ? [[MCTerminalAttention shared] markForTerminal:r.terminal]
+                                         : MCAttentionNone;
+    return AgentView::rowState(true, m == MCAttentionWaiting ? 1 : m == MCAttentionDone ? 2 : 0, 0);
+}
+static NSString *RunningDetailOf(MCAgentRunning *r) {
+    return ANS(AgentView::runningDetail(RunningStateOf(r), AU8(r.agent)));
 }
 
 // A task's second line: its branch and how long ago it started.
@@ -126,6 +143,26 @@ static NSString *TaskDetailOf(MCAgentTask *t, NSDate *now) {
               attributes:@{NSFontAttributeName: MCPanelFont(kPanel, 11.5),
                            NSForegroundColorAttributeName: muted,
                            NSParagraphStyleAttributeName: ps}];
+        return;
+    }
+    if ([self.item isKindOfClass:MCAgentRunning.class]) {
+        MCAgentRunning *r = self.item;
+        const AgentView::RowState state = RunningStateOf(r);
+        NSColor *dot = state == AgentView::RowState::Waiting   ? MCTabStrip.waitingColor
+                       : state == AgentView::RowState::Running ? AHex(0x73C991)
+                                                               : AHex(0x858585);
+        [dot setFill];
+        [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(2, dotY, 7, 7)] fill];
+        [r.name drawWithRect:titleRect
+                     options:opts
+                  attributes:@{NSFontAttributeName: MCPanelFont(kPanel, 13, NSFontWeightMedium),
+                               NSForegroundColorAttributeName: text,
+                               NSParagraphStyleAttributeName: ps}];
+        [RunningDetailOf(r) drawWithRect:detailRect
+                                 options:opts
+                              attributes:@{NSFontAttributeName: MCPanelFont(kPanel, 11.5),
+                                           NSForegroundColorAttributeName: muted,
+                                           NSParagraphStyleAttributeName: ps}];
         return;
     }
     if ([self.item isKindOfClass:MCAgentWork.class]) {
@@ -245,6 +282,7 @@ static NSString *TaskDetailOf(MCAgentTask *t, NSDate *now) {
     MCAgentsOutline *_outline;
     NSArray<MCAgentWork *> *_sessions;
     NSArray<MCAgentTask *> *_tasks;   // started here, no session yet
+    NSArray<MCAgentRunning *> *_running;   // in the window's terminals, no session row
     NSMutableSet<NSString *> *_expanded;
     NSColor *_text;
     NSDate *_now;
@@ -257,6 +295,7 @@ static NSString *TaskDetailOf(MCAgentTask *t, NSDate *now) {
         _model = model;
         _sessions = @[];
         _tasks = @[];
+        _running = @[];
         _expanded = [NSMutableSet set];
         _now = [NSDate date];
         self.wantsLayer = YES;
@@ -507,6 +546,7 @@ static NSString *TaskDetailOf(MCAgentTask *t, NSDate *now) {
     NSString *selected = _outline.selectedRow >= 0 ? KeyOf([_outline itemAtRow:_outline.selectedRow]) : nil;
     _sessions = self.model.sessions ?: @[];
     _tasks = [self.model pendingTasks] ?: @[];
+    _running = self.model.running ?: @[];
     [_outline reloadData];
     [self restoreExpansion];
     if (selected) {
@@ -528,6 +568,12 @@ static NSString *TaskDetailOf(MCAgentTask *t, NSDate *now) {
         if (state == AgentView::RowState::Running) running++;
         [all addObjectsFromArray:s.subagents];
     }
+    for (MCAgentRunning *r in _running) {
+        total++;
+        const AgentView::RowState state = RunningStateOf(r);
+        if (state == AgentView::RowState::Waiting) waiting++;
+        if (state == AgentView::RowState::Running) running++;
+    }
     NSString *starting = _tasks.count
         ? [NSString stringWithFormat:@"%lu starting · ", (unsigned long)_tasks.count] : @"";
     _summary.stringValue = total == 0 ? (_tasks.count ? [starting substringToIndex:starting.length - 3] : @"")
@@ -540,8 +586,8 @@ static NSString *TaskDetailOf(MCAgentTask *t, NSDate *now) {
         agy ? self.model.antigravityMissing : self.model.projectsMissing, self.model.loaded,
         AU8([agy ? self.model.antigravityDir : self.model.projectsDir stringByAbbreviatingWithTildeInPath]),
         AgentHarness::info(kind).name));
-    _notice.hidden = _sessions.count + _tasks.count > 0;
-    _scroll.hidden = _sessions.count + _tasks.count == 0;
+    _notice.hidden = _sessions.count + _tasks.count + _running.count > 0;
+    _scroll.hidden = _sessions.count + _tasks.count + _running.count == 0;
     [self updateHooksLine];
     if (!_usage.hidden) [_usage refresh];
 }
@@ -556,7 +602,9 @@ static NSString *TaskDetailOf(MCAgentTask *t, NSDate *now) {
 }
 
 - (NSArray *)childrenOf:(id)item {
-    if (!item) return [(NSArray *)_tasks arrayByAddingObjectsFromArray:_sessions];
+    if (!item)
+        return [[(NSArray *)_tasks arrayByAddingObjectsFromArray:_running]
+            arrayByAddingObjectsFromArray:_sessions];
     if ([item isKindOfClass:MCAgentWork.class]) {
         MCAgentWork *s = item;
         return [(NSArray *)s.groups arrayByAddingObjectsFromArray:(NSArray *)s.subagents];
@@ -579,8 +627,10 @@ static NSString *TaskDetailOf(MCAgentTask *t, NSDate *now) {
 }
 - (CGFloat)outlineView:(NSOutlineView *)ov heightOfRowByItem:(id)item {
     (void)ov;
-    return [item isKindOfClass:MCAgentWork.class] || [item isKindOfClass:MCAgentTask.class]
-        ? SessionRowHeight() : FileRowHeight();
+    return [item isKindOfClass:MCAgentWork.class] || [item isKindOfClass:MCAgentTask.class] ||
+                   [item isKindOfClass:MCAgentRunning.class]
+               ? SessionRowHeight()
+               : FileRowHeight();
 }
 - (NSView *)outlineView:(NSOutlineView *)ov viewForTableColumn:(NSTableColumn *)col item:(id)item {
     (void)col;
@@ -605,6 +655,12 @@ static NSString *TaskDetailOf(MCAgentTask *t, NSDate *now) {
                                                @"here once it starts\nClick: its terminal",
                      t.prompt ?: @"", [t.path stringByAbbreviatingWithTildeInPath], t.name,
                      AgentHarness::info([AppSettings shared].settings.agentKind()).name];
+    } else if ([item isKindOfClass:MCAgentRunning.class]) {
+        MCAgentRunning *r = item;
+        v.toolTip = [NSString stringWithFormat:@"%@\n%@ runs in one of this window's terminals%@; "
+                                               @"its recorded session was not found yet\nClick: its terminal",
+                     r.name, r.agent,
+                     r.pid > 0 ? [NSString stringWithFormat:@" (process %d)", r.pid] : @""];
     } else if ([item isKindOfClass:MCAgentWork.class]) {
         MCAgentWork *s = item;
         NSMutableArray *tip = [NSMutableArray arrayWithObject:s.name ?: @""];
@@ -642,6 +698,10 @@ static NSString *TaskDetailOf(MCAgentTask *t, NSDate *now) {
         TerminalView *term = t.terminal;
         if (term && term.window) MCRevealTerminal(term);
         else if (self.onCompareWorktree) self.onCompareWorktree(t.path);
+    } else if ([item isKindOfClass:MCAgentRunning.class]) {
+        TerminalView *term = ((MCAgentRunning *)item).terminal;
+        if (term && term.window) MCRevealTerminal(term);
+        else NSBeep();
     } else if ([item isKindOfClass:MCAgentWork.class]) {
         MCAgentWork *s = item;
         if (self.onShowEvidence) self.onShowEvidence(s.transcript, s.name);
@@ -684,6 +744,10 @@ static NSString *TaskDetailOf(MCAgentTask *t, NSDate *now) {
         if ([item isKindOfClass:MCAgentTask.class]) {
             MCAgentTask *t = item;
             [out addObject:[NSString stringWithFormat:@"T %@ | %@", t.name, TaskDetailOf(t, _now)]];
+        } else if ([item isKindOfClass:MCAgentRunning.class]) {
+            MCAgentRunning *x = item;
+            [out addObject:[NSString stringWithFormat:@"R %s %@ | %@",
+                            AgentView::stateWord(RunningStateOf(x)), x.name, RunningDetailOf(x)]];
         } else if ([item isKindOfClass:MCAgentWork.class]) {
             MCAgentWork *s = item;
             [out addObject:[NSString stringWithFormat:@"S %ld %s %@ | %@", (long)s.depth,
@@ -739,7 +803,8 @@ static NSString *TaskDetailOf(MCAgentTask *t, NSDate *now) {
         [self item:@"Show Evidence" in:m run:^{ [weakSelf activateRow:row]; }];
         // The terminal its session runs in, as its hooks told us (R7.4).
         TerminalView *term = [[MCTerminalAttention shared] terminalForSession:s.sessionId
-                                                                   transcript:s.transcript];
+                                                                   transcript:s.transcript]
+                                 ?: s.terminal;
         __weak TerminalView *weakTerm = term;
         if (term)
             [self item:@"Show Terminal" in:m run:^{ MCRevealTerminal(weakTerm); }];
@@ -779,6 +844,11 @@ static NSString *TaskDetailOf(MCAgentTask *t, NSDate *now) {
             [NSPasteboard.generalPasteboard clearContents];
             [NSPasteboard.generalPasteboard setString:s.transcript forType:NSPasteboardTypeString];
         }];
+    } else if ([item isKindOfClass:MCAgentRunning.class]) {
+        MCAgentRunning *x = item;
+        __weak TerminalView *weakTerm = x.terminal;
+        [self item:@"Show Terminal" in:m run:^{ MCRevealTerminal(weakTerm); }].enabled =
+            x.terminal.window != nil;
     } else if ([item isKindOfClass:MCAgentFile.class]) {
         MCAgentFile *f = item;
         [self item:@"Show What the Session Changed" in:m run:^{ [weakSelf activateRow:row]; }].enabled =

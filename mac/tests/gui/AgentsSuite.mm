@@ -27,7 +27,10 @@
 // session and a Cmd+I run; the database made from its SQL), and a window
 // on its folder lists them, opens their Evidence and drops a task's
 // "starting" row for the session that stands for it; the setting put back
-// to ~/.gemini empties the list, and set again fills it; Open in
+// to ~/.gemini empties the list, and set again fills it; a stand-in agy in
+// a terminal whose shell is outside the folder, holding another folder's
+// conversation open, has that conversation listed, and one holding none
+// has a row from its process and terminal alone; Open in
 // Conversation on a row opens that session in the Antigravity Conversation
 // pane, whose agent is the acp suite's stand-in. The tree is
 // removed after; the real ~/.gemini is never read or written.
@@ -37,7 +40,9 @@
 #import "AntigravityUsageModel.h"
 #import "AgentPages.h"
 #import "AgentWindow.h"
+#import "AntigravityHooksOffer.h"
 #import "AppSettings.h"
+#import "InstallPanel.h"
 #import "ChangeReviewPage.h"
 #import "AgentsPanel.h"
 #import "CompareView.h"
@@ -1600,6 +1605,105 @@ MC_GUI_SUITE(agents) {
         return RowWith(Panel(a), @"Change a.py to print hello") >= 0 &&
                RowWith(Panel(a), @"Read a.py and say what it prints") >= 0;
     });
+    // What runs in the window's terminals is listed, whatever folder its
+    // agent recorded (the owner, 2026-12-22). The owner's case: agy run in a
+    // terminal whose shell sat outside the window's folder recorded that
+    // folder as its workspace. A stand-in agy (a shell script, found as agy
+    // by the command typed) holds open the conversation files agy 1.6.2
+    // holds, for "Fix the build", whose workspace is another folder; then
+    // one holds none, as an agy whose session is not recorded yet.
+    static __weak TerminalView *agyTerm;
+    __block NSString *agyBin = nil, *gates = nil;
+    __block BOOL offerWasMuted = NO;
+    MCGuiStep(@"a terminal whose shell is outside the window's folder runs agy in another folder's conversation", ^{
+        NSFileManager *fm = NSFileManager.defaultManager;
+        // The stand-in would take the hooks' offer, made once a process,
+        // from the attention suite after this one.
+        offerWasMuted = MCInstallBarMuted(MCAntigravityHooksOfferKey);
+        MCInstallBarSetMuted(MCAntigravityHooksOfferKey, YES);
+        NSString *other = [gBase stringByAppendingPathComponent:@"agy-elsewhere"];
+        [fm createDirectoryAtPath:other withIntermediateDirectories:YES attributes:nil error:nil];
+        NSString *conv = @"0f9e8d7c-6b5a-4938-8271-605f4e3d2c1b";
+        MCGuiWriteFile([agyCli stringByAppendingPathComponent:
+                                   [NSString stringWithFormat:@"conversations/%@.db", conv]], @"");
+        MCGuiWriteFile([agyCli stringByAppendingPathComponent:
+                                   [NSString stringWithFormat:@"presence/%@.lock", conv]], @"");
+        gates = [gBase stringByAppendingPathComponent:@"agy-gates"];
+        [fm createDirectoryAtPath:gates withIntermediateDirectories:YES attributes:nil error:nil];
+        agyBin = [gBase stringByAppendingPathComponent:@"agy-bin/agy"];
+        // agy <gate> <conversation or none> <title...>
+        MCGuiWriteFile(agyBin, [NSString stringWithFormat:
+            @"#!/bin/sh\ncli='%@'\ngate='%@'/\"$1\"\nconv=\"$2\"\nshift 2\n"
+            @"printf '\\033]0;Antigravity CLI \\302\\267 %%s\\007' \"$*\"\n"
+            @"if [ \"$conv\" != none ]; then exec 3<\"$cli/conversations/$conv.db\" 4<\"$cli/presence/$conv.lock\"; fi\n"
+            @"while [ ! -e \"$gate\" ]; do sleep 0.1; done\n", agyCli, gates]);
+        chmod(agyBin.fileSystemRepresentation, 0755);
+        GCHECK(RowWith(Panel(a), @"Fix the build") < 0);
+        agyTerm = [a newTerminalForAgentIn:other beside:NO];
+        GCHECK(agyTerm != nil);
+    });
+    MCGuiWait(@"its shell is at its prompt in the other folder", 60, ^BOOL {
+        return agyTerm.atPrompt && [Real(agyTerm.directory) isEqualToString:Real([gBase stringByAppendingPathComponent:@"agy-elsewhere"])];
+    });
+    MCGuiStep(@"the stand-in agy starts there", ^{
+        [agyTerm runCommand:[NSString stringWithFormat:@"%@ one 0f9e8d7c-6b5a-4938-8271-605f4e3d2c1b Fix the build", agyBin]];
+    });
+    MCGuiWait(@"the terminal runs Antigravity", 20, ^BOOL { return agyTerm.runsAntigravity && agyTerm.foregroundPid > 0; });
+    MCGuiWait(@"its conversation is listed, though its workspace is another folder", 15, ^BOOL {
+        return RowWith(Panel(a), @"Fix the build") >= 0;
+    });
+    MCGuiStep(@"a session row of Antigravity's, found from the process, with its terminal", ^{
+        MCAgentsPanel *p = Panel(a);
+        NSArray<NSString *> *rows = [p rowDescriptions];
+        MCGuiNote(@"rows with agy in a terminal: %@", rows);
+        NSString *row = rows[(NSUInteger)MAX(0, RowWith(p, @"Fix the build"))];
+        // Running, though agy's list says idle: its agent holds the terminal.
+        GCHECK([row hasPrefix:@"S 0 running "] && [row containsString:@"Antigravity"]);
+        GCHECK(RowWith(p, @"R ") < 0);
+        GCHECK([p.model.pinnedSessions containsObject:@"0f9e8d7c-6b5a-4938-8271-605f4e3d2c1b"]);
+        MCAgentWork *w = nil;
+        for (MCAgentWork *s in p.model.sessions)
+            if ([s.sessionId isEqualToString:@"0f9e8d7c-6b5a-4938-8271-605f4e3d2c1b"]) w = s;
+        GCHECK(w != nil && w.terminal == agyTerm);
+        NSMenu *m = [p menuForRow:RowWith(p, @"Fix the build")];
+        GCHECK([m itemWithTitle:@"Show Terminal"] != nil);
+        // The folder's own sessions are still there.
+        GCHECK(RowWith(p, @"Change a.py to print hello") >= 0 && RowWith(p, @"Read a.py") >= 0);
+        // The window's folder given to a terminal whose shell is busy: no cd
+        // is typed, and its folder stays the shell's (mutible state's cwd).
+        NSString *before = agyTerm.directory;
+        [agyTerm setDirectory:agyProj];
+        GCHECK_EQ_STR(agyTerm.directory, before);
+        GCHECK_EQ_STR(Real(agyTerm.directory), Real([gBase stringByAppendingPathComponent:@"agy-elsewhere"]));
+        MCGuiWriteFile([gates stringByAppendingPathComponent:@"one"], @"");
+    });
+    MCGuiWait(@"the stand-in agy ended", 15, ^BOOL { return agyTerm.atPrompt && !agyTerm.runsAntigravity; });
+    MCGuiStep(@"an agy whose conversation is not recorded starts", ^{
+        GCHECK(RowWith(Panel(a), @"Fix the build") >= 0);   // it ran in this window: it stays
+        [agyTerm runCommand:[NSString stringWithFormat:@"%@ two none Unrecorded talk", agyBin]];
+    });
+    MCGuiWait(@"a row from the process and the terminal alone", 20, ^BOOL {
+        return RowWith(Panel(a), @"R ") >= 0 && RowWith(Panel(a), @"Unrecorded talk") >= 0;
+    });
+    MCGuiStep(@"it says it runs in a terminal with no session found, and shows its terminal", ^{
+        MCAgentsPanel *p = Panel(a);
+        NSArray<NSString *> *rows = [p rowDescriptions];
+        MCGuiNote(@"rows: %@ summary: %@", rows, p.summaryText);
+        GCHECK_EQ_STR(rows[(NSUInteger)MAX(0, RowWith(p, @"R "))],
+                      @"R running Unrecorded talk | running \u00B7 Antigravity \u00B7 in a terminal, no session found");
+        GCHECK(p.model.running.count == 1 && p.model.running.firstObject.terminal == agyTerm &&
+               p.model.running.firstObject.pid == agyTerm.foregroundPid);
+        NSMenu *m = [p menuForRow:RowWith(p, @"R ")];
+        NSMenuItem *show = [m itemWithTitle:@"Show Terminal"];
+        GCHECK(show != nil && show.enabled);
+        [p activateRow:RowWith(p, @"R ")];
+        MCGuiWriteFile([gates stringByAppendingPathComponent:@"two"], @"");
+    });
+    MCGuiWait(@"it ended, and its row went", 15, ^BOOL {
+        return !agyTerm.runsAntigravity && RowWith(Panel(a), @"R ") < 0;
+    });
+    MCGuiStep(@"the hooks' offer as it was", ^{ MCInstallBarSetMuted(MCAntigravityHooksOfferKey, offerWasMuted); });
+
     // Open in Conversation, for the harness's own sessions only: the
     // stand-in agent of the acp suite (fake_acp.py) goes back to it.
     __block NSString *talk = nil;

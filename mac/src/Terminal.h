@@ -125,6 +125,10 @@ extern NSNotificationName const MCTerminalAntigravityDidStartNotification;
 // typed into its prompt. Both also take the program agent.command names
 // while its harness is theirs.
 @property(nonatomic, readonly) BOOL runsAntigravity;
+// The process holding the terminal's foreground when it is not the shell
+// (its process group's leader: the agent itself when run from the prompt);
+// 0 when the shell has it, or the shell is on another machine.
+@property(nonatomic, readonly) pid_t foregroundPid;
 // When the user last typed or pasted into it (MCTerminalUserDidType), in
 // NSDate's reference seconds; 0 when never.
 @property(nonatomic, readonly) NSTimeInterval lastTypedAt;
@@ -133,7 +137,11 @@ extern NSNotificationName const MCTerminalAntigravityDidStartNotification;
 // it as MUTIBLE_TERMINAL_ID, with MUTIBLE_PID (this process), so a Claude
 // Code hook can say which terminal it ran in (`mutible notify --from-hook`).
 @property(nonatomic, readonly) NSInteger terminalID;
-- (void)setDirectory:(NSString *)dir;   // sync cwd when the open folder changes
+// The window's folder changed: an idle shell at its prompt is moved there
+// (` cd`), and reports its new folder itself; `directory` stays the shell's
+// own folder until it does (a busy shell is not moved). With no shell yet,
+// the next one starts there.
+- (void)setDirectory:(NSString *)dir;
 - (void)focusInput;                     // the input line, or the grid when shown
 - (BOOL)hasFocus;                       // the keyboard is somewhere in this terminal
 

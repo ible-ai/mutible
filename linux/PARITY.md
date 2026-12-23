@@ -1576,6 +1576,32 @@ its server comes first here (2.0).
   JSON file, not the defaults database; the suite drives a drop through
   `takePaths`, the function the drop target calls, not a real drag.
 
+- [ ] **3.13 Agents running in the window's terminals.** Added to the Mac
+  on 2026-12-22, after the owner ran agy in a terminal whose shell sat in
+  `/` while the window was on another folder: agy recorded `file:///` as
+  its workspace and the Agents panel listed nothing for it. The owner's
+  rule: "regardless of how the spec came to be, we should be able to show
+  what is running." Every agent (Claude Code, agy) running in one of the
+  window's terminals gets a row: its session's, found from the process
+  (`AgentIndex::claudeSessionFile` and `claudeSessionOfProcess` for Claude
+  Code's `sessions/<pid>.json`; `AntigravitySessions::
+  conversationsInOpenFiles` over the files agy holds open, which on Linux
+  are `/proc/<pid>/fd`'s links) and pinned in the index whatever folder it
+  recorded (`AgentIndex::Index::setPinned`, kept for the window's life);
+  or, when none matches, a row from the process and the terminal alone
+  (`AgentView::unlisted`, `runningName`, `runningDetail`: its name from the
+  terminal's title, its state from the tab's dot, a click shows the
+  terminal). The core is shared; Linux needs `AgentModel` to ask its
+  terminals (the foreground process, as `Terminal` knows it for the
+  attention board) every 2 s and the panel's running rows. Mac:
+  `mac/src/AgentModel.mm` (`lookAtTerminals:`, `findSessionsOf:`),
+  `AgentsPanel.mm` (`MCAgentRunning`), and the `agents` suite's steps "a
+  terminal whose shell is outside the window's folder runs agy…". The
+  terminal's folder is already right on Linux: `Terminal::directory()`
+  reads VTE's OSC 7, then `/proc/<pid>/cwd`, and a folder change types no
+  `cd` into existing terminals (the Mac's record went wrong there, fixed
+  the same day).
+
 ### Stage 4: documents and layout, 5,000 to 7,000 lines
 
 These may run in parallel.

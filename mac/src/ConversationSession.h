@@ -95,7 +95,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)close;
 
 // For the GUI checks: the process's id (0 when none has started) and
-// whether it runs.
+// whether it runs (a process whose exit has not been handled yet counts:
+// the pane shows Start and why at once).
 @property(nonatomic, readonly) pid_t pid;
 @property(nonatomic, readonly) BOOL processRunning;
 // The shell line the last start ran, "" before any.

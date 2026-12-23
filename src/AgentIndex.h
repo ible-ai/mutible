@@ -34,6 +34,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -145,6 +146,18 @@ public:
     void setFolder(const std::string &folder);
     const std::string &folder() const { return folder_; }
 
+    // Sessions running in the window's own terminals, by session id (a
+    // catalogued session's own id, or a Claude Code session's id, which
+    // names its transcript): listed whatever folder they worked in, with
+    // their subagents, and even while the folder is "" (the root or the
+    // home folder, where nothing else is indexed). The owner's rule
+    // (2026-12-22): what runs in the window is shown, whatever folder its
+    // agent recorded. Kept across setFolder. An id added makes a session
+    // decided out of the folder be read again; one taken away starts the
+    // index afresh.
+    void setPinned(const std::set<std::string> &sessionIds);
+    const std::set<std::string> &pinned() const { return pinned_; }
+
     // Reads what changed. True when anything a row shows changed (a session
     // came, went or grew, or a meta file changed). A missing projects folder
     // is an empty index, not an error.
@@ -180,8 +193,10 @@ private:
     std::string folder_, folderReal_;
     std::map<std::string, std::unique_ptr<File>> files_;   // by transcript path
     std::map<std::string, std::string> realCache_;
+    std::set<std::string> pinned_;
 
     bool inFolder(const std::string &cwd);
+    bool isPinned(const File &f) const;
     bool readFile(File &f, const AgentTranscript::Stat &st, RefreshStats &rs);
     bool readMeta(File &f);
     void applyCatalog(File &f, const CatalogEntry &c);
@@ -195,6 +210,14 @@ private:
 // activity first, as rows() orders one index's.
 std::vector<Index::Row> mergeRows(const std::vector<Index::Row> &a,
                                   const std::vector<Index::Row> &b);
+
+// The session a Claude Code process is in, from the file it keeps while it
+// runs, <claude config>/sessions/<pid>.json ({"pid", "sessionId", "cwd",
+// ...}, Claude Code 2.1): its sessionId, which names its transcript; "" when
+// the file is not JSON, names another pid, or the id could leave a folder.
+std::string claudeSessionOfProcess(const std::string &json, int pid);
+// That file for `pid`, beside the projects folder: <projectsDir>/../sessions/<pid>.json.
+std::string claudeSessionFile(const std::string &projectsDir, int pid);
 
 // The groups' order and names, for the panel.
 const char *placeName(Place p);    // "In the folder", "In its worktree", "Outside the folder"

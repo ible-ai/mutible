@@ -190,6 +190,9 @@ struct Index::File {
     std::map<std::string, size_t> fileIndex;               // path -> files[]
     std::vector<std::pair<std::string, size_t>> pending;   // file tool calls awaiting results
     bool catalogued = false;    // listed by Options::catalog
+    // The session ids that pin it (Index::setPinned): its own and, for a
+    // subagent, the session that started it.
+    std::vector<std::string> pinIds;
     std::string catalogKey;     // what of its entry a row shows, to see it change
 
     void resetContent() {
@@ -218,6 +221,54 @@ void Index::setFolder(const std::string &folder) {
     folderReal_ = fs_.realpath ? normalizePath(fs_.realpath(f)) : f;
     files_.clear();
     realCache_.clear();
+}
+
+bool Index::isPinned(const File &f) const {
+    for (const std::string &id : f.pinIds)
+        if (!id.empty() && pinned_.count(id)) return true;
+    return false;
+}
+
+void Index::setPinned(const std::set<std::string> &sessionIds) {
+    if (sessionIds == pinned_) return;
+    bool removed = false;
+    for (const std::string &id : pinned_)
+        if (!sessionIds.count(id)) { removed = true; break; }
+    pinned_ = sessionIds;
+    if (removed) {
+        // A session listed only for its pin may have to go: start afresh.
+        files_.clear();
+        return;
+    }
+    // One decided out of the folder and pinned now is read from the start.
+    for (auto &kv : files_) {
+        File &f = *kv.second;
+        if (f.decision != File::Decision::Out || !isPinned(f)) continue;
+        const std::string path = f.tail.path;
+        f.resetContent();
+        f.tail = AgentTranscript::Tail();
+        f.tail.path = path;
+        f.seen = Stat();
+    }
+}
+
+// The session id a Claude Code transcript's path names: <id>.jsonl, or
+// <id>/subagents/agent-<x>.jsonl for its subagents.
+static std::vector<std::string> claudePinIds(const std::string &path, bool sub) {
+    std::string p = path;
+    size_t slash = p.rfind('/');
+    if (!sub) {
+        std::string name = slash == std::string::npos ? p : p.substr(slash + 1);
+        if (name.size() > 6 && name.compare(name.size() - 6, 6, ".jsonl") == 0)
+            return {name.substr(0, name.size() - 6)};
+        return {};
+    }
+    // .../<id>/subagents/agent-x.jsonl
+    for (int up = 0; up < 2 && slash != std::string::npos; up++) {
+        p.resize(slash);
+        slash = p.rfind('/');
+    }
+    return {slash == std::string::npos ? p : p.substr(slash + 1)};
 }
 
 bool Index::inFolder(const std::string &cwd) {
@@ -271,6 +322,7 @@ void Index::applyCatalog(File &f, const CatalogEntry &c) {
     Session &s = f.s;
     f.catalogued = true;
     f.subagent = !c.parentId.empty();
+    f.pinIds = {c.sessionId, c.parentId};
     // As Claude Code's: a subagent carries its parent's session id, and
     // its own as the agent id.
     s.sessionId = f.subagent ? c.parentId : c.sessionId;
@@ -278,7 +330,7 @@ void Index::applyCatalog(File &f, const CatalogEntry &c) {
     std::string in;
     for (const std::string &folder : c.folders)
         if (!folder.empty() && inFolder(folder)) { in = normalizePath(folder); break; }
-    f.decision = in.empty() ? File::Decision::Out : File::Decision::In;
+    f.decision = in.empty() && !isPinned(f) ? File::Decision::Out : File::Decision::In;
     s.cwd = !in.empty() ? in : c.folders.empty() ? "" : normalizePath(c.folders.front());
     if (!c.title.empty()) s.title = describePrompt(c.title, 200);
     if (s.firstPrompt.empty() && !c.preview.empty()) s.firstPrompt = describePrompt(c.preview, 80);
@@ -314,7 +366,8 @@ bool Index::readFile(File &f, const Stat &st, RefreshStats &rs) {
             if (s.cwd.empty() && !l.cwd.empty()) {
                 s.cwd = normalizePath(l.cwd);
                 if (f.decision == File::Decision::Unknown) {
-                    bool in = inFolder(s.cwd) || (!s.worktreePath.empty() && inFolder(s.worktreePath));
+                    bool in = isPinned(f) || inFolder(s.cwd) ||
+                              (!s.worktreePath.empty() && inFolder(s.worktreePath));
                     f.decision = in ? File::Decision::In : File::Decision::Out;
                     if (!in) return false;   // never read further
                 }
@@ -424,9 +477,16 @@ bool Index::refresh(RefreshStats *stats) {
             f->subagent = sub;
             f->s.transcript = path;
             f->s.metaPath = metaPath;
+            if (!entry) f->pinIds = claudePinIds(path, sub);
             it = files_.emplace(path, std::move(f)).first;
         }
         File &f = *it->second;
+        if (!entry && folder_.empty() && !isPinned(f)) {
+            // Only the pinned are listed with no folder: the rest are never read.
+            f.seen = st;
+            f.decision = File::Decision::Out;
+            return;
+        }
         if (entry) {
             // Its folder is the list's to say, on every refresh: one that
             // left the folder is dropped, one that came is read from 0.
@@ -493,10 +553,11 @@ bool Index::refresh(RefreshStats *stats) {
         if (isIn && (grew || metaChanged || !wasIn || f.s.written != written)) changed = true;
         if (wasIn && !isIn) changed = true;
     };
-    if (!folder_.empty() && opt_.catalog) {
+    const bool any = !folder_.empty() || !pinned_.empty();
+    if (any && opt_.catalog) {
         for (const CatalogEntry &c : opt_.catalog())
             if (!c.transcript.empty()) visit(c.transcript, !c.parentId.empty(), "", &c);
-    } else if (!folder_.empty() && !opt_.projectsDir.empty()) {
+    } else if (any && !opt_.projectsDir.empty()) {
         for (const std::string &proj : fs_.list(opt_.projectsDir)) {
             const std::string dir = joinPath(opt_.projectsDir, proj);
             for (const std::string &name : fs_.list(dir)) {
@@ -698,6 +759,27 @@ size_t Index::memoryEstimate() const {
         for (auto &p : f.pending) n += heap(p.first);
     }
     return n;
+}
+
+// ============================================== a Claude Code process's session
+std::string claudeSessionOfProcess(const std::string &json, int pid) {
+    Json j;
+    if (!Json::parse(json, j) || !j.isObject()) return "";
+    if (j["pid"].isNumber() && j["pid"].asInt() != (int64_t)pid) return "";
+    std::string id = j["sessionId"].asString();
+    if (id.empty() || id == "." || id == ".." || id.find('/') != std::string::npos ||
+        id.find('\0') != std::string::npos)
+        return "";
+    return id;
+}
+
+std::string claudeSessionFile(const std::string &projectsDir, int pid) {
+    std::string dir = normalizePath(projectsDir);
+    size_t slash = dir.rfind('/');
+    std::string parent = slash == std::string::npos ? std::string(".")
+                         : slash == 0               ? std::string("/")
+                                                    : dir.substr(0, slash);
+    return joinPath(joinPath(parent, "sessions"), std::to_string(pid) + ".json");
 }
 
 // =============================================================== worktrees
