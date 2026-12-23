@@ -100,19 +100,20 @@ a trap.
   `settings:*` count of keys in the default settings file.
 - `make test-asan` (ASan and UBSan, the `fuzz:*` groups, `MC_FUZZ_SCALE`) and
   `make test-tsan` (ThreadSanitizer, `tests/tsan.supp`): `docs/notes/build.md`.
-- **Since 2026-12-01 the gate is this Mac, overnight** (`docs/ci.md`, top):
-  GitHub stopped running the account's Actions ("owner marked spammy"),
-  and main no longer requires CI passed. launchd runs
+- **GitHub's CI is the gate again since 2026-12-22** (`docs/ci.md`, top).
+  From 2026-12-01 to 12-11 GitHub flagged the account ("owner marked
+  spammy"): no Actions, and the repo, its downloads and the tap hidden
+  from the public. The flag was lifted on 2026-12-11 (Actions ran again
+  from 22:05 UTC), and main's branch protection requires **CI passed**
+  again since 2026-12-22. The Mac's overnight run stays as an extra
+  check, for the GUI checks on real hardware: launchd runs
   `scripts/ci-nightly-mac.sh` every half hour, 00:00 to 05:30 (`ci-local.sh --gui` in full on
   main and each open PR head, in `~/.cache/mutible-nightly/tree`, only
   while nobody has touched the Mac for 10 minutes), posts **local CI
   (Mac)** on each commit, and writes `~/.cache/mutible-nightly/runs/summary.txt`;
-  read it first in a session. A PR merges once `ci-local.sh --quick`
-  and the suites it touches pass here, or once the night's run is green
-  on its head; release after the night's run passed on main's tree
-  (else release.sh runs the GUI checks, which take the keyboard: ask).
-  What follows describes GitHub's CI as it ran until then, kept for
-  if it runs again.
+  read it first in a session. A PR merges once CI passed is green on its
+  head; release after the night's run passed on main's tree (else
+  release.sh runs the GUI checks, which take the keyboard: ask).
 - CI (`.github/workflows/ci.yml`, six jobs: macOS, GTK4, sanitizers, tsan,
   Android debug plus Kotlin checks, Android release; **Android is frozen**
   since 2026-11-17: its jobs run only when CI is started by hand, CI passed
@@ -168,18 +169,17 @@ a trap.
   publishes it on the Homebrew tap repo, bumps the cask's version and sha256,
   then tags `v1.2.0` and pushes `main` with the tag, runs the PPA upload
   (skipped when no key is configured), and last
-  `scripts/codeberg-publish.sh`: **since 2026-12-01 GitHub hides ible-ai
-  from the public** (every GitHub download and the GitHub tap answer 404),
-  so people install from the Codeberg tap, whose zip is on mut.ible.ai, a
-  Cloudflare Pages site whose files are not in this repo. That script
+  `scripts/codeberg-publish.sh`, which publishes the mirror: the Codeberg
+  tap, whose zip is on mut.ible.ai, a Cloudflare Pages site whose files
+  are not in this repo (public installs went that way while GitHub hid
+  ible-ai, 2026-12-01 to 12-11; both taps work now). That script
   pushes to Codeberg, deploys the zip with wrangler as `CF_TOKEN` (not
   `CLOUDFLARE_API_TOKEN`), and bumps the Codeberg tap. **Before changing
   the website or the downloads, read "The website" in
   `docs/notes/release.md`**: a deploy replaces the whole site. The version on the command line is
   the only place a version is typed; never edit it by hand. Then `brew update
   && brew upgrade --cask ible-ai/tap/mutible` so the user's own copy has
-  it (while it is tapped from GitHub, the download 404s: put the zip from
-  `gh release download` in brew's cache first, `docs/notes/release.md`); they run mutible from Homebrew and expect a finished, user-visible Mac
+  it; they run mutible from Homebrew and expect a finished, user-visible Mac
   change to reach it.
 - Linux-only releases (`scripts/release.sh --linux`), the PPA (`scripts/ppa.sh`,
   `scripts/ppa-wait.sh`, the keys) and distribution (the tap, the APK key,

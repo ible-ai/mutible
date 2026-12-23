@@ -1,12 +1,21 @@
 # CI: what runs, how a failure reads, and keeping main green
 
-## Since 2026-12-01: the checks run on the Mac, overnight
+## GitHub's CI is the gate again (2026-12-22)
 
 GitHub stopped running the account's Actions on 2026-11-28 (every job of
 the Release 1.6.28 run was cancelled with "owner marked spammy"), and the
-owner chose to drop the requirement rather than wait: main's branch
-protection no longer requires **CI passed**, and the checks run on this
-Mac instead.
+owner chose to drop the requirement rather than wait: from 2026-12-01
+main's branch protection required no check, and the checks ran on this
+Mac instead. The flag was lifted on 2026-12-11 (no run from 12-02 to
+12-10; runs again from 12-11 22:05 UTC; no note from GitHub was found,
+and the owner's support ticket's reply would be in their email). The
+macOS job then ran past its limit until PR #462 (2026-12-22) split its
+GUI checks in three by time; once it was green, main's branch protection
+required **CI passed** again (2026-12-22), and the rest of this file
+from "CI is `.github/workflows/ci.yml`" on is in force. The Mac's
+overnight run below stays as an extra check: it runs the full GUI checks
+on real hardware and posts **local CI (Mac)**, and release.sh skips its
+own GUI checks for a tree it passed.
 
 - **Every half hour from 00:00 to 05:30** launchd tries `scripts/ci-nightly-mac.sh`
   (installed by `scripts/ci-nightly-install-mac.sh`, label
@@ -47,20 +56,18 @@ Mac instead.
 - **Not run**: the GTK GUI checks and the Android builds (Docker and a
   JDK; Docker is never started unattended on this Mac). The GTK GUI
   checks run on the ThinkPad or by Docker when asked (docs/notes/verification.md).
-- **Merging**: a pull request merges once `scripts/ci-local.sh --quick`
-  and the GUI suites it touches pass here, or once the night's run has
-  posted local CI (Mac) green on its head. Main red in the morning's
-  summary: its fix goes first. **Releasing**: after the night's run passed
+- **Merging**: a pull request merges once **CI passed** is green on its
+  head (it did not while GitHub ran nothing, 2026-12-01 to 12-21: then
+  `scripts/ci-local.sh --quick` and the GUI suites it touched, or the
+  night's run). Main red in the morning's summary: its fix goes first. **Releasing**: after the night's run passed
   on main's tree, or release.sh runs the GUI checks itself (they take the
   keyboard: ask first).
-- **While the account is flagged**, GitHub's lists of pull requests come
+- **While the account was flagged**, GitHub's lists of pull requests come
   back empty: `gh pr list`, `gh search prs` and GraphQL's `pullRequests`
   find none open (found 2026-12-03; the nightly runs before that ran main
   alone). `gh api "repos/ible-ai/mutible/pulls?state=open"`, `gh pr view
   N` and `refs/pull/N/head` still work, so a script lists pull requests by
   the REST call.
-- `.github/workflows/` is kept as it was, for if GitHub runs the account's
-  jobs again; the sections below describe it.
 
 Try the plumbing without the GUI checks: `scripts/ci-nightly-mac.sh --now
 --quick --main-only` (about 10 minutes from a fresh worktree).
@@ -634,9 +641,9 @@ the settings file (docs/notes/verification.md, "What a suite leaves").
 
 ## Branch protection (on since 2026-11-14)
 
-**Since 2026-12-01 no status check is required** (see the top: GitHub
-stopped running the jobs); force pushes and deletions are still refused.
-As it stood until then:
+From 2026-12-01 to 2026-12-22 no status check was required (see the
+top: GitHub stopped running the jobs); since 2026-12-22 it is again as
+below.
 
 The owner turned on classic branch protection for `main`:
 
