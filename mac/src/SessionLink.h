@@ -511,6 +511,9 @@ struct MCHostSave {
 @property(nonatomic, readonly) MCSessionLinkRef *link;
 // Whether it is open on its host now (not detached, closed or lost).
 @property(nonatomic, readonly) BOOL open;
+// The tab closes: the document closes on the host (Client::close), its
+// unsaved text let go of; dealloc closes it too. Once only.
+- (void)close;
 // The window closes and detaches: the host keeps the document, its text and
 // history (Client::detach); closing the tab then closes nothing there.
 - (void)detach;

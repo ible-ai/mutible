@@ -1041,6 +1041,13 @@ static const NSUInteger kCatchUpFrom = 1 << 15;
         }
         [t.latex removeFromSuperview];
         [self closePageOf:t];
+        // Its document closes on the session's host now, not when the tab
+        // is let go of: a tab still held at the end of this turn (an
+        // autorelease pool, a block) let go after its window over SSH
+        // closed sent nothing, and the lasting host there kept the
+        // document unsaved, so it never idled out (2026-12-22: remote_ssh
+        // left one a run).
+        [t.session close];
     }
     // The window shows the tab used most recently next, and closes a split
     // group left without tabs (Model::Window::close).

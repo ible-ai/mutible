@@ -185,7 +185,9 @@
 //     host's notices.
 //   - The window closes: its relay ends, and the lasting host, its
 //     terminal and document closed with the window, ends after its idle
-//     time (MUTIBLE_HOST_IDLE_MINUTES, a few seconds here).
+//     time (MUTIBLE_HOST_IDLE_MINUTES, a few seconds here); at the end every
+//     lasting host the suite started has ended by itself, none left to
+//     outlive the run (MCGuiProcessesOnTheirOwn).
 #import <Carbon/Carbon.h>
 #import "Harness.h"
 #import "EditorController.h"
@@ -3219,5 +3221,18 @@ MC_GUI_SUITE(remote_ssh) {
         MCSetEnv("MUTIBLE_SSH", nullptr);
         MCSetEnv("MUTIBLE_HOST_IDLE_MINUTES", nullptr);
         MCSetEnv("MUTIBLE_TECTONIC", nullptr);
+    });
+    // Every lasting host the suite started (one a folder, started detached
+    // by `--stdio`) ends by itself after its idle time, its windows closed
+    // with nothing left unsaved or running there. One that stays would
+    // outlive the run: remote-tex-none's kept main.tex unsaved, its tab
+    // closed in the same turn as its window, and 32 of them were found on
+    // 2026-12-22.
+    MCGuiWait(@"the lasting hosts ended by themselves", 20, ^BOOL { return MCGuiProcessesOnTheirOwn().count == 0; });
+    MCGuiStep(@"none stays", ^{
+        NSDictionary<NSNumber *, NSString *> *left = MCGuiProcessesOnTheirOwn();
+        for (NSNumber *pid in left) MCGuiNote(@"still running: %@ %@", pid, left[pid]);
+        GCHECK(left.count == 0);
+        MCGuiEndProcessesOnTheirOwn();
     });
 }

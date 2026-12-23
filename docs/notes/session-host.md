@@ -17,7 +17,12 @@ before the setting changed keeps the way it was opened until it closes.
 
 - `MCTab session` (an `MCSessionDoc`) is made by `MCTab setSourceText:`
   the first time the tab's text is set with the setting on, and closed
-  with the tab (`dealloc`).
+  with the tab: by `closeTab:prompt:` when the tab goes (2026-12-22), and
+  by `dealloc` too. Only dealloc, until then: a tab still held when its
+  window over SSH closed in the same turn sent its DocClose on a link
+  already let go of, and the lasting host there kept the document unsaved
+  and never idled out (remote_ssh's LaTeX window, one host left a run;
+  verification.md's traps).
 - **The storage's edits.** `MCSourceStorage willReplaceCharacters` is
   called before each character replacement, while the store still holds
   the old text. `EditorController+Session.mm` installs it once
