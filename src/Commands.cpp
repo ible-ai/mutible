@@ -349,6 +349,16 @@ const std::vector<Command>& all() {
         // before that, too.
         {"workbench.action.newWindow", "New Window", "File", "shift+cmd+n alt+cmd+n", NT,
          "newWindow:", 0, 0, nullptr},
+        // A window of one pane, as the Dock icon's menu opens them (the
+        // owner, 2026-12-23); no keys.
+        {"mutible.newTerminalWindow", "New Terminal Window", "File", "", A, "newTerminalWindow:",
+         0, 0, nullptr},
+        {"mutible.newBrowserWindow", "New Browser Window", "File", "", A, "newBrowserWindow:", 0,
+         0, nullptr},
+        {"mutible.newFileExplorerWindow", "New File Explorer Window", "File", "", A,
+         "newFileExplorerWindow:", 0, 0, nullptr},
+        {"mutible.agentsDashboard", "Agents Dashboard", "File", "", A, "showAgentsDashboard:", 0,
+         0, nullptr},
         {"workbench.action.files.openFolder", "Open Folder…", "File", "cmd+o", A, "openFolder:",
          0, 0, nullptr},
         {"workbench.action.files.save", "Save", "File", "cmd+s", A, "saveCurrentFile:", 0, 0,

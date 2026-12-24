@@ -398,6 +398,8 @@ static NSString *const kKeepUnsavedDetail = @"Keep Unsaved leaves your changes u
 // unsaved changes), else a kept tab just right of the one on show. The file
 // in the tab that was on show stays as it was, unsaved changes and all.
 - (void)openFileAtPath:(NSString *)path from:(EditorTabs::OpenFrom)from {
+    // A window of one pane opens no file of its own (EditorController+PaneWindow.mm).
+    if ([self paneWindowRoutesFile:path line:0]) return;
     // A web bookmark loads in the browser instead (+Bookmarks); an open that
     // keeps a tab gives the page the keyboard.
     if (path && [self openBookmarkAtPath:path focusPage:![self opensInPreview:from]]) return;

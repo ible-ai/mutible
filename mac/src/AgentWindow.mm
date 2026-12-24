@@ -61,11 +61,21 @@ static NSString *Resolved(NSString *path) {
 
 - (MCAgentModel *)model {
     if (!_model) {
-        _model = [[MCAgentModel alloc] initWithFolder:_root];
+        _model = _everyFolder ? [[MCAgentModel alloc] initEveryFolder]
+                              : [[MCAgentModel alloc] initWithFolder:_root];
         __weak id<MCAgentWorkHost> weakHost = _host;
+        const BOOL every = _everyFolder;
         _model.terminals = ^NSArray<TerminalView *> * {
             id<MCAgentWorkHost> host = weakHost;
-            return host ? [host controlTerminals] : @[];
+            if (!host) return @[];
+            if (!every) return [host controlTerminals];
+            // The dashboard: the agents in every window's terminals.
+            NSMutableArray<TerminalView *> *all = [NSMutableArray array];
+            id app = NSApp.delegate;
+            if ([app conformsToProtocol:@protocol(MCControlAppHost)])
+                for (EditorController *c in [(id<MCControlAppHost>)app controlControllers])
+                    [all addObjectsFromArray:[(id<MCAgentWorkHost>)c controlTerminals]];
+            return all;
         };
         [_model refresh];   // with the terminals' agents
         __weak MCAgentWindow *weakSelf = self;
@@ -116,7 +126,7 @@ static NSString *Resolved(NSString *path) {
 
 - (void)setRoot:(NSString *)root {
     _root = [root copy];
-    if (_model) _model.folder = root;
+    if (_model && !_model.everyFolder) _model.folder = root;
 }
 
 - (void)windowBecameKey {

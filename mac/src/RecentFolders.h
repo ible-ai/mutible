@@ -9,8 +9,8 @@
 // the list the Dock shows when its icon is right-clicked, mutible running
 // or not (Info.plist claims public.folder, so it takes folders; nothing else
 // of NSDocumentController is used). A folder chosen there arrives as an odoc
-// event at application:openURLs:. The Dock's own menu adds New Window and
-// Open Folder… (MCDockMenu).
+// event at application:openURLs:. The Dock's own menu adds New Window, the
+// windows of one pane, and Open Folder… (MCDockMenu).
 #import <Cocoa/Cocoa.h>
 
 extern NSNotificationName const MCRecentFoldersDidChangeNotification;
@@ -24,8 +24,10 @@ void MCClearRecentFolders(void);
 // At launch: when the Dock's list is empty (the first launch of a mutible
 // that keeps one), give it the stored folders, oldest first.
 void MCSeedDockRecentFolders(void);
-// The Dock icon's own items: New Window (newWindow:) and Open Folder…
-// (openFolderInNewWindow:), sent to target.
+// The Dock icon's own items: New Window (newWindow:), the windows of one
+// pane (newTerminalWindow:, newBrowserWindow:, newFileExplorerWindow:,
+// showAgentsDashboard:), and Open Folder… (openFolderInNewWindow:), sent to
+// target.
 NSMenu *MCDockMenu(id target);
 // Set by the GUI checks: the folder the Dock's Open Folder… takes, in place
 // of the folder picker (defined in main.mm).

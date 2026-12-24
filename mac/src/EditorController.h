@@ -24,11 +24,44 @@
 - (instancetype)initWithRootPath:(NSString *)path listTree:(BOOL)list;
 // A window with no folder (New Window; EditorController+EmptyWindow.mm).
 - (instancetype)initWithoutFolder;
+// A window of one pane (the Dock menu's; EditorController+PaneWindow.mm),
+// an MCPaneWindowKind.
+- (instancetype)initPaneWindow:(NSInteger)kind;
 - (void)undo:(id)sender;             // Cmd+Z; the text view handles its own
 - (void)redo:(id)sender;              // Shift+Cmd+Z
 // Commands still running in this window's terminals (empty when every shell
 // is idle), for the question asked before quitting.
 - (NSArray<NSString *> *)runningTerminalCommands;
+@end
+
+// EditorController+PaneWindow.mm: a window that shows one pane alone, from
+// the Dock icon's menu (the owner, 2026-12-23): a terminal, the file
+// explorer on the home folder, or the agents dashboard (every agent, every
+// folder). It stands on the home folder with no folder of its own, as New
+// Window's does (hasNoFolder), and opens files in other windows.
+typedef NS_ENUM(NSInteger, MCPaneWindowKind) {
+    MCPaneWindowNone = 0,
+    MCPaneWindowTerminal,
+    MCPaneWindowExplorer,
+    MCPaneWindowAgents,
+};
+// "terminal", "explorer", "agents" (TabSessions::Window::pane), "" for none.
+NSString *MCPaneWindowKindName(MCPaneWindowKind kind);
+MCPaneWindowKind MCPaneWindowKindNamed(NSString *name);
+
+// What a pane window asks of the app (AppDelegate): a file it opens goes
+// to a window whose folder holds it, else to a window of its own on the
+// file's folder, as the tree's Open in New Window opens one; a folder to
+// its own window; a web address to the browser window.
+@protocol MCPaneWindowAppHost <NSObject>
+- (void)paneWindowOpensFile:(NSString *)path line:(NSInteger)line;
+- (void)paneWindowOpensFolder:(NSString *)path;
+- (void)paneWindowOpensWebAddress:(NSString *)url;
+@end
+
+@interface EditorController (PaneWindow)
+@property(nonatomic, readonly) MCPaneWindowKind paneWindowKind;
+@property(nonatomic, readonly) BOOL isPaneWindow;
 @end
 
 // EditorController+EmptyWindow.mm: a window with no folder chosen, as New
@@ -507,6 +540,10 @@
 // The window on the bookmark folder (browser.bookmarks, ~/Bookmarks), where
 // `mutible https://...` and bookmarks opened from Finder go.
 @property(nonatomic, readonly) BOOL isBrowserWindow;
+// The Dock menu's New Browser Window, in the browser window: a new tab, the
+// keyboard in its address bar, the page over the editor's side while no
+// file is open.
+- (void)openBrowserTabInBrowserWindow;
 // Each http or https address in a browser tab of this window's pane (shown,
 // in the browser window over the editor's side while no file is open);
 // `focus` gives the first page the keyboard. While browser.open-in names

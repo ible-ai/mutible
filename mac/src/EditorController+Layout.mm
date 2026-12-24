@@ -316,7 +316,10 @@
     // A window with no folder (New Window) lists, watches and brings back
     // nothing of the home folder it stands on (EditorController+EmptyWindow.mm).
     const BOOL folder = !self.hasNoFolder;
-    if (!remote && folder) [self startWatching:_root.path];   // live tree updates
+    // The file explorer window (EditorController+PaneWindow.mm) has none of
+    // its own either, but its tree follows the home folder it lists.
+    if (!remote && (folder || self.paneWindowKind == MCPaneWindowExplorer))
+        [self startWatching:_root.path];   // live tree updates
     [self ensureGitPanel];             // autofetch, before the panel is shown
     [self ensureTestGutter];           // the ▶ beside each test
     [self ensureLineHistory];          // who last changed each line
@@ -331,6 +334,7 @@
     [self finishRestoringWindow];      // a window brought back: its tree and keyboard
     [self finishSessionAttach];        // the host's tab on show, and its terminals
     [self holdSessionSaves:NO];
+    [self paneWindowSetUp];            // a window of one pane: that pane alone
     [[NSNotificationCenter defaultCenter] addObserver:self
         selector:@selector(backupsAppWillTerminate:)
             name:NSApplicationWillTerminateNotification object:nil];
@@ -699,8 +703,11 @@ static const CGFloat kSideSnapDistance = 16;   // bar this close to a side hides
         CGFloat barY = topShown ? termH - kDragBarHeight / 2
                                 : Hrest - kDragBarHeight;
         self.termDivider.frame = NSMakeRect(0, barY, W, kDragBarHeight);
-        // A maximized terminal has no bar to drag back down.
-        self.termDivider.hidden = !showTerm || _maximizedPane != MCPaneNone;
+        // A maximized terminal has no bar to drag back down, nor the
+        // terminal window's (EditorController+PaneWindow.mm), which is all
+        // terminal.
+        self.termDivider.hidden = !showTerm || _maximizedPane != MCPaneNone ||
+                                  (self.paneWindowKind == MCPaneWindowTerminal && !topShown);
     }
     // Views added later (the browser, a PDF view) would otherwise sit on top
     // of the bars and swallow the clicks meant for them. The terminal's bar
@@ -940,6 +947,7 @@ static const CGFloat kDividerGrabSlop = 5;
 // view is in every pane's responder chain, so Cmd+B reached it, not this,
 // from everywhere in the window and did nothing.
 - (void)toggleSidebarVisibility:(id)sender {
+    if ([self paneWindowKeepsSidebar]) return;   // the explorer's or the dashboard's: all there is
     NSView *sidebar = self.splitView.subviews.firstObject;
     const BOOL shown = !self.sidebarCollapsed && sidebar.frame.size.width >= 1;
     if (shown) {
@@ -1017,6 +1025,7 @@ static const CGFloat kDividerGrabSlop = 5;
 // does (AgentsPanel.h), and gives the tree back when toggled again.
 - (void)toggleAgents:(id)sender {
     (void)sender;
+    if ([self paneWindowKeepsAgents]) return;   // the dashboard keeps its panel
     NSView *from = [self sidebarViewOnShow];
     NSView *to = self.agentsVisible ? self.sidebarScroll : _agents.panel;
     to.frame = from.frame;

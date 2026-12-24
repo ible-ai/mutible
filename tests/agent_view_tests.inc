@@ -111,6 +111,47 @@ static void testAgentView() {
     CHECK(emptyText(false, true, "/h/.claude/projects") ==
           "No agent sessions have worked in this folder.");
 
+    GROUP("agentview:dashboard");
+    {
+        // Counts below 0: a session read only to its first prompt.
+        CHECK(detailLine(RowState::Finished, "3 d", "main", -1, -1) ==
+              "finished \xC2\xB7 3 d \xC2\xB7 main");
+        CHECK(emptyText(false, true, "/h/.claude/projects", "Claude Code", true) ==
+              "No agent sessions are recorded on this Mac.");
+        CHECK(emptyText(true, true, "/h/.claude/projects", "Claude Code", true)
+                  .find("has worked on this Mac.") != std::string::npos);
+        // The folder a session is listed under: its own, a worktree's
+        // repository for a worktree under .claude/worktrees.
+        CHECK(AgentIndex::projectFolder("/u/shop/src") == "/u/shop/src");
+        CHECK(AgentIndex::projectFolder("/u/shop/.claude/worktrees/agent-a1/src") == "/u/shop");
+        CHECK(AgentIndex::projectFolder("/u/shop", "/u/shop/.claude/worktrees/agent-b") == "/u/shop");
+        CHECK(AgentIndex::projectFolder("/u/shop/.claude/worktrees/a/.claude/worktrees/b") == "/u/shop");
+        CHECK(AgentIndex::projectFolder("/u/shop/") == "/u/shop");
+        CHECK(AgentIndex::projectFolder("").empty());
+        std::vector<DashboardSession> s(6);
+        s[0].cwd = "/u/shop"; s[0].lastActivity = 100;
+        s[1].cwd = "/u/blog"; s[1].lastActivity = 500;
+        s[2].cwd = "/u/shop/.claude/worktrees/agent-x"; s[2].lastActivity = 300;
+        s[3].cwd = ""; s[3].lastActivity = 900;   // no folder recorded: last
+        s[4].cwd = "/u/blog"; s[4].lastActivity = 50;
+        s[5].cwd = "/srv/app"; s[5].worktree = ""; s[5].lastActivity = 200;
+        std::vector<FolderGroup> g = groupByFolder(s);
+        CHECK(g.size() == 4);
+        if (g.size() == 4) {
+            CHECK(g[0].folder == "/u/blog" && g[0].sessions == std::vector<size_t>({1, 4}) &&
+                  g[0].newest == 500);
+            CHECK(g[1].folder == "/u/shop" && g[1].sessions == std::vector<size_t>({2, 0}));
+            CHECK(g[2].folder == "/srv/app" && g[2].sessions == std::vector<size_t>({5}));
+            CHECK(g[3].folder.empty() && g[3].sessions == std::vector<size_t>({3}));
+        }
+        CHECK(groupByFolder({}).empty());
+        CHECK(folderTitle("/Users/u/Code/shop", "/Users/u") == "~/Code/shop");
+        CHECK(folderTitle("/Users/u", "/Users/u/") == "~");
+        CHECK(folderTitle("/Users/uu/x", "/Users/u") == "/Users/uu/x");
+        CHECK(folderTitle("/srv/app", "/Users/u") == "/srv/app");
+        CHECK(folderTitle("", "/Users/u") == "No folder recorded");
+    }
+
     GROUP("agentview:worktrees");
     CHECK(worktreeBadge(3, true) == "3 ahead \xC2\xB7 modified");
     CHECK(worktreeBadge(1, false) == "1 ahead");

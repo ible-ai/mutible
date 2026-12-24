@@ -438,6 +438,21 @@ typedef NS_ENUM(NSInteger, MCPane) { MCPaneNone, MCPaneEditor, MCPaneBrowser, MC
 - (void)emptyWindowTakesFolder;       // changeRootTo:, before it moves
 @end
 
+// EditorController+PaneWindow.mm: a window of one pane (the Dock menu's
+// terminal, file explorer and agents dashboard): how it is set up, what it
+// keeps, and what it hands to other windows.
+@interface EditorController (PaneWindowPrivate)
+- (void)paneWindowSetUp;                  // the end of showWindow
+- (BOOL)paneWindowKeepsTerminal;          // toggleTerminal:, in the terminal window
+- (BOOL)paneWindowKeepsAgents;            // toggleAgents:, in the dashboard
+- (BOOL)paneWindowKeepsSidebar;           // Cmd+B, where the sidebar is all there is
+- (BOOL)paneWindowClosesWithTerminals;    // the terminal window's last terminal closed
+- (BOOL)paneWindowRoutesFile:(NSString *)path line:(NSInteger)line;
+- (BOOL)paneWindowRoutesFolder:(NSString *)path;
+- (BOOL)paneWindowRoutesWebAddress:(NSString *)url;
+- (NSString *)paneWindowTitleName;        // "Terminal", "File Explorer", "Agents"
+@end
+
 // EditorController+SidebarIcons.mm: the sidebar's row of panel icons
 // (SidebarIcons.h). Layout makes the host; the panels' toggles show what
 // they put in the sidebar through sidebarShowPanelView: and call

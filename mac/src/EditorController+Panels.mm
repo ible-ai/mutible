@@ -56,6 +56,7 @@
 // The last terminal was closed: the dock goes, and the keyboard goes back to
 // the editor (or the tree, or the browser).
 - (void)terminalPanelEmptied {
+    if ([self paneWindowClosesWithTerminals]) return;   // the terminal window goes with them
     MCTerminalPanel *panel = self.terminalPanel;
     BOOL hadFocus = [self.window.firstResponder isKindOfClass:NSView.class] &&
         [(NSView *)self.window.firstResponder isDescendantOf:panel];
@@ -250,6 +251,7 @@
 }
 
 - (void)toggleTerminal:(id)sender {
+    if ([self paneWindowKeepsTerminal]) return;   // the terminal window is its terminals
     [self makeTerminalPanel];
     // Hidden only by another pane's Maximize Pane: shown, not closed.
     if ([self leaveMaximizedPaneFor:MCPaneTerminal] && self.terminalVisible) {
@@ -281,6 +283,11 @@
         [self openWebAddressFromTerminal:link.target];
         return;
     }
+    // A window of one pane (the terminal window, the dashboard's pages)
+    // opens files and folders in other windows.
+    if (link.isDirectory ? [self paneWindowRoutesFolder:link.target]
+                         : [self paneWindowRoutesFile:link.target line:link.line])
+        return;
     // The terminal spells paths the way the shell does; put one inside the
     // folder back into the tree's own spelling (the root may be /tmp/x while
     // the file resolved to /private/tmp/x/y), so the tree can select it.

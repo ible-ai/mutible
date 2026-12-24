@@ -71,6 +71,16 @@ NSMenu *MCDockMenu(id target) {
     NSMenuItem *window = [menu addItemWithTitle:@"New Window" action:@selector(newWindow:)
                                   keyEquivalent:@""];
     window.target = target;
+    // A window of one pane each (EditorController+PaneWindow.mm), and the
+    // browser window on a new tab (the owner, 2026-12-23).
+    struct { NSString *title; SEL action; } panes[] = {
+        {@"New Terminal Window", @selector(newTerminalWindow:)},
+        {@"New Browser Window", @selector(newBrowserWindow:)},
+        {@"New File Explorer Window", @selector(newFileExplorerWindow:)},
+        {@"Agents Dashboard", @selector(showAgentsDashboard:)},
+    };
+    for (const auto &p : panes)
+        [menu addItemWithTitle:p.title action:p.action keyEquivalent:@""].target = target;
     NSMenuItem *folder = [menu addItemWithTitle:@"Open Folder…"
                                          action:@selector(openFolderInNewWindow:)
                                   keyEquivalent:@""];

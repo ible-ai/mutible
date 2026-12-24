@@ -322,6 +322,29 @@ found through that list.
   through `switchToFolder:`, whose `changeRootTo:` clears the flag
   (`emptyWindowTakesFolder`) before anything notes the folder. The GTK
   port's New Window still opens on the same folder.
+- **Windows of one pane** (2026-12-23, the owner's request for the Dock
+  icon's menu; `EditorController+PaneWindow.mm`, `initPaneWindow:`,
+  `tab-sessions:pane-windows`, the `pane_windows` suite): New Terminal
+  Window, New File Explorer Window and Agents Dashboard open an
+  EditorController with `_noFolder` set (home, as New Window's) and a
+  `MCPaneWindowKind`, so every `hasNoFolder` rule above holds (no folder
+  session, recent folder, IDE link folder, lookup by folder) except two:
+  the explorer's tree lists home (`treeTopRows`, its watcher started), and
+  each keeps a window record (`openWindowsFrontFirst`,
+  `noteWindowClosing`) whose `pane` names its kind. `toRestore` keeps such
+  a record, and AppDelegate's `restoreOpenWindows` opens it with
+  `openPaneWindow:restoring:`; `toReopen` never gives one for a folder
+  opened by name, since its root is only home. `paneWindowSetUp` (the end
+  of `showWindow`, after `restoreWindowLayout`) puts the pane back alone
+  whatever the record said. What such a window would open (the tree's
+  double-click or Return, `openFileAtPath:from:`, `openFileAtPath:line:`,
+  a terminal link, `switchToFolder:`, a web address from a terminal) goes
+  to AppDelegate's `MCPaneWindowAppHost` methods: the innermost window
+  whose folder holds the file, else the tree's Open in New Window
+  ([folder, file] through `application:openURLs:`); and `currentForFiles`
+  keeps the Finder's and `-r`'s "window in front" off pane windows. The
+  browser's item is the browser window as it was (`browserWindow`,
+  `openBrowserTabInBrowserWindow`), not a pane window.
 - **Every window comes back** (2026-11-16, W1; VS Code's
   window.restoreWindows "all"; `TabSessions::Window`, `tab-sessions:windows`,
   `make guitest SUITES=window_restore`): a launch with no path argument

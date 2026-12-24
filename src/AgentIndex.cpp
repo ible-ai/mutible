@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cctype>
 #include <functional>
+#include <ctime>
 #include <set>
 
 namespace AgentIndex {
@@ -79,6 +80,19 @@ static std::string worktreeOf(const std::string &path) {
     size_t e = path.find('/', s);
     if (e == s) return "";
     return path.substr(0, e == std::string::npos ? path.size() : e);
+}
+
+std::string projectFolder(const std::string &cwd, const std::string &worktree) {
+    static const std::string kMark = "/.claude/worktrees/";
+    std::string wt = worktree.empty() ? worktreeOf(normalizePath(cwd)) : normalizePath(worktree);
+    if (!wt.empty()) {
+        // The outermost mark: an agent's worktree made inside another's
+        // still belongs to the repository the first was made from.
+        size_t m = wt.find(kMark);
+        if (m != std::string::npos && m > 0) return wt.substr(0, m);
+        if (m == 0) return "/";
+    }
+    return cwd.empty() ? "" : normalizePath(cwd);
 }
 
 Place classify(const std::string &path, const std::string &folder, const std::string &worktree) {
@@ -190,6 +204,7 @@ struct Index::File {
     std::map<std::string, size_t> fileIndex;               // path -> files[]
     std::vector<std::pair<std::string, size_t>> pending;   // file tool calls awaiting results
     bool catalogued = false;    // listed by Options::catalog
+    bool headOnly = false;      // read only to its first prompt (Options::recentSeconds)
     // The session ids that pin it (Index::setPinned): its own and, for a
     // subagent, the session that started it.
     std::vector<std::string> pinIds;
@@ -229,6 +244,14 @@ bool Index::isPinned(const File &f) const {
     return false;
 }
 
+// Every folder's sessions: one not written for recentSeconds is read only
+// to its first prompt.
+bool Index::readsHeadOnly(const File &f, const Stat &st) const {
+    if (!opt_.everyFolder || opt_.recentSeconds <= 0 || isPinned(f)) return false;
+    const double now = opt_.now ? opt_.now() : (double)std::time(nullptr);
+    return st.mtime > 0 && now - st.mtime > opt_.recentSeconds;
+}
+
 void Index::setPinned(const std::set<std::string> &sessionIds) {
     if (sessionIds == pinned_) return;
     bool removed = false;
@@ -240,10 +263,12 @@ void Index::setPinned(const std::set<std::string> &sessionIds) {
         files_.clear();
         return;
     }
-    // One decided out of the folder and pinned now is read from the start.
+    // One decided out of the folder, or read only to its first prompt, and
+    // pinned now is read from the start.
     for (auto &kv : files_) {
         File &f = *kv.second;
-        if (f.decision != File::Decision::Out || !isPinned(f)) continue;
+        if (!isPinned(f) || (f.decision != File::Decision::Out && !f.headOnly)) continue;
+        f.headOnly = false;
         const std::string path = f.tail.path;
         f.resetContent();
         f.tail = AgentTranscript::Tail();
@@ -272,6 +297,7 @@ static std::vector<std::string> claudePinIds(const std::string &path, bool sub) 
 }
 
 bool Index::inFolder(const std::string &cwd) {
+    if (opt_.everyFolder) return !cwd.empty();
     if (folder_.empty() || cwd.empty()) return false;
     std::string c = normalizePath(cwd);
     if (isInside(c, folder_) || isInside(c, folderReal_)) return true;
@@ -330,7 +356,8 @@ void Index::applyCatalog(File &f, const CatalogEntry &c) {
     std::string in;
     for (const std::string &folder : c.folders)
         if (!folder.empty() && inFolder(folder)) { in = normalizePath(folder); break; }
-    f.decision = in.empty() && !isPinned(f) ? File::Decision::Out : File::Decision::In;
+    f.decision = in.empty() && !isPinned(f) && !opt_.everyFolder ? File::Decision::Out
+                                                                  : File::Decision::In;
     s.cwd = !in.empty() ? in : c.folders.empty() ? "" : normalizePath(c.folders.front());
     if (!c.title.empty()) s.title = describePrompt(c.title, 200);
     if (s.firstPrompt.empty() && !c.preview.empty()) s.firstPrompt = describePrompt(c.preview, 80);
@@ -426,17 +453,23 @@ bool Index::readFile(File &f, const Stat &st, RefreshStats &rs) {
                     }
                 }
             }
+            // An old session on the dashboard: its name is all a row needs.
+            if (f.headOnly && (!s.firstPrompt.empty() || l.span.offset > 256 * 1024)) return false;
             return true;
         },
         [&]() { f.resetContent(); readMeta(f); }, &stats,
         // Small reads until the first cwd says whether the file is wanted:
         // most transcripts are other folders', and their first lines say so.
-        f.decision == File::Decision::Unknown ? 64 * 1024 : 1024 * 1024);
+        f.decision == File::Decision::Unknown || f.headOnly ? 64 * 1024 : 1024 * 1024);
     rs.bytesRead += stats.bytesRead;
     rs.badLines += stats.badLines;
     s.badLines += stats.badLines;
     s.written = st.mtime;
     if (s.lastActivity == 0) s.lastActivity = st.mtime;
+    // Read to its first prompt only: its last line is unread, so its last
+    // activity is its last write.
+    s.summaryOnly = f.headOnly;
+    if (f.headOnly && st.mtime > s.lastActivity) s.lastActivity = st.mtime;
     if (f.decision == File::Decision::Out) {
         f.resetContent();
         f.decision = File::Decision::Out;
@@ -452,7 +485,13 @@ bool Index::readFile(File &f, const Stat &st, RefreshStats &rs) {
 }
 
 void Index::classify(Session &s) const {
+    // Every folder's sessions: each file's place from its session's own folder.
+    const std::string own = opt_.everyFolder ? projectFolder(s.cwd, s.worktreePath) : "";
     for (FileTouch &t : s.files) {
+        if (opt_.everyFolder) {
+            t.place = AgentIndex::classify(t.path, own, s.worktreePath);
+            continue;
+        }
         Place p = AgentIndex::classify(t.path, folder_, s.worktreePath);
         if (p == Place::Outside && folderReal_ != folder_)
             p = AgentIndex::classify(t.path, folderReal_, s.worktreePath);
@@ -481,7 +520,7 @@ bool Index::refresh(RefreshStats *stats) {
             it = files_.emplace(path, std::move(f)).first;
         }
         File &f = *it->second;
-        if (!entry && folder_.empty() && !isPinned(f)) {
+        if (!entry && folder_.empty() && !isPinned(f) && !opt_.everyFolder) {
             // Only the pinned are listed with no folder: the rest are never read.
             f.seen = st;
             f.decision = File::Decision::Out;
@@ -519,6 +558,23 @@ bool Index::refresh(RefreshStats *stats) {
             const bool same = f.seen.exists && st.size == f.seen.size && st.mtime == f.seen.mtime &&
                               st.inode == f.seen.inode;
             if (same) return;
+            const bool wasHead = f.headOnly;
+            f.headOnly = readsHeadOnly(f, st);
+            if (f.headOnly) {
+                // Its list entry names it; its transcript waits until it is
+                // written again.
+                f.seen = st;
+                f.s.summaryOnly = true;
+                f.s.written = st.mtime;
+                if (st.mtime > f.s.lastActivity) f.s.lastActivity = st.mtime;
+                changed = true;
+                return;
+            }
+            if (wasHead) {
+                f.tail = AgentTranscript::Tail();
+                f.tail.path = path;
+                f.s.summaryOnly = false;
+            }
             f.seen = st;
             rs.read++;
             readFile(f, st, rs);
@@ -545,6 +601,17 @@ bool Index::refresh(RefreshStats *stats) {
             if (metaChanged && f.decision == File::Decision::In) changed = true;
             return;
         }
+        if (opt_.everyFolder) {
+            const bool head = readsHeadOnly(f, st);
+            if (f.headOnly && !head) {
+                // Written again (or pinned): read in full, from the start.
+                f.resetContent();
+                f.tail = AgentTranscript::Tail();
+                f.tail.path = path;
+                readMeta(f);
+            }
+            f.headOnly = head;
+        }
         rs.read++;
         const bool wasIn = f.decision == File::Decision::In;
         const double written = f.s.written;
@@ -553,7 +620,7 @@ bool Index::refresh(RefreshStats *stats) {
         if (isIn && (grew || metaChanged || !wasIn || f.s.written != written)) changed = true;
         if (wasIn && !isIn) changed = true;
     };
-    const bool any = !folder_.empty() || !pinned_.empty();
+    const bool any = !folder_.empty() || !pinned_.empty() || opt_.everyFolder;
     if (any && opt_.catalog) {
         for (const CatalogEntry &c : opt_.catalog())
             if (!c.transcript.empty()) visit(c.transcript, !c.parentId.empty(), "", &c);

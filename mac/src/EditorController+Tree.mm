@@ -341,6 +341,12 @@ static BOOL MCCanDropPath(NSString *src, NSString *dir) {
     // A single click opens the file in the preview tab; a double-click on
     // it in a kept tab (EditorTabs::treeClick).
     ClickOutline *tree = self.outline;
+    // The file explorer window: a single click selects, a double-click
+    // opens the file in another window (EditorController+PaneWindow.mm).
+    if (self.isPaneWindow) {
+        if (tree.clickCount >= 2) [self paneWindowRoutesFile:node.path line:0];
+        return;
+    }
     [self treeOpensPath:node.path];   // the row clicked: the tree does not scroll for it
     [self openFileAtPath:node.path
                     from:EditorTabs::treeClick((int)tree.clickCount, tree.sameRowAsLastPress,
@@ -360,6 +366,7 @@ static BOOL MCCanDropPath(NSString *src, NSString *dir) {
         else                                    [self.outline expandItem:node];
         return;
     }
+    if ([self paneWindowRoutesFile:node.path line:0]) return;   // the file explorer window's
     // A bookmark's page takes the keyboard instead of the editor.
     if ([self openBookmarkAtPath:node.path focusPage:YES]) return;
     [self treeOpensPath:node.path];
@@ -1319,6 +1326,8 @@ static void FSCallback(ConstFSEventStreamRef stream, void *info, size_t n,
 // `mutible -r folder`: this window moves to the folder, asking about
 // unsaved tabs first as Open Folder does.
 - (BOOL)switchToFolder:(NSString *)dir {
+    // A window of one pane keeps its pane: the folder gets a window of its own.
+    if ([self paneWindowRoutesFolder:dir]) return YES;
     if ([_root.path.stringByResolvingSymlinksInPath
             isEqualToString:dir.stringByResolvingSymlinksInPath]) return YES;
     if (![self confirmCloseAllTabs]) return NO;
