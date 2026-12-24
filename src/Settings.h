@@ -349,6 +349,17 @@ public:
     // quit, as before. Closing a tab or a window asks either way.
     enum class HotExit { Off, OnExit };
     HotExit hotExit() const { return hotExit_; }
+    // window.on-launch (the Mac's, 2026-12-23, the owner's): what a launch
+    // with nothing to open (the Dock, Finder, `open -a`) brings up. scratch
+    // (the default) opens one window on a new temporary workspace, a folder
+    // of its own under Application Support that the first Save asks a
+    // place for (ScratchWorkspace.h); restore brings back every window
+    // open at the last quit, as VS Code's window.restoreWindows all; last
+    // only the window in front then. Whatever the value, a window with
+    // unsaved changes in the backups comes back, and Request a Change's
+    // restart brings back every window.
+    enum class OnLaunch { Scratch, Restore, Last };
+    OnLaunch onLaunch() const { return onLaunch_; }
     // editor.ruler: the columns a thin vertical line marks in the editor,
     // ascending ({100} by default; empty for off). editor.ruler-color is the
     // line's color.
@@ -770,6 +781,7 @@ private:
     AutoSave autoSave_ = AutoSave::Off;
     int autoSaveDelay_ = 1000;
     HotExit hotExit_ = HotExit::OnExit;
+    OnLaunch onLaunch_ = OnLaunch::Scratch;
     std::vector<int> rulers_ = {100};
     std::optional<Rgba> rulerColor_;
     double editorFontSize_ = 13;

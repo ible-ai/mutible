@@ -252,6 +252,13 @@ MC_GUI_SUITE(window_restore) {
         if (ParentHasWindows())
             GCHECK(!store.windows.empty() && store.windows[0].ownerPid == (long)getpid());
     });
+    __block NSString *settingsWere = nil;
+    MCGuiStep(@"window.on-launch = restore, for the second app", ^{
+        // Every window back, not a new temporary workspace in front of the
+        // one with unsaved changes (the default; scratch_workspace checks it).
+        settingsWere = SettingsText();
+        MCGuiSetSettings([settingsWere stringByAppendingString:@"\nwindow.on-launch = restore\n"]);
+    });
     MCGuiAsync(@"a second app, launched with nothing to open, brings it back", 90,
                ^(MCGuiDone done) {
         MCGuiRunChild(@"_restore_reader", nil, ^(int status, NSString *out) {
@@ -261,6 +268,7 @@ MC_GUI_SUITE(window_restore) {
             done();
         });
     });
+    MCGuiStep(@"the settings as they were", ^{ MCGuiSetSettings(settingsWere); });
     MCGuiStep(@"the windows and the folder's tabs are in sessions.json", ^{
         GCHECK([[NSFileManager defaultManager] fileExistsAtPath:MCSessionsFilePath()]);
         const TabSessions::Store store = MCSessionsRead();

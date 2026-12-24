@@ -158,4 +158,28 @@ static void testWindowTitle() {
         in.pane = "htop";
         CHECK(title(in) == "htop — pi:~/proj — mutible");
     }
+    GROUP("window-title:folder-label");
+    {
+        // A temporary workspace is named by what it is, never its made-up
+        // folder name (ScratchWorkspace.h).
+        using namespace WindowTitle;
+        Input in;
+        in.folder = "/Users/me/Library/Application Support/Mutible/Scratch/2026-12-23-140509";
+        in.home = "/Users/me";
+        in.nameFolder = true;
+        in.folderLabel = "temporary workspace";
+        CHECK(title(in) == "temporary workspace — mutible");
+        in.path = in.folder + "/notes.md";
+        CHECK(title(in) == "notes.md — temporary workspace — mutible");
+        in.dirty = true;
+        CHECK(title(in) == "● notes.md — temporary workspace — mutible");
+        in.focus = Focus::Terminal;
+        CHECK(title(in) == "temporary workspace — mutible");
+        in.pane = "zsh";
+        CHECK(title(in) == "zsh — temporary workspace — mutible");
+        // No folder: no label either.
+        Input none;
+        none.folderLabel = "temporary workspace";
+        CHECK(title(none) == "mutible");
+    }
 }
