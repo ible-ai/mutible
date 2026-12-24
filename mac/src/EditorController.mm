@@ -7,6 +7,7 @@
 #import "EditorController+EditCommandsIvars.h"
 #import "EditorController+EditorViewIvars.h"
 #import "EditorController+EmptyWindowIvars.h"
+#import "EditorController+ScratchIvars.h"
 #import "EditorController+FormatIvars.h"
 #import "EditorController+GitIvars.h"
 #import "EditorController+GroupsIvars.h"
@@ -148,6 +149,7 @@ MC_TAB_PROPERTY(BOOL, diffIsCommit, setDiffIsCommit)
         [panel removeFromSuperview];
     }
     [self saveSession];        // reopened with the folder next time
+    [self scratchWindowClosing];   // a temporary workspace with nothing in it goes
     [_sizer cancel];           // no counting for a closed window
     [_detailsTimer invalidate];
     _detailsTimer = nil;

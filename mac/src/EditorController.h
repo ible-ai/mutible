@@ -305,6 +305,18 @@
 - (NSMenu *)titlePathMenu;
 @end
 
+// EditorController+Scratch.mm: a window on a temporary workspace
+// (window.on-launch = scratch; ScratchWorkspace.h): its title, its first
+// save asking where to keep the folder, and File > Open Temporary
+// Workspace….
+@interface EditorController (Scratch)
+// The window's folder is a temporary workspace (in the Scratch folder).
+@property(nonatomic, readonly) BOOL isScratchWorkspace;
+// A palette pick: a new temporary workspace, or one kept with something in
+// it (the window already on it comes forward).
+- (void)openTemporaryWorkspace:(id)sender;
+@end
+
 // EditorController+TreeFocus.mm: Focus on Folder, the tree rooted at one
 // folder inside the window's (the selected folder, or the selected file's
 // or the active file's folder), with a breadcrumb back up; Add to Focus,
@@ -412,6 +424,12 @@
 // another running mutible holds open. None for the demos and the
 // benchmark, which start the same way every time.
 + (NSArray<NSDictionary *> *)windowsToRestore;
+// What a launch with nothing to open brings back by window.on-launch
+// (Scratch::planLaunch): the same dictionaries, front first, those whose
+// unsaved buffers wait in the backups always among them; *newScratch says
+// to open a new temporary workspace in front of them. Only those windows'
+// backups wait for them (reserveWindowKeys:).
++ (NSArray<NSDictionary *> *)windowsForLaunchNewScratch:(BOOL *)newScratch;
 // Before showWindow: the window comes back as `record` says, its tabs from
 // it rather than from the folder's session.
 - (void)restoreWindowRecord:(NSString *)record;

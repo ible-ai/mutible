@@ -28,8 +28,11 @@ found through that list.
 - Launch Services delivers the open between will- and didFinishLaunching, so
   setup is in `applicationWillFinishLaunching:`, and didFinishLaunching opens
   no window of its own when one exists and argv is empty (a Finder launch has /
-  as cwd); with none and argv empty it brings back the last run's windows
-  (`restoreOpenWindows`), else opens the cwd (`openWindowForLaunchIn:`),
+  as cwd); with none and argv empty it opens what `window.on-launch` says
+  (`openWindowsForLaunch`: a new temporary workspace by default, the last
+  run's windows with `restore`, the front one with `last`, windows with
+  unsaved changes always; docs/notes/sessions.md, "Temporary
+  workspaces"), else opens the cwd (`openWindowForLaunchIn:`),
   and when that is / (every Dock, Finder and `open` launch: launchd's) an
   empty window instead (2026-12-12, round 13's dry runs: a first launch
   opened a window on /, the tree listed the disk's top, its terminals and

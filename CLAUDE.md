@@ -413,7 +413,7 @@ session has a display. Check first.
   bracket_pairs, folding, foldperf, multicaretclick, multicaret_rows, find_bar,
   large_file, save, paste, zoomfit, spell_check, indent_settings;
   files and windows: tree, tree_hidden, tree_focus, tree_parent, folder_picker, preview_tabs, split_editor, search,
-  replace_in_folder, backups, window_restore, new_window, palette, symbols, keymap, config_writes,
+  replace_in_folder, backups, window_restore, scratch_workspace, new_window, palette, symbols, keymap, config_writes,
   daily_work, structure, utf16, hints_panel, swatch_escape, sidebar_icons,
   first_click, font_sizes, titlebar_double_click;
   language servers and formatting: language, lsp_fixes, lsp_sync,
@@ -432,7 +432,7 @@ session has a display. Check first.
   agent_autosave, attention, control, browserpages, browser_tabs, browser_find, browser_reload, browser_open_in, browser_driven, bookmarks,
   idelink, processes, session_web, session_browser, host_reattach, remote_ssh;
   run only when named: _backups_writer, _backups_restore, _restore_writer,
-  _restore_reader.
+  _restore_reader, _scratch_launch.
   A suite's file is usually its name in CamelCase; the exceptions are
   mermaid (IdeLinkSuite.mm), foldperf (FoldingSuite.mm), the format_*
   suites (FormatSuite.mm), git_actions, git_hunks, git_review,

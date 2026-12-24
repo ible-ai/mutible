@@ -641,6 +641,25 @@ typedef NS_ENUM(NSInteger, MCPane) { MCPaneNone, MCPaneEditor, MCPaneBrowser, MC
 - (void)reloadTreeKeepingState:(BOOL)rescan alsoExpanding:(NSSet<NSString *> *)more;
 @end
 
+// EditorController+Scratch.mm (the rest is in EditorController.h): what a
+// save in a temporary workspace does first. GoOn: save as asked (the
+// workspace was kept, or needed nothing), the tabs' paths perhaps moved;
+// Cancelled: nothing was saved and nothing moved; Done: the save went
+// through the file's own save panel already (an untitled buffer, Save As).
+typedef NS_ENUM(NSInteger, MCScratchSave) { MCScratchSaveGoOn, MCScratchSaveCancelled, MCScratchSaveDone };
+@interface EditorController (ScratchHooks)
+- (void)scratchRootChanged;   // rootChanged's: whether it is one now, and its hold
+- (NSString *)scratchEmptyEditorText;
+- (BOOL)scratchHoldsAutoSaveOf:(MCTab *)t;   // auto-save waits for the user's save
+// The user's save of `tabs`: with `panel`, an untitled buffer on show (or
+// `saveAs`) goes on through its save panel in the kept folder.
+- (MCScratchSave)scratchBeforeSaving:(NSArray<MCTab *> *)tabs saveAs:(BOOL)saveAs panel:(BOOL)panel;
+// The same without a file panel (Save All, a close question's Save): NO
+// when the user cancelled.
+- (BOOL)scratchMaySaveTabs:(NSArray<MCTab *> *)tabs;
+- (void)scratchWindowClosing;   // windowWillClose:'s: an empty one goes
+@end
+
 // EditorController+ParentFolder.mm (the rest is in EditorController.h).
 @interface EditorController (ParentFolderHooks)
 - (void)folderWidenedFrom:(NSString *)was;   // changeRootTo:keepingTabs:YES's last steps

@@ -4133,8 +4133,8 @@ void testSettings() {
     // editor.insert-spaces.go, and browser.open-in with
     // browser.open-in.drive and browser.open-in.place, and agent.harness,
     // and agent.antigravity-home, and agent.conversation-sandbox, and
-    // agent.conversation-idle-minutes.
-    CHECK(std::count(keys.begin(), keys.end(), '\n') == 173);
+    // agent.conversation-idle-minutes, and window.on-launch.
+    CHECK(std::count(keys.begin(), keys.end(), '\n') == 174);
     {
         GROUP("settings:key-table");
         // Every key of the table is documented in the default file (a new
@@ -5443,6 +5443,16 @@ void testSettings() {
         CHECK(parseSettings("").hotExit() == Settings::HotExit::OnExit);
         CHECK(parseSettings("files.hot-exit = off\n").hotExit() == Settings::HotExit::Off);
         CHECK(parseSettings("files.hot-exit = on-exit\n").hotExit() == Settings::HotExit::OnExit);
+        // window.on-launch: a temporary workspace unless set otherwise.
+        CHECK(parseSettings("").onLaunch() == Settings::OnLaunch::Scratch);
+        CHECK(parseSettings("window.on-launch = restore\n").onLaunch() == Settings::OnLaunch::Restore);
+        CHECK(parseSettings("window.on-launch = Last\n").onLaunch() == Settings::OnLaunch::Last);
+        CHECK(parseSettings("window.on-launch = scratch\n").onLaunch() == Settings::OnLaunch::Scratch);
+        {
+            std::vector<SettingsError> ol;
+            CHECK(parseSettings("window.on-launch = all\n", &ol).onLaunch() == Settings::OnLaunch::Scratch);
+            CHECK(ol.size() == 1 && ol[0].message.find("scratch, restore or last") != std::string::npos);
+        }
         {
             std::vector<SettingsError> he;
             CHECK(parseSettings("files.hot-exit = on-close\n", &he).hotExit() == Settings::HotExit::OnExit);
@@ -12052,6 +12062,7 @@ static void testMultiCaretOccurrences() {
 #include "login_shell_tests.inc"
 #include "rename_tests.inc"
 #include "window_title_tests.inc"
+#include "scratch_workspace_tests.inc"
 #include "sidebar_panels_tests.inc"
 #include "remote_cache_tests.inc"
 #include "multi_select_tests.inc"
@@ -12277,6 +12288,7 @@ int main() {
     testLoginShell();
     testRename();
     testWindowTitle();
+    testScratchWorkspace();
     testRemoteCache();
     std::printf("\n%d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

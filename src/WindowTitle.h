@@ -54,6 +54,10 @@ struct Input {
     std::string remote;
     // The folder's name after what the window shows (see above).
     bool nameFolder = false;
+    // Shown wherever the folder's name would be, when set: a temporary
+    // workspace's folder is "temporary workspace" (ScratchWorkspace.h),
+    // never its made-up name ("notes.md — temporary workspace — mutible").
+    std::string folderLabel;
 };
 
 namespace detail {
@@ -74,6 +78,11 @@ inline bool under(const std::string &path, const std::string &dir, std::string &
         return false;
     rest = path.substr(d.size() + 1);
     return !rest.empty();
+}
+// The folder as the title names it: its label, else its name.
+inline std::string folderName(const Input &in) {
+    if (in.folder.empty()) return "";
+    return in.folderLabel.empty() ? lastPart(in.folder) : in.folderLabel;
 }
 }  // namespace detail
 
@@ -105,7 +114,7 @@ inline bool showsFolderOnly(const Input &in) {
 
 // What the window shows, without " — mutible": "" when there is nothing.
 inline std::string subject(const Input &in) {
-    const std::string folderName = in.folder.empty() ? "" : detail::lastPart(in.folder);
+    const std::string folderName = detail::folderName(in);
     switch (in.focus) {
     case Focus::Terminal:
     case Focus::Browser:
@@ -125,7 +134,7 @@ inline std::string subject(const Input &in) {
 // The whole title.
 inline std::string title(const Input &in) {
     std::string s = subject(in);
-    const std::string folderName = in.folder.empty() ? "" : detail::lastPart(in.folder);
+    const std::string folderName = detail::folderName(in);
     if (!in.remote.empty()) {
         s = s.empty() || s == folderName ? in.remote : s + " — " + in.remote;
     } else if (in.nameFolder && !folderName.empty() && !s.empty() && !showsFolderOnly(in)) {
