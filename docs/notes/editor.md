@@ -716,6 +716,31 @@ found through that list.
   VS Code's Quick Open itself honours search.useIgnoreFiles, so a file
   ignored and never opened is not listed there either. Not for a window
   over SSH (its host lists).
+- **Elsewhere on this Mac** (2026-12-23, the owner's ask: "search for
+  files within any directory"; `QuickOpenElsewhere.{h,cpp}`,
+  `ProjectRoot.{h,cpp}`, `SpotlightFiles.{h,mm}`, `elsewhere:*`,
+  `projectroot:*`, `make guitest SUITES=quick_open_elsewhere`): after the
+  folder's rows, under a heading row, files from Spotlight whose names
+  hold every word of the query (`nameWords`: the part after the last '/',
+  two letters at least). Asked 0.2 s after the words last changed
+  (`askElsewhere:`), a change cancelling the search out; the last answer
+  stays listed, filtered by what is typed, until the next. NSMetadataQuery
+  runs on its own NSOperationQueue, stops gathering at 5,000 answers (a
+  two-letter name: 30,000, 1 to 4 s on the owner's Mac; a selective one
+  answers in under 100 ms), reads the dates as `valueListAttributes`
+  (reading 5,000 paths cost 40 ms that way, 900 ms cold item by item), and
+  the candidates (noise, the window's folder spelled three ways: as given,
+  without /private, and by realpath as Spotlight spells it) are made off
+  the main thread. A pick goes to AppDelegate's `openFileFromElsewhere:askedIn:`:
+  the asking window if it holds the file after all, else
+  `controllerContaining:` (brought to the front), else
+  `ProjectRoot::folderFor` (`controllerRootedAt:` or a new window), then
+  `showFile:` and `focusActiveDocument`. A repository root at home or /
+  is not taken (a dotfiles repo at ~ would make every loose file a window
+  on home). The harness answers every search with nothing
+  (`MCSpotlightFake`), so no suite depends on the machine's index;
+  `quick_open_elsewhere` answers from real scratch files. Off with
+  search.quick-open-spotlight = off (read at each open).
 - Symbols: `textDocument/documentSymbol` from the main server (`Lsp::Symbol`, a
   tree flattened parent first; `symbolAt` selects the caret's), else
   `SymbolOutline` (Markdown headings, LaTeX sections, Python def and class, the

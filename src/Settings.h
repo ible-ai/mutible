@@ -545,6 +545,10 @@ public:
     // list and Quick Open leave out what the folder's .gitignore and .ignore
     // files ignore (true by default, VS Code's search.useIgnoreFiles).
     bool searchUseIgnoreFiles() const { return searchUseIgnoreFiles_; }
+    // search.quick-open-spotlight: Quick Open (Cmd+P) lists, under the folder's
+    // own files, files elsewhere on the Mac whose names match, found by
+    // Spotlight (QuickOpenElsewhere.h); on by default, macOS only.
+    bool searchQuickOpenSpotlight() const { return searchQuickOpenSpotlight_; }
 
     // Language servers. lsp.enabled turns the whole client on or off (on by
     // default). lsp.<server> names the command for one server key (cpp,
@@ -814,6 +818,7 @@ private:
     std::string terminalPasteWarning_ = "auto";
     std::string terminalCursorStyle_ = "block";
     bool searchUseIgnoreFiles_ = true;
+    bool searchQuickOpenSpotlight_ = true;
     std::map<std::string, std::string> lspCommands_;
     std::map<std::string, std::vector<std::string>> lspExtensions_;
     double lspIdleMinutes_ = 15;

@@ -183,7 +183,12 @@ goes here first, with tests; the GUI only displays it.
   conflict blocks, and what keeping a side or both makes of the text).
 - `CommandPalette` (matching, modes, Quick Open; symbol rows in
   `CommandPaletteSymbols.cpp`, apart so `mutible-cli` links the rest
-  without the language servers' names), `FolderPicker`
+  without the language servers' names), `QuickOpenElsewhere` (Quick
+  Open's "Elsewhere on this Mac": the words Spotlight is asked for, the
+  noise left out, the rows ranked), `ProjectRoot` (the folder a file
+  belongs to: its git repository's root, a `.git` folder or a worktree's
+  `.git` file, else its own folder; for any place that opens a window
+  for a loose file), `FolderPicker`
   (the folder picker's paths, rows and completion), `ThemePicker` (the
   theme picker's list and its preview, choose and cancel), `HintsSearch.h`
   (the shortcut hints' search, header only), `WindowTitle.h` (the
@@ -359,7 +364,9 @@ goes here first, with tests; the GUI only displays it.
   waiting for it; stage 8), `TypesetPages`
   (the session web page's LaTeX pages drawn as PNGs with CoreGraphics,
   off the main thread; `docs/notes/session-host.md`),
-  `PalettePanel`, `Navigation`, `HintsSearchBox` (the hints panel's search box),
+  `PalettePanel`, `SpotlightFiles` (Quick Open's Spotlight search,
+  NSMetadataQuery on a queue of its own, and `MCSpotlightFake`, the GUI
+  checks' seam), `Navigation`, `HintsSearchBox` (the hints panel's search box),
   `SidebarIcons` (`MCSidebarHost`, the split view's first subview, and its
   row of panel icons, workbench.sidebar-icons),
   `TitlebarDoubleClick` (`MCTitlebarWindow`, the editor's window: a

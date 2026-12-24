@@ -92,6 +92,14 @@ void MCShowFolderPicker(NSWindow *window, MCFolderPick *pick);
 @property(nonatomic, copy) NSArray<NSString *> *recentFiles;
 // Opens a file of the folder (an absolute path below root).
 @property(nonatomic, copy) void (^openFile)(NSString *path);
+// Quick Open's second section, "Elsewhere on this Mac": files whose names
+// match, from Spotlight (SpotlightFiles.h), ranked by QuickOpenElsewhere.h,
+// below the folder's own and never holding them up. Asked for a moment
+// after typing stops, once the query has two letters; a key typed meanwhile
+// cancels the search and starts another. Opens one of them (an absolute
+// path outside root) where it belongs: another window, or a new one. nil:
+// no such section (search.quick-open-spotlight = off).
+@property(nonatomic, copy) void (^openFileElsewhere)(NSString *path);
 // Goes to a 1-based line and column (0: the line's start) of the file on
 // show; nil when nothing on show has lines.
 @property(nonatomic, copy) void (^goToLine)(NSInteger line, NSInteger column);
@@ -159,3 +167,8 @@ BOOL MCCommandPaletteFilesListed(NSView *palette);
 BOOL MCCommandPaletteShowsFiles(NSView *palette);
 // Test hook: seconds each Quick Open walk of the folder waits first.
 extern double MCPaletteListingDelay;
+// The heading of Quick Open's files from elsewhere on this Mac, as listed.
+extern NSString *const MCQuickOpenElsewhereHeading;
+// For tests: a Spotlight search for Quick Open is out (asked for, or about
+// to be, and not answered).
+BOOL MCCommandPaletteSearchingElsewhere(NSView *palette);

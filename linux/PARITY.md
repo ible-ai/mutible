@@ -1797,6 +1797,20 @@ These may run in parallel.
   path menu of its own (a header bar's title could take a right click),
   and its `openFolder` closes the tabs, so widening needs that path to
   keep them first.
+- [ ] **4.14 Quick Open finds files elsewhere on the machine.** Added to
+  the Mac on 2026-12-23: "Elsewhere on this Mac" in
+  `../docs/notes/editor.md`, `mac/src/SpotlightFiles.mm`, the
+  `quick_open_elsewhere` GUI suite. The core's `QuickOpenElsewhere`
+  (`nameWords`, `isNoise`, `candidates`, `rows`; `elsewhere:*`) and
+  `ProjectRoot` (`folderFor`: the git root, else the file's folder;
+  `projectroot:*`) are in, and search.quick-open-spotlight is in the
+  shared settings. The palette asks the machine's index for names
+  holding the words typed, a moment after typing stops, and lists the
+  rows under the folder's own; a pick opens in the window whose folder
+  holds it, else in a window on `ProjectRoot::folderFor`. Not ported:
+  the GTK port needs an index to ask (GNOME's localsearch over D-Bus,
+  or plocate's database where installed) and a setting name of its own
+  if it is not Spotlight.
 
 ## Reported by the owner
 
