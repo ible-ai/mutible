@@ -28,7 +28,10 @@
     char real[PATH_MAX];
     _realRoot = _root.path && realpath(_root.path.fileSystemRepresentation, real)
                     ? @(real) : _root.path;
-    if (!self.hasNoFolder) MCNoteRecentFolder(_root.path);   // File > Open Recent, Ctrl+R
+    [self scratchRootChanged];
+    // File > Open Recent, Ctrl+R; a temporary workspace is listed by File >
+    // Open Temporary Workspace… instead, and its kept folder is noted here.
+    if (!self.hasNoFolder && !self.isScratchWorkspace) MCNoteRecentFolder(_root.path);
 }
 
 // A folder's entries in the order on show, worked out once per change of

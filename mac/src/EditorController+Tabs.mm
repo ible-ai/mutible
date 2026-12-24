@@ -868,7 +868,7 @@ static const NSUInteger kCatchUpFrom = 1 << 15;
     [a addButtonWithTitle:@"Don't Save"];   // 1001
     [a addButtonWithTitle:@"Cancel"];       // 1002
     NSModalResponse r = [a runModal];
-    if (r == NSAlertFirstButtonReturn) return [self saveTab:t];
+    if (r == NSAlertFirstButtonReturn) return [self scratchMaySaveTabs:@[t]] && [self saveTab:t];
     return r == NSAlertSecondButtonReturn;
 }
 
@@ -904,6 +904,7 @@ static const NSUInteger kCatchUpFrom = 1 << 15;
         NSModalResponse r = [a runModal];
         if (r == NSAlertSecondButtonReturn) ok = YES;
         else if (r != NSAlertFirstButtonReturn) return NO;
+        else if (![self scratchMaySaveTabs:dirty]) return NO;   // a temporary workspace kept first
         else ok = [self saveAllOf:dirty];
     }
     // What is still unsaved was let go (Don't Save): closed on the session's
@@ -945,6 +946,7 @@ static const NSUInteger kCatchUpFrom = 1 << 15;
         return YES;
     }
     if (r != NSAlertFirstButtonReturn) return NO;
+    if (![self scratchMaySaveTabs:dirty]) return NO;   // a temporary workspace kept first
     if (dirty.count == 1) return [self saveTab:dirty[0]];
     return [self saveAllOf:dirty];
 }
@@ -1270,6 +1272,14 @@ static const NSUInteger kCatchUpFrom = 1 << 15;
     // A message (welcome, binary file) is not the file's contents, nor is a
     // viewer's empty text view.
     if (![self tabHasTextToWrite:_activeTab]) return;
+    // Cmd+S in a temporary workspace asks where to keep it first (and an
+    // untitled buffer then goes through its save panel); mutible's own
+    // saves never ask: no sender (Run File, a formatter's finished save),
+    // or this window itself (the session's web page saving from another
+    // device, where nobody may be at this Mac to answer a panel).
+    if (sender && sender != self &&
+        [self scratchBeforeSaving:@[_activeTab] saveAs:NO panel:YES] != MCScratchSaveGoOn)
+        return;
     // Cmd+S on a LaTeX preview saves the \input files it read too, whose
     // edits the page shows only once they are on disk.
     if (sender) [self saveLatexInputsOfActiveTab];

@@ -23,7 +23,8 @@
 
 // The editor slot's line with no tab open.
 - (NSString *)emptyEditorText {
-    if (!_noFolder) return @"No file open. Choose one in the file tree.";
+    if (!_noFolder)
+        return self.isScratchWorkspace ? [self scratchEmptyEditorText] : @"No file open. Choose one in the file tree.";
     NSString *open = MCKeymapGlyphs(@"workbench.action.files.openFolder");
     NSString *recent = MCKeymapGlyphs(@"workbench.action.openRecent");
     if (!open.length) return @"No folder open. Open one with File > Open Folder….";

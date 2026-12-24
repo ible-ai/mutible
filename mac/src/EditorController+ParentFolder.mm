@@ -143,7 +143,11 @@ static NSString *MCParentLabel(NSString *folder) {
         [self.lsp documentOpened:self.previewMode ? nil : [self languageServerPath:self.currentPath]];
     // The old folder open in the tree, with the file on show selected when
     // it is in there, else the old folder's row.
-    FileItem *old = was.length ? [self treeOpenFoldersTo:was widen:NO] : nil;
+    // Only when it is inside the new one (a temporary workspace kept
+    // elsewhere is a move, not a widening: +Scratch).
+    NSString *within = [_root.path hasSuffix:@"/"] ? _root.path : [_root.path stringByAppendingString:@"/"];
+    if (!was.length || ![was hasPrefix:within]) return;
+    FileItem *old = [self treeOpenFoldersTo:was widen:NO];
     if (!old.isDir || ![old.path isEqualToString:was]) return;
     [self.outline expandItem:old];
     NSString *shown = self.currentPath;

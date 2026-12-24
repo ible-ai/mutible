@@ -50,6 +50,14 @@ double MCProcessStart(pid_t pid);
 // Folders with backups no running window holds, newest first, but those in
 // `open` (resolved paths).
 - (NSArray<NSString *> *)foldersToReopenExcept:(NSArray<NSString *> *)open;
+// Whether any backup, held or not, was written for a buffer of `folder`
+// (its window's folder, or the file's path inside it): a temporary
+// workspace with one is never removed (ScratchStore.h).
+- (BOOL)hasBackupsInFolder:(NSString *)folder;
+// Whether a stored window has unsaved buffers no running process holds
+// (Scratch::hasUnsaved): its own by `window` key, or its folder's
+// (`realRoot`) written for no window.
+- (BOOL)hasUnsavedForWindow:(NSString *)window root:(NSString *)realRoot;
 // Orphans older than 30 days and debris from crashes mid-write; once per
 // process is enough, and later calls do nothing.
 - (void)cleanUpOnce;

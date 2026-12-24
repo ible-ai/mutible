@@ -228,6 +228,13 @@ NSString *NSOf(const std::string &s) { return [NSString stringWithUTF8String:s.c
         NSBeep();
         return;
     }
+    // A file of a temporary workspace: where to keep the workspace first,
+    // then the save panel in the kept folder (EditorController+Scratch.mm).
+    switch ([self scratchBeforeSaving:@[t] saveAs:YES panel:YES]) {
+    case MCScratchSaveGoOn: break;
+    case MCScratchSaveCancelled:
+    case MCScratchSaveDone: return;
+    }
     NSSavePanel *panel = [NSSavePanel savePanel];
     panel.directoryURL = [NSURL fileURLWithPath:t.currentPath.stringByDeletingLastPathComponent];
     panel.nameFieldStringValue = t.currentPath.lastPathComponent;
@@ -281,7 +288,12 @@ NSString *NSOf(const std::string &s) { return [NSString stringWithUTF8String:s.c
 // Every tab with unsaved changes, by Save's rules (the disk is checked for
 // each first); format.on-save stays with Cmd+S, as for Save All on closing.
 - (void)saveAllFiles:(id)sender {
+    NSMutableArray<MCTab *> *dirty = [NSMutableArray array];
     for (MCTab *t in [self tabs])
+        if (t.dirty) [dirty addObject:t];
+    // A temporary workspace is kept first, once for all of them.
+    if (![self scratchMaySaveTabs:dirty]) return;
+    for (MCTab *t in dirty)
         if (t.dirty && ![self saveTab:t]) break;
 }
 

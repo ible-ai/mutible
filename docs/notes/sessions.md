@@ -324,7 +324,9 @@ found through that list.
   port's New Window still opens on the same folder.
 - **Every window comes back** (2026-11-16, W1; VS Code's
   window.restoreWindows "all"; `TabSessions::Window`, `tab-sessions:windows`,
-  `make guitest SUITES=window_restore`): a launch with no path argument
+  `make guitest SUITES=window_restore`; since 2026-12-23 only with
+  `window.on-launch = restore`, see "Temporary workspaces" below, though
+  ↻ Restart's relaunch always does): a launch with no path argument
   (the Dock, Finder, `open -a`, a `brew upgrade` reopening, ↻ Restart's
   relaunch) reopens every window open at the last quit, front first (none
   on `/`), and with none to reopen an empty window (2026-12-12,
@@ -390,6 +392,77 @@ found through that list.
   every other window on it write a pending save (`takeSession`,
   `Persistence::flushSession`, `saveplan:session-before-another-window-reads`;
   GTK split_editor's flake, #81); the Mac writes at once.
+- **Temporary workspaces** (2026-12-23, the owner's: "when I launch
+  mutible, I should open into my last used workspace (though, there should
+  be a config setting to decide you want this behavior) or to launch into
+  a temporary folder. Upon trying to save, the user should be prompted to
+  save the directory into a permanent location"; the default is the
+  temporary folder, the owner's decision; core `ScratchWorkspace.{h,cpp}`,
+  `scratch:*`; `ScratchStore.{h,mm}`, `EditorController+Scratch.mm`; the
+  `scratch_workspace` suite). `window.on-launch` (`Settings::OnLaunch`):
+  `scratch`, the default, `restore` (every window, as above) or `last`
+  (the record's first window whose folder is there). What a launch with
+  nothing to open brings back is `Scratch::planLaunch` over the record
+  (`toRestore`'s windows, each with its folder there or not, a temporary
+  workspace or not, and unsaved buffers in the backups or not:
+  `Scratch::hasUnsaved`, by its `backupKey`, or by folder for a backup of
+  no window, none a running process holds): a window with unsaved changes
+  comes back under every value, and under `scratch` a new workspace opens
+  in front unless a temporary workspace with unsaved changes came back
+  to be it. Only the windows picked have their backup keys reserved
+  (`windowsForLaunchNewScratch:` beside `windowsToRestore`, in
+  +Persistence); `reopenFoldersWithBackups` still opens the rest. The
+  restart (`reopenAfterRestart:`) calls `restoreOpenWindows`, which is
+  every window whatever the setting; the demos and the benchmark (no
+  sessions) open the cwd as before. A workspace is a folder directly in
+  `~/Library/Application Support/Mutible/Scratch` (NSHomeDirectory, so
+  the harness's home holds it; not $TMPDIR, which macOS purges), named
+  for when it was made (`2026-12-23-140509`, `-2`...). The window is an
+  ordinary folder window, worked out from its folder as the folder changes
+  (`rootChanged` -> `scratchRootChanged`, `_scratchWindow`): its title
+  says "temporary workspace" in place of the folder's name
+  (`WindowTitle::Input::folderLabel`), the empty editor says what it is,
+  it is no recent folder and keeps no folder session (sessions.json keeps
+  50 folders; one a launch would push the user's out), but its window
+  record is kept as any other. A window holds its workspace with a flock
+  on `Scratch/.<name>.lock` (`MCScratchHold`), so a launch of another
+  mutible never removes an empty one that is open; the kernel lets go when
+  the process ends. An empty workspace (nothing but .DS_Store, no backup
+  for it, nobody holding it) is removed with rmdir when its window closes
+  or moves to another folder, and at launch (`MCScratchRemoveLeftovers`,
+  after the windows back took their holds and `reopenFoldersWithBackups`
+  ran); one with anything in it stays and File > Open Temporary
+  Workspace… (`mutible.openTemporaryWorkspace`, no key) lists it after
+  New Temporary Workspace. **Keeping it** (`scratchBeforeSaving:saveAs:
+  panel:`, `Scratch::saveStep`): the user's save of a file inside it, or
+  of an untitled buffer of it, asks first (Save with a sender that is not
+  the window: the menu, the palette; Save As; Save All, once for all its
+  tabs; the close questions' Save and Save All). A save panel gives the
+  place and the name (New Folder in it); `Scratch::keepRefusal` refuses a
+  place inside the workspace, inside the Scratch folder, or a name taken
+  (the panel's own "replace?" is not enough: a folder is never replaced).
+  The folder is moved (`moveItemAtPath:`), then the window follows it as
+  Open Parent Folder's widen does: `pathMovedFrom:to:` for the tabs, each
+  terminal whose folder was in it given the same place in the new one
+  (`TerminalView setDirectory:`, the cd at a prompt; a busy one keeps
+  working, since a move on one disk keeps the folder), and
+  `changeRootTo:keepingTabs:YES`, whose `folderWidenedFrom:` writes every
+  backup again under the new folder (and opens the old one in the tree
+  only when it is inside the new one). The file then saves at its moved
+  path: the stamp (date, inode, size) is unchanged by a move, so nothing
+  reads as changed outside. With a second panel to come (Save As, or Save
+  of an untitled buffer on show) the folder moves before it, with the
+  watcher stopped, so the panel opens in the kept folder; Cancel there
+  moves it back and starts the watcher again, and the window never saw it
+  go. mutible's own saves write in place unasked (`saveCurrentFile:` with
+  no sender: Run File, a formatter's finished save; `saveTab:`: an
+  agent's accepted edit, LaTeX's inputs; the session's web page, which
+  sends the window itself as the sender, since nobody may be at the Mac).
+  Auto-save waits (`tabTakesAutoSave:` asks `scratchHoldsAutoSaveOf:`),
+  the text kept by the backups, and the status bar says so once. Left out:
+  Save All and the close questions write an untitled buffer at its
+  Untitled-N name in the kept folder rather than asking for each; the
+  GTK port (linux/PARITY.md).
 - AppDelegate's `current` maps a window an editor made (`ownsWindow:`, Find in
   Folder and TODOs) to that editor; items that edit the file on show are
   disabled while another window is key, so keys reach that window's field.
@@ -575,6 +648,9 @@ found through that list.
 
 Each trap's first sentence, in the order it appears above; the whole
 text is in place in its section.
+
+- Temporary workspaces: a temporary workspace must never write a folder session (sessions.json keeps 50 folders, and every launch makes a workspace), never be a recent folder, and never be removed with anything in it or a backup naming it: an untitled buffer's text lives only in the backups, so its folder is empty on disk; removal is rmdir after .DS_Store, never a recursive delete.
+- Temporary workspaces: Trap: `stringByResolvingSymlinksInPath` strips `/private`, so `/private/tmp/x` resolves to `/tmp/x`, while a shell reports its directory with realpath(3) as `/private/tmp/x`; matching a terminal's directory against the moved folder with the Foundation call never matched in the GUI harness (HOME under /tmp), so the terminal never followed the keep. `MCScratchResolved` resolves the parent with realpath(3). Also: a `.md` file opens in the preview, so a suite that types into a file uses `.txt` (or turns the preview off), and the harness closes every window as a child app ends, so a child's empty workspace is gone by the time its parent looks.
 
 - Tabs, sessions and the disk (Mac): **Traps**: never move the mirror's layout manager with `replaceTextStorage:`, which carries every layout manager of the storage, the editor's too (`removeLayoutManager:` then `addLayoutManager:`); the mirror must let go of the editor's storage before its whole text is replaced (`MCSourceStorage willReplaceAll`, and `editorWillShowTab:` ...
 - Tabs, sessions and the disk (Mac): Trap: a window putting its folder's session back saves it on the way (its first tab shown), so a part read after that read the window's own empty state, not the stored one: the browser pane never came back beside a file (2026-12-21). `saveSession` is held through showWindow's restore (`holdSessionSaves:`); a new part goes between the hold and its release.

@@ -1797,7 +1797,24 @@ These may run in parallel.
   path menu of its own (a header bar's title could take a right click),
   and its `openFolder` closes the tabs, so widening needs that path to
   keep them first.
-- [ ] **4.14 Quick Open finds files elsewhere on the machine.** Added to
+- [ ] **4.14 Temporary workspaces (window.on-launch).** Added to the Mac
+  on 2026-12-23: "Temporary workspaces" in `../docs/notes/sessions.md`,
+  `mac/src/EditorController+Scratch.mm`, `mac/src/ScratchStore.mm`, the
+  `scratch_workspace` GUI suite. The core's `ScratchWorkspace.h`
+  (`planLaunch`, `hasUnsaved`, `saveStep`, `panelAfterKeep`,
+  `keepRefusal`, `reroot`, `toRemove`, `listOrder`; `scratch:*`), the
+  setting `window.on-launch` (`Settings::OnLaunch`: scratch, the default,
+  restore, last), `WindowTitle::Input::folderLabel` and the registry's
+  `mutible.openTemporaryWorkspace` (no key) are in. A launch with nothing
+  to open goes by the setting (windows with unsaved changes always come
+  back); a temporary workspace is a folder of its own under the app's data
+  folder (on Linux, beside ~/.local/share/minicode's Backups), titled
+  "temporary workspace", no recent folder and no folder session; the
+  user's first save asks where to keep it and the window follows the
+  move; auto-save waits there. Not ported: GTK's launch restores every
+  window (`restoreOpenWindows`), and its change of folder closes the tabs,
+  as for 4.13.
+- [ ] **4.15 Quick Open finds files elsewhere on the machine.** Added to
   the Mac on 2026-12-23: "Elsewhere on this Mac" in
   `../docs/notes/editor.md`, `mac/src/SpotlightFiles.mm`, the
   `quick_open_elsewhere` GUI suite. The core's `QuickOpenElsewhere`
