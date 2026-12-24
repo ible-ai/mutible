@@ -6,9 +6,9 @@
 // A second app launched with nothing to open (as the Dock launches it)
 // under scratch opens its window on a new, empty folder in the Scratch
 // folder, titled "temporary workspace", held by the window and no recent
-// folder; once that app is gone, a launch removes the empty folder it
-// left. In this process: a temporary workspace's window with a file in
-// it. mutible's own save (Run File's) writes the file in place, unasked,
+// folder; closing its window removes the empty folder, and a launch
+// removes an empty one nobody holds. In this process: a temporary
+// workspace's window with a file in it. mutible's own save (Run File's) writes the file in place, unasked,
 // and auto-save waits there; the user's Save asks where to keep the
 // workspace first, and Cancel, or a place among the temporary workspaces,
 // leaves everything as it was. Kept as kept/proj, the folder moves there
@@ -100,18 +100,23 @@ MC_GUI_SUITE(scratch_workspace) {
             done();
         });
     });
-    MCGuiStep(@"the settings as they were; the empty folder it left goes at the next launch", ^{
+    MCGuiStep(@"the settings as they were; its window closed as it ended, the empty folder with it", ^{
         MCGuiSetSettings(settingsWere);
         NSString *left = [Disk(Launched()) stringByTrimmingCharactersInSet:NSCharacterSet.newlineCharacterSet];
         MCGuiNote(@"the second app's workspace: %@", left);
         GCHECK(left.length > 0);
         if (!left.length) return;
-        GCHECK(Exists(left));   // it quit without closing its window
         GCHECK(MCScratchIsWorkspace(left));
-        GCHECK(MCScratchFolderIsEmpty(left));
-        MCScratchRemoveLeftovers();
-        GCHECK(!Exists(left));
+        GCHECK(!Exists(left));   // the harness closes its windows before it ends
         GCHECK(!Exists(LockOf(left)));
+    });
+    MCGuiStep(@"an empty one nobody holds (an app that crashed) goes at the next launch", ^{
+        NSString *orphan = MCScratchMakeWorkspace();
+        GCHECK(orphan != nil);
+        if (!orphan) return;
+        GCHECK(MCScratchFolderIsEmpty(orphan));
+        MCScratchRemoveLeftovers();
+        GCHECK(!Exists(orphan));
     });
 
     // ---- a temporary workspace's window, here
@@ -250,17 +255,17 @@ MC_GUI_SUITE(scratch_workspace) {
     });
 
     // ---- Save As: the workspace's place, then the file's in it
-    MCGuiStep(@"another temporary workspace with draft.md", ^{
+    MCGuiStep(@"another temporary workspace with draft.txt", ^{
         c = OpenScratch();
         GCHECK(c != nil);
         if (!c) return;
         MCGuiSetKeyWindow(c.window);
         ws2 = c.rootPath;
-        file = [ws2 stringByAppendingPathComponent:@"draft.md"];
+        file = [ws2 stringByAppendingPathComponent:@"draft.txt"];
         MCGuiWriteFile(file, @"# Draft\n");
         GCHECK([c showFile:file]);
     });
-    MCGuiWait(@"draft.md on show", 10, ^BOOL { return [Text(c).string hasPrefix:@"# Draft"]; });
+    MCGuiWait(@"draft.txt on show", 10, ^BOOL { return [Text(c).string hasPrefix:@"# Draft"]; });
     MCGuiStep(@"Save As, the file's panel cancelled: the folder goes back, nothing changed", ^{
         Type(c, @"Hello\n");
         [asked removeAllObjects];
@@ -305,10 +310,10 @@ MC_GUI_SUITE(scratch_workspace) {
         GCHECK(!c.isScratchWorkspace);
         GCHECK_EQ_STR(Real(c.rootPath), Real(dest));
         GCHECK(!Exists(ws2));
-        NSString *saved = [dest stringByAppendingPathComponent:@"docs/draft.md"];
+        NSString *saved = [dest stringByAppendingPathComponent:@"docs/draft.txt"];
         GCHECK_EQ_STR(Real(c.currentPath), Real(saved));
         GCHECK_EQ_STR(Disk(saved), @"Hello\n# Draft\n");
-        GCHECK_EQ_STR(Disk([dest stringByAppendingPathComponent:@"draft.md"]), @"# Draft\n");   // moved, as it was
+        GCHECK_EQ_STR(Disk([dest stringByAppendingPathComponent:@"draft.txt"]), @"# Draft\n");   // moved, as it was
         GCHECK(!c.dirty);
     });
     MCGuiStep(@"close its window", ^{
@@ -365,8 +370,8 @@ MC_GUI_SUITE(scratch_workspace) {
 }
 
 // The second app: launched with nothing to open, under window.on-launch =
-// scratch. It writes its workspace's folder down for the suite above and
-// ends without closing the window, as a quit does.
+// scratch. It writes its workspace's folder down for the suite above; the
+// harness closes its window as it ends, which removes the empty folder.
 MC_GUI_SUITE(_scratch_launch) {
     MCGuiWait(@"the temporary workspace's window made key", 10, ^BOOL {
         for (EditorController *x in MCGuiControllers())

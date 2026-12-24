@@ -44,6 +44,9 @@
 #include "FileDetails.h"
 #include "ScratchWorkspace.h"
 
+#include <climits>
+#include <cstdlib>
+
 // Set by the GUI checks: the answer to a panel this category would show,
 // in place of the panel. `kind` is @"keep" (the workspace's new place, a
 // path whose last part is the folder's name) or @"save" (an untitled
@@ -55,9 +58,15 @@ static std::string U8(NSString *s) { return s.UTF8String ?: ""; }
 // A folder's path with the links of its parent resolved: the same after
 // the folder itself has moved away, as the terminals' folders (which the
 // shells report resolved) are compared after the move.
+// The path with its parent resolved by realpath(3), as a shell reports it
+// (/private/tmp, not /tmp: stringByResolvingSymlinksInPath strips
+// /private). Only the parent, so it works for a folder already moved.
 static NSString *MCScratchResolved(NSString *path) {
-    NSString *parent = path.stringByDeletingLastPathComponent.stringByResolvingSymlinksInPath;
-    return parent.length ? [parent stringByAppendingPathComponent:path.lastPathComponent] : path;
+    NSString *parent = path.stringByDeletingLastPathComponent;
+    char buf[PATH_MAX];
+    if (parent.length && realpath(parent.fileSystemRepresentation, buf))
+        return [@(buf) stringByAppendingPathComponent:path.lastPathComponent];
+    return path;
 }
 
 static NSString *MCScratchHomeLabel(NSString *folder) {
