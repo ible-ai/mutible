@@ -30,6 +30,7 @@
 #import "Terminal.h"
 #import "TerminalPanel.h"
 #import "Keymap.h"
+#import "SpotlightFiles.h"   // MCSpotlightFake
 #include "Commands.h"
 #include "../../../tests/GuiRetry.h"
 #include "../../../tests/GuiSplit.h"
@@ -1522,6 +1523,12 @@ static void InstallExceptionReporting(void) {
 
 static void InstallSwizzles(void) {
     InstallExceptionReporting();
+    // Quick Open never asks this machine's Spotlight: it finds nothing
+    // unless a suite answers for it (QuickOpenElsewhereSuite.mm).
+    MCSpotlightFake = ^(NSArray<NSString *> *words, void (^answer)(NSArray<NSString *> *paths)) {
+        (void)words;
+        answer(@[]);
+    };
     Class W = NSWindow.class;
     Replace(W, @selector(makeKeyAndOrderFront:), ^(NSWindow *w, id) { gMadeKey = w; });
     Replace(W, @selector(orderFront:), ^(id, id) {});

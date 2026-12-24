@@ -34,6 +34,7 @@
 #import "RemoteFileCache.h"
 #import "ScratchStore.h"
 #include "ProcessEnv.h"
+#include "ProjectRoot.h"
 #include "Rename.h"
 
 @interface AppDelegate : NSObject <NSApplicationDelegate, MCRestarting, MCControlAppHost>
@@ -729,6 +730,42 @@ static NSString *MCPathBelow(NSString *root, NSString *path) {
     return best;
 }
 
+// Quick Open's file from elsewhere on this Mac (QuickOpenElsewhere.h): in
+// the window it was asked from when that window's folder holds it after
+// all (another spelling of the same place); else in the window whose
+// folder holds it (the innermost), brought to the front; else in a window
+// on its project's folder (ProjectRoot.h: its git repository's root, else
+// its own folder), the one already on exactly that folder or a new one.
+// The file is shown in a tab there with the keyboard.
+- (void)openFileFromElsewhere:(NSString *)path askedIn:(EditorController *)asking {
+    NSString *file = MCComparablePath(path);
+    BOOL dir = NO;
+    if (![[NSFileManager defaultManager] fileExistsAtPath:file isDirectory:&dir] || dir) {
+        NSBeep();   // gone since Spotlight listed it
+        return;
+    }
+    if (asking && !asking.hasNoFolder) {
+        NSString *below = MCPathBelow(MCComparablePath(asking.rootPath), file);
+        if (below) {
+            [asking openFileFromQuickOpen:[asking.rootPath stringByAppendingPathComponent:below]];
+            return;
+        }
+    }
+    NSString *inRoot = nil;
+    EditorController *c = [self controllerContaining:file spelled:&inRoot];
+    if (!c) {
+        const std::string folder = ProjectRoot::folderFor(
+            file.UTF8String ?: "", NSHomeDirectory().UTF8String ?: "", ProjectRoot::diskProbe());
+        NSString *root = MCComparablePath([NSString stringWithUTF8String:folder.c_str()] ?:
+                                              file.stringByDeletingLastPathComponent);
+        c = [self controllerRootedAt:root] ?: [self openWindowAtPath:root];
+        NSString *below = MCPathBelow(MCComparablePath(c.rootPath), file);
+        inRoot = below ? [c.rootPath stringByAppendingPathComponent:below] : file;
+    }
+    [c.window makeKeyAndOrderFront:nil];
+    if ([c showFile:inRoot]) [c focusActiveDocument];
+}
+
 // ------------------------------------------- the control channel's host
 - (NSArray<EditorController *> *)controlControllers { return [self.controllers copy]; }
 - (EditorController *)controlFrontController { return self.controllers.count ? [self current] : nil; }
@@ -1164,6 +1201,11 @@ static BOOL MCWindowTabAction(SEL a) {
         EditorController *e = weak;
         [e openFileFromQuickOpen:path];   // selected in the tree; kept unless the settings say
     };
+    // Files elsewhere on this Mac, from Spotlight, under the folder's own.
+    if ([AppSettings shared].settings.searchQuickOpenSpotlight()) {
+        __weak AppDelegate *app = self;
+        ctx.openFileElsewhere = ^(NSString *path) { [app openFileFromElsewhere:path askedIn:weak]; };
+    }
     if (c.canGoToLine)
         ctx.goToLine = ^(NSInteger line, NSInteger column) {
             [weak goToLine:(int)line column:(int)column];

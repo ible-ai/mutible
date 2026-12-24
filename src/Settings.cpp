@@ -1349,6 +1349,8 @@ const std::vector<Settings::KeyRule>& Settings::keyTable() {
                return true;),
         MC_KEY("search.use-ignore-files", Word, false,
                return boolValue(v, s.searchUseIgnoreFiles_, e);),
+        MC_KEY("search.quick-open-spotlight", Word, false,
+               return boolValue(v, s.searchQuickOpenSpotlight_, e);),
         MC_KEY("lsp.enabled", Word, false, return boolValue(v, s.lspEnabled_, e);),
         MC_KEY("lsp.share-servers", Word, false, return boolValue(v, s.lspShareServers_, e);),
         MC_KEY("lsp.idle-minutes", Word, false,
@@ -2233,6 +2235,9 @@ const char* Settings::defaultFileText() {
 # Find in Folder, Replace in Folder, TODOs and Go to File leave out what the
 # folder's .gitignore and .ignore files ignore. Dotfiles are always included.
 # search.use-ignore-files = true
+# Quick Open (Cmd+P) also lists files elsewhere on this Mac whose names hold
+# what you type, found by Spotlight, under the folder's own (macOS only).
+# search.quick-open-spotlight = on
 
 # The browser's toolbar. Web pages draw their own background.
 # browser.background = #1F1F1F
