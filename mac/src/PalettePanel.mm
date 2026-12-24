@@ -11,10 +11,12 @@
 #import "TreeDetails.h"   // MCAppDefaults
 #import "Keymap.h"
 #import "Browser.h"   // MCWebView
+#import "SpotlightFiles.h"
 #include <CoreServices/CoreServices.h>
 #include "Commands.h"   // paletteWords
 #include "CommandPalette.h"
 #include "FolderPicker.h"
+#include "QuickOpenElsewhere.h"
 
 #include <atomic>
 #include <map>
@@ -34,6 +36,11 @@ static const size_t kQuickOpenMaxFiles = 20000;
 static const NSUInteger kQuickOpenKeptListings = 8;
 
 double MCPaletteListingDelay = 0;
+// Seconds after the words last changed before Spotlight is asked.
+static const double kElsewhereDelay = 0.2;
+NSString *const MCQuickOpenElsewhereHeading = @"Elsewhere on this Mac";
+static std::string PUtf8(NSString *s) { return s.UTF8String ?: ""; }
+static std::string PHome(void) { return PUtf8(NSHomeDirectory()); }
 
 // Quick Open's last listing of a folder (with the ignore files read or
 // not), shown at once the next time the palette opens there while the
@@ -460,6 +467,14 @@ static std::vector<std::u16string> PRecentIn(NSString *root, NSArray<NSString *>
     NSString *_folderShownText;
     // A pick list with a preview: the row (index in pick.labels) on show.
     NSInteger _pickShown;
+    // Quick Open's files from elsewhere on this Mac: the words last asked
+    // of Spotlight (joined by spaces), the search out for them, and what the
+    // last search found, its candidates made once.
+    NSString *_elsewhereAsked;
+    MCSpotlightSearch *_elsewhereSearch;
+    BOOL _elsewherePending;
+    std::vector<QuickOpenElsewhere::Hit> _elsewhereHits;
+    std::vector<QuickOpenElsewhere::Candidate> _elsewhereCandidates;
 }
 
 - (instancetype)initWithFrame:(NSRect)frame commands:(NSArray<MCPaletteCommand *> *)commands
@@ -752,7 +767,18 @@ static void PFolderChanged(ConstFSEventStreamRef stream, void *info, size_t n, v
     if (CommandPalette::parse(PU16(self.field.stringValue ?: @"")).mode !=
         CommandPalette::Mode::Files)
         return;
-    // A row the user moved to stays selected when the list comes again.
+    [self refilterKeepingChoice];
+    // Return pressed before the folder was read: the row it would have
+    // run, now that the list is current.
+    if (_runWhenListed && !_listingPending) {
+        _runWhenListed = NO;
+        [self runRow:self.selected];
+    }
+}
+
+// The list made again (new files, or Spotlight's answer); a row the user
+// moved to stays selected when the list comes again.
+- (void)refilterKeepingChoice {
     NSString *chosen = nil;
     NSInteger first = -1;
     for (NSUInteger i = 0; i < self.items.count && first < 0; i++)
@@ -767,12 +793,6 @@ static void PFolderChanged(ConstFSEventStreamRef stream, void *info, size_t n, v
                 [self select:(NSInteger)i];
                 break;
             }
-    // Return pressed before the folder was read: the row it would have
-    // run, now that the list is current.
-    if (_runWhenListed && !_listingPending) {
-        _runWhenListed = NO;
-        [self runRow:self.selected];
-    }
 }
 
 - (void)setFrameSize:(NSSize)s {
@@ -890,14 +910,30 @@ static void PFolderChanged(ConstFSEventStreamRef stream, void *info, size_t n, v
         empty = [self symbolItems:items query:p.query byKind:p.byKind];
     } else if (p.mode == Mode::WorkspaceSymbols) {
         empty = [self workspaceItems:items query:p.query];
-    } else if (!self.files) {
+    } else {
+        empty = [self fileItems:items query:p.query];
+    }
+    // Out of Quick Open's files, no search of the Mac is wanted.
+    if (p.mode != Mode::Files || self.context.pick || self.context.folderPick)
+        [self cancelElsewhere];
+    [self showItems:items empty:empty parsed:p];
+}
+
+// Quick Open: the folder's files that match, then those from elsewhere on
+// this Mac. Returns what to say when there are none.
+- (NSString *)fileItems:(NSMutableArray<MCPaletteItem *> *)items
+                  query:(const std::u16string &)query {
+    using namespace CommandPalette;
+    __weak MCPaletteOverlay *weakSelf = self;
+    NSString *empty = @"";
+    if (!self.files) {
         empty = @"Listing the folder's files…";
     } else {
         NSString *root = self.context.root;
         NSString *prefix = [root hasSuffix:@"/"] ? root : [root stringByAppendingString:@"/"];
         const std::vector<std::u16string> recent = PRecentIn(root, self.context.recentFiles);
         std::set<std::u16string> recentSet(recent.begin(), recent.end());
-        for (const Match &m : rankFiles(_fileKeys, p.query, recent)) {
+        for (const Match &m : rankFiles(_fileKeys, query, recent)) {
             NSString *rel = self.files[m.index];
             MCPaletteItem *it = [MCPaletteItem new];
             it.label = rel;
@@ -915,6 +951,17 @@ static void PFolderChanged(ConstFSEventStreamRef stream, void *info, size_t n, v
         if (!items.count)
             empty = self.files.count ? @"No matching files" : @"No files in this folder";
     }
+    [self elsewhereItems:items query:query];
+    if (!items.count && _elsewherePending && self.files)
+        empty = self.files.count ? @"No matching files in this folder; looking elsewhere on this Mac…"
+                                 : @"Looking for matching files elsewhere on this Mac…";
+    return empty;
+}
+
+// The rows made for what is typed (p) on show, the first one selected.
+- (void)showItems:(NSMutableArray<MCPaletteItem *> *)items empty:(NSString *)empty
+           parsed:(const CommandPalette::Parsed &)p {
+    using namespace CommandPalette;
     // Out of "@", the editor goes back to where it was.
     if (p.mode != Mode::Symbols && self.previewed) {
         self.previewed = NO;
@@ -950,6 +997,114 @@ static void PFolderChanged(ConstFSEventStreamRef stream, void *info, size_t n, v
         self.items[(NSUInteger)self.selected].preview)
         self.items[(NSUInteger)self.selected].preview();
 }
+
+// ----------------------------------------- Quick Open: elsewhere on this Mac
+// After the folder's own matches, files elsewhere on this Mac whose names
+// hold the words typed (QuickOpenElsewhere.h), from Spotlight. The search
+// starts a moment after the words last changed, a new one cancelling the
+// one out; the last answer stays listed (filtered by what is typed) until
+// the next comes, so typing more never empties the section in between.
+- (void)elsewhereItems:(NSMutableArray<MCPaletteItem *> *)items
+                 query:(const std::u16string &)query {
+    void (^open)(NSString *) = self.context.openFileElsewhere;
+    if (!open) return;
+    const std::vector<std::string> words = QuickOpenElsewhere::nameWords(query);
+    if (words.empty()) {
+        [self cancelElsewhere];
+        _elsewhereHits.clear();
+        _elsewhereCandidates.clear();
+        return;
+    }
+    NSMutableArray<NSString *> *ws = [NSMutableArray array];
+    for (const std::string &w : words)
+        if (NSString *s = [NSString stringWithUTF8String:w.c_str()]) [ws addObject:s];
+    NSString *key = [ws componentsJoinedByString:@" "];
+    if (![key isEqualToString:_elsewhereAsked]) {
+        [self cancelElsewhere];
+        _elsewhereAsked = key;
+        _elsewherePending = YES;
+        [self performSelector:@selector(askElsewhere:) withObject:key afterDelay:kElsewhereDelay];
+    }
+    if (_elsewhereCandidates.empty()) return;
+    const std::vector<QuickOpenElsewhere::Row> rows =
+        QuickOpenElsewhere::rows(_elsewhereCandidates, query);
+    if (rows.empty()) return;
+    MCPaletteItem *heading = [MCPaletteItem new];
+    heading.heading = YES;
+    heading.label = MCQuickOpenElsewhereHeading;
+    heading.text = [[NSAttributedString alloc]
+        initWithString:heading.label
+            attributes:@{NSFontAttributeName: MCPanelFont(kPanel, 11, NSFontWeightSemibold),
+                         NSForegroundColorAttributeName: self.mutedColor}];
+    [items addObject:heading];
+    __weak MCPaletteOverlay *weakSelf = self;
+    for (const QuickOpenElsewhere::Row &r : rows) {
+        NSString *path = [NSString stringWithUTF8String:_elsewhereHits[r.hit].path.c_str()];
+        if (!path) continue;
+        MCPaletteItem *it = [MCPaletteItem new];
+        it.label = PNS(r.label);
+        it.text = [self attributed:it.label title:PNS(r.label.substr(r.nameAt)) match:r.match];
+        it.run = ^{
+            [weakSelf closeRestoringFocus:YES];
+            dispatch_async(dispatch_get_main_queue(), ^{ open(path); });
+        };
+        [items addObject:it];
+    }
+}
+
+- (void)askElsewhere:(NSString *)key {
+    if (self.closing || ![key isEqualToString:_elsewhereAsked]) return;
+    __weak MCPaletteOverlay *weakSelf = self;
+    const std::vector<std::string> listed = [self elsewhereListedFolders];
+    const std::string home = PHome();
+    _elsewhereSearch = [MCSpotlightSearch
+        searchNamesHolding:[key componentsSeparatedByString:@" "]
+                      done:^(std::vector<QuickOpenElsewhere::Hit> found) {
+                          // The candidates made off the main thread (thousands
+                          // of paths), then listed.
+                          auto hits = std::make_shared<std::vector<QuickOpenElsewhere::Hit>>(std::move(found));
+                          dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+                              auto cands = std::make_shared<std::vector<QuickOpenElsewhere::Candidate>>(
+                                  QuickOpenElsewhere::candidates(*hits, home, listed));
+                              dispatch_async(dispatch_get_main_queue(), ^{
+                                  MCPaletteOverlay *me = weakSelf;
+                                  if (!me || me.closing || ![key isEqualToString:me->_elsewhereAsked])
+                                      return;
+                                  me->_elsewhereSearch = nil;
+                                  me->_elsewherePending = NO;
+                                  me->_elsewhereHits = std::move(*hits);
+                                  me->_elsewhereCandidates = std::move(*cands);
+                                  if ([me showsFiles]) [me refilterKeepingChoice];
+                              });
+                          });
+                      }];
+}
+
+// The window's folder, which the first section lists: as spelled, as the
+// tree compares (no /private), and as Spotlight spells it (realpath:
+// /private/tmp for /tmp).
+- (std::vector<std::string>)elsewhereListedFolders {
+    std::vector<std::string> listed;
+    NSString *root = self.context.root;
+    if (!root.length) return listed;
+    listed.push_back(PUtf8(root));
+    listed.push_back(PUtf8(root.stringByResolvingSymlinksInPath));
+    char real[PATH_MAX];
+    if (realpath(root.fileSystemRepresentation, real)) listed.push_back(real);
+    return listed;
+}
+
+// No search out or about to start (the section's rows stay).
+- (void)cancelElsewhere {
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(askElsewhere:)
+                                               object:nil];
+    [_elsewhereSearch cancel];
+    _elsewhereSearch = nil;
+    _elsewhereAsked = nil;
+    _elsewherePending = NO;
+}
+
+- (BOOL)searchingElsewhere { return _elsewherePending; }
 
 // ------------------------------------------------------------- pick lists
 // The caller's rows that match what is typed, best first, then the row made
@@ -1010,8 +1165,6 @@ static void PFolderChanged(ConstFSEventStreamRef stream, void *info, size_t n, v
 }
 
 // ------------------------------------------------------------- folders
-static std::string PUtf8(NSString *s) { return s.UTF8String ?: ""; }
-static std::string PHome(void) { return PUtf8(NSHomeDirectory()); }
 
 - (std::string)folderBase {
     NSString *b = self.context.folderPick.baseFolder;
@@ -1606,6 +1759,7 @@ static NSString *POneLine(NSString *s) {
     if (_cancelListing) _cancelListing->store(true);
     [self stopFolderEvents];
     if (_cancelFolders) _cancelFolders->store(true);
+    [self cancelElsewhere];
     [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(askWorkspace:)
                                                object:nil];
     if (self.workspaceAsked && self.context.cancelWorkspaceSymbols)
@@ -1735,6 +1889,11 @@ BOOL MCCommandPaletteFilesListed(NSView *palette) {
     return [palette isKindOfClass:MCPaletteOverlay.class] &&
            ((MCPaletteOverlay *)palette).files != nil &&
            ![(MCPaletteOverlay *)palette listingPending];
+}
+
+BOOL MCCommandPaletteSearchingElsewhere(NSView *palette) {
+    return [palette isKindOfClass:MCPaletteOverlay.class] &&
+           [(MCPaletteOverlay *)palette searchingElsewhere];
 }
 
 BOOL MCCommandPaletteShowsFiles(NSView *palette) {

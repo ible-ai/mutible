@@ -32,7 +32,9 @@
 #import "Migration.h"
 #import "RemoteConnect.h"
 #import "RemoteFileCache.h"
+#import "ScratchStore.h"
 #include "ProcessEnv.h"
+#include "ProjectRoot.h"
 #include "Rename.h"
 
 @interface AppDelegate : NSObject <NSApplicationDelegate, MCRestarting, MCControlAppHost,
@@ -130,6 +132,9 @@ NSURL * (^MCDockFolderChooser)(void) = nil;
     // After whichever windows this launch opens: folders whose unsaved
     // buffers outlived a crash get theirs (BackupStore).
     dispatch_async(dispatch_get_main_queue(), ^{ [self reopenFoldersWithBackups]; });
+    // Then the temporary workspaces left empty by windows that did not
+    // close (a quit, a crash), now that the windows back hold theirs.
+    dispatch_async(dispatch_get_main_queue(), ^{ MCScratchRemoveLeftovers(); });
     // Started by Request a Change's restart: the windows that were open, and
     // the conversation with Claude where it was.
     NSDictionary *restart = MCTakeRestartRecord();
@@ -151,11 +156,14 @@ NSURL * (^MCDockFolderChooser)(void) = nil;
         return;
     }
     // Launched with nothing to open (the Dock, Finder, `open -a`, the
-    // reopening after a `brew upgrade`): every window open when mutible
-    // last quit, as it was (VS Code's window.restoreWindows "all"). A first
-    // launch, or one after the record was lost, opens the cwd, or an empty
+    // reopening after a `brew upgrade`): what window.on-launch says, a new
+    // temporary workspace (the default), every window open when mutible
+    // last quit, as it was (restore, VS Code's window.restoreWindows
+    // "all"), or the one in front then (last); windows with unsaved
+    // changes come back whichever it is (openWindowsForLaunch). With
+    // nothing to bring back under restore or last, the cwd, or an empty
     // window when the cwd is / (openWindowForLaunchIn:).
-    if (args.count < 2 && [self restoreOpenWindows]) {
+    if (args.count < 2 && [self openWindowsForLaunch]) {
         if (!MCBenchActive()) [NSApp activateIgnoringOtherApps:YES];
         return;
     }
@@ -229,6 +237,41 @@ NSURL * (^MCDockFolderChooser)(void) = nil;
     }
     [front.window makeKeyAndOrderFront:nil];
     return front;
+}
+
+// What a launch with nothing to open brings up (window.on-launch,
+// EditorController's windowsForLaunchNewScratch:): the windows to bring
+// back, opened back to front, then a new temporary workspace in front of
+// them when the plan says so; nil when there is nothing at all. Request a
+// Change's restart brings back every window (restoreOpenWindows).
+- (EditorController *)openWindowsForLaunch {
+    BOOL newScratch = NO;
+    NSArray<NSDictionary *> *windows = [EditorController windowsForLaunchNewScratch:&newScratch];
+    EditorController *front = nil;
+    for (NSDictionary *w in windows.reverseObjectEnumerator)
+        front = [self openWindowAtPath:w[@"root"] restoring:w[@"record"]];
+    if (newScratch) front = [self openScratchWindow] ?: front;
+    [front.window makeKeyAndOrderFront:nil];
+    return front;
+}
+
+// A window on a new temporary workspace (EditorController+Scratch.mm); nil
+// when the folder could not be made.
+- (EditorController *)openScratchWindow {
+    NSString *folder = MCScratchMakeWorkspace();
+    return folder ? [self openWindowAtPath:folder restoring:nil] : nil;
+}
+
+// File > Open Temporary Workspace…: the window in front's pick list, or
+// with no window a new one at once.
+- (void)openTemporaryWorkspace:(id)sender {
+    EditorController *c = [self current];
+    if (c) {
+        [c openTemporaryWorkspace:sender];
+        return;
+    }
+    [[self openScratchWindow].window makeKeyAndOrderFront:nil];
+    [NSApp activateIgnoringOtherApps:YES];
 }
 
 // A window for every folder with backups that no window holds (a crash in a
@@ -695,6 +738,42 @@ static NSString *MCPathBelow(NSString *root, NSString *path) {
     }
     if (best) *spelled = [best.rootPath stringByAppendingPathComponent:bestBelow];
     return best;
+}
+
+// Quick Open's file from elsewhere on this Mac (QuickOpenElsewhere.h): in
+// the window it was asked from when that window's folder holds it after
+// all (another spelling of the same place); else in the window whose
+// folder holds it (the innermost), brought to the front; else in a window
+// on its project's folder (ProjectRoot.h: its git repository's root, else
+// its own folder), the one already on exactly that folder or a new one.
+// The file is shown in a tab there with the keyboard.
+- (void)openFileFromElsewhere:(NSString *)path askedIn:(EditorController *)asking {
+    NSString *file = MCComparablePath(path);
+    BOOL dir = NO;
+    if (![[NSFileManager defaultManager] fileExistsAtPath:file isDirectory:&dir] || dir) {
+        NSBeep();   // gone since Spotlight listed it
+        return;
+    }
+    if (asking && !asking.hasNoFolder) {
+        NSString *below = MCPathBelow(MCComparablePath(asking.rootPath), file);
+        if (below) {
+            [asking openFileFromQuickOpen:[asking.rootPath stringByAppendingPathComponent:below]];
+            return;
+        }
+    }
+    NSString *inRoot = nil;
+    EditorController *c = [self controllerContaining:file spelled:&inRoot];
+    if (!c) {
+        const std::string folder = ProjectRoot::folderFor(
+            file.UTF8String ?: "", NSHomeDirectory().UTF8String ?: "", ProjectRoot::diskProbe());
+        NSString *root = MCComparablePath([NSString stringWithUTF8String:folder.c_str()] ?:
+                                              file.stringByDeletingLastPathComponent);
+        c = [self controllerRootedAt:root] ?: [self openWindowAtPath:root];
+        NSString *below = MCPathBelow(MCComparablePath(c.rootPath), file);
+        inRoot = below ? [c.rootPath stringByAppendingPathComponent:below] : file;
+    }
+    [c.window makeKeyAndOrderFront:nil];
+    if ([c showFile:inRoot]) [c focusActiveDocument];
 }
 
 // ------------------------------------------- the control channel's host
@@ -1243,6 +1322,11 @@ static BOOL MCWindowTabAction(SEL a) {
         EditorController *e = weak;
         [e openFileFromQuickOpen:path];   // selected in the tree; kept unless the settings say
     };
+    // Files elsewhere on this Mac, from Spotlight, under the folder's own.
+    if ([AppSettings shared].settings.searchQuickOpenSpotlight()) {
+        __weak AppDelegate *app = self;
+        ctx.openFileElsewhere = ^(NSString *path) { [app openFileFromElsewhere:path askedIn:weak]; };
+    }
     if (c.canGoToLine)
         ctx.goToLine = ^(NSInteger line, NSInteger column) {
             [weak goToLine:(int)line column:(int)column];
@@ -1527,6 +1611,10 @@ static void BuildMenu(void) {
     // has no such command.
     [fileMenu addItemWithTitle:@"Open Parent Folder…"
                         action:@selector(openParentFolder:) keyEquivalent:@""];
+    // A new temporary workspace, or one kept with something in it
+    // (EditorController+Scratch.mm). No key: VS Code has no such command.
+    [fileMenu addItemWithTitle:@"Open Temporary Workspace…"
+                        action:@selector(openTemporaryWorkspace:) keyEquivalent:@""];
     [fileMenu addItem:[NSMenuItem separatorItem]];
     [fileMenu addItemWithTitle:@"Save"
                         action:@selector(saveCurrentFile:)

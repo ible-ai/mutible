@@ -2,6 +2,7 @@
 #import "BackupStore.h"
 #import "EditorTab.h"
 #import "Environment.h"
+#include "ScratchWorkspace.h"
 #include <sys/sysctl.h>
 #include <unistd.h>
 
@@ -223,6 +224,18 @@ static std::string U8(NSString *s) { return s.UTF8String ? s.UTF8String : ""; }
     for (const std::string &r : Backups::foldersToReopen(_store.list(), roots, [self liveTest]))
         if (NSString *s = [NSString stringWithUTF8String:r.c_str()]) [out addObject:s];
     return out;
+}
+
+- (BOOL)hasBackupsInFolder:(NSString *)folder {
+    if (!folder.length) return NO;
+    const std::string dir = U8(folder);
+    for (const Backups::Entry &e : _store.list())
+        if (Scratch::inside(e.root, dir) || Scratch::inside(e.path, dir)) return YES;
+    return NO;
+}
+
+- (BOOL)hasUnsavedForWindow:(NSString *)window root:(NSString *)realRoot {
+    return Scratch::hasUnsaved(U8(window ?: @""), U8(realRoot ?: @""), _store.list(), [self liveTest]);
 }
 
 - (void)cleanUpOnce {

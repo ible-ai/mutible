@@ -1059,6 +1059,16 @@ const std::vector<Settings::KeyRule>& Settings::keyTable() {
                    return false;
                }
                return true;),
+        MC_KEY("window.on-launch", Word, false,
+               const std::string w = lower(v);
+               if (w == "scratch") s.onLaunch_ = OnLaunch::Scratch;
+               else if (w == "restore") s.onLaunch_ = OnLaunch::Restore;
+               else if (w == "last") s.onLaunch_ = OnLaunch::Last;
+               else {
+                   e = "'" + v + "' is not scratch, restore or last";
+                   return false;
+               }
+               return true;),
         MC_KEY("editor.ruler", Word, false,
                // A column, a list of them without spaces (80,120), or off.
                const std::string w = lower(v);
@@ -1339,6 +1349,8 @@ const std::vector<Settings::KeyRule>& Settings::keyTable() {
                return true;),
         MC_KEY("search.use-ignore-files", Word, false,
                return boolValue(v, s.searchUseIgnoreFiles_, e);),
+        MC_KEY("search.quick-open-spotlight", Word, false,
+               return boolValue(v, s.searchQuickOpenSpotlight_, e);),
         MC_KEY("lsp.enabled", Word, false, return boolValue(v, s.lspEnabled_, e);),
         MC_KEY("lsp.share-servers", Word, false, return boolValue(v, s.lspShareServers_, e);),
         MC_KEY("lsp.idle-minutes", Word, false,
@@ -2155,6 +2167,15 @@ const char* Settings::defaultFileText() {
 # save them, and Don't Save throws them away. Closing a tab or a window asks
 # either way.
 # files.hot-exit = on-exit
+# What a launch with nothing to open brings up (macOS: the Dock, Finder,
+# `open -a`): scratch opens one window on a new temporary workspace, a folder
+# kept under ~/Library/Application Support/Mutible/Scratch, and the first
+# time you save a file in it mutible asks where to keep that folder; restore
+# brings back every window open when mutible last quit, as VS Code's
+# window.restoreWindows all; last brings back only the window that was in
+# front. Whichever you choose, a window with unsaved changes comes back with
+# them, and opening a file or folder by name opens just that.
+# window.on-launch = scratch
 # Change bars beside the line numbers for a file git tracks (macOS), as VS
 # Code's: lines added, lines changed, and where lines were deleted, against
 # the version git has staged for it (else the last commit's). A click on one
@@ -2214,6 +2235,9 @@ const char* Settings::defaultFileText() {
 # Find in Folder, Replace in Folder, TODOs and Go to File leave out what the
 # folder's .gitignore and .ignore files ignore. Dotfiles are always included.
 # search.use-ignore-files = true
+# Quick Open (Cmd+P) also lists files elsewhere on this Mac whose names hold
+# what you type, found by Spotlight, under the folder's own (macOS only).
+# search.quick-open-spotlight = on
 
 # The browser's toolbar. Web pages draw their own background.
 # browser.background = #1F1F1F

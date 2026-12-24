@@ -23,6 +23,7 @@
 #import "Terminal.h"
 #import "TerminalPanel.h"
 #include "WindowTitle.h"
+#include "ScratchWorkspace.h"
 
 @implementation EditorController (WindowTitle)
 
@@ -128,6 +129,8 @@ static NSString *MCFormatDuration(double seconds) {
     // The folder's name after the file or pane, as VS Code's title: eight
     // windows on eight worktrees, all on one page, told apart (round 13).
     in.nameFolder = true;
+    // A temporary workspace by what it is, not its made-up name.
+    if (self.isScratchWorkspace) in.folderLabel = Scratch::kTitleLabel;
     // A window over SSH (stage 8): its host and folder, and whether the
     // connection is there.
     const BOOL remote = self.sessionIsRemote;

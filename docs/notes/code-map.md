@@ -30,7 +30,10 @@ goes here first, with tests; the GUI only displays it.
   of unsaved tabs, with a POSIX `Fs`), `TabSessions` (what a folder and a
   window keep between runs: sessions.json's `Store`, the window record),
   `SavePlan` (when backups, auto-saves and GTK's session are written,
-  from a clock the port ticks), `FileDetails` (tree sorts, ages, folder
+  from a clock the port ticks), `ScratchWorkspace` (temporary workspaces:
+  what a launch brings back by window.on-launch, whether a save keeps the
+  workspace first, where it may go, paths following the move, the
+  leftovers a launch removes), `FileDetails` (tree sorts, ages, folder
   totals, the tree's focus: Focus on Folder's breadcrumb and widening, and Add to Focus's set of folders), `RunFile` (Run File's quoting), `Runnables` (the tests in a
   file, found through the highlighter's tokens, and the command for one
   test or the file), `RightAreaLayout` (the right
@@ -183,7 +186,12 @@ goes here first, with tests; the GUI only displays it.
   conflict blocks, and what keeping a side or both makes of the text).
 - `CommandPalette` (matching, modes, Quick Open; symbol rows in
   `CommandPaletteSymbols.cpp`, apart so `mutible-cli` links the rest
-  without the language servers' names), `FolderPicker`
+  without the language servers' names), `QuickOpenElsewhere` (Quick
+  Open's "Elsewhere on this Mac": the words Spotlight is asked for, the
+  noise left out, the rows ranked), `ProjectRoot` (the folder a file
+  belongs to: its git repository's root, a `.git` folder or a worktree's
+  `.git` file, else its own folder; for any place that opens a window
+  for a loose file), `FolderPicker`
   (the folder picker's paths, rows and completion), `ThemePicker` (the
   theme picker's list and its preview, choose and cancel), `HintsSearch.h`
   (the shortcut hints' search, header only), `WindowTitle.h` (the
@@ -343,6 +351,8 @@ goes here first, with tests; the GUI only displays it.
   color by its `FileIcon::Type`, for the tree and Find in Folder), `TreeFocusBar` (the focused tree's
   breadcrumb row, or its label row for several folders),
   `FormatRunner`, `BackupStore`, `SessionStore` (sessions.json),
+  `ScratchStore` (temporary workspaces on disk: the Scratch folder, a new
+  one, the windows' holds on them, the empty ones removed),
   `SessionLink` (the session's hosts, the process's and each folder's
   headless one, and each tab's document on them and its saves through
   them, editor.session-host;
@@ -359,7 +369,9 @@ goes here first, with tests; the GUI only displays it.
   waiting for it; stage 8), `TypesetPages`
   (the session web page's LaTeX pages drawn as PNGs with CoreGraphics,
   off the main thread; `docs/notes/session-host.md`),
-  `PalettePanel`, `Navigation`, `HintsSearchBox` (the hints panel's search box),
+  `PalettePanel`, `SpotlightFiles` (Quick Open's Spotlight search,
+  NSMetadataQuery on a queue of its own, and `MCSpotlightFake`, the GUI
+  checks' seam), `Navigation`, `HintsSearchBox` (the hints panel's search box),
   `SidebarIcons` (`MCSidebarHost`, the split view's first subview, and its
   row of panel icons, workbench.sidebar-icons),
   `TitlebarDoubleClick` (`MCTitlebarWindow`, the editor's window: a
@@ -409,7 +421,7 @@ tab. The rest is in `EditorController+<Concern>.mm`: Layout, StatusBar, Panels
 (terminal dock, browser, keyboard between panes), Search, Tree, TreeDetails,
 Tabs (tabs, closed tabs, saving), Session (the session host's hooks), Remote (a window over SSH's tree, Quick Open, Find in Folder and new files through its host, and what it refuses there), RemoteViewers (a window over SSH's files in the viewers, through copies read from its host, and its Markdown pictures), Groups (the split editor, and the window's Model::Window behind both), Persistence (sessions, backups, auto-save,
 files changed outside), PageTabs (the review, commit and comparison tabs
-as sessions keep them, made again on restore), TreeFocus (Focus on Folder and Add to Focus), ParentFolder (Open Parent Folder…: a folder above the window's in a new window or the window widened to it, and the title's path menu), TreeReveal (the tree following the active tab), MultiSelect (several tree rows or tabs selected by Command-click, and Compare Selected), WindowTitle (the window's title and representedURL, by who has the keyboard), EmptyWindow (New Window's window with no folder: what it shows and skips, until Open Folder gives it one), PaneWindow (the Dock menu's windows of one pane: a terminal, the file explorer, the agents dashboard; their set-up, what they keep, and what they hand to other windows), Rendering (what the editor's slot shows), Highlighting,
+as sessions keep them, made again on restore), TreeFocus (Focus on Folder and Add to Focus), ParentFolder (Open Parent Folder…: a folder above the window's in a new window or the window widened to it, and the title's path menu), TreeReveal (the tree following the active tab), MultiSelect (several tree rows or tabs selected by Command-click, and Compare Selected), WindowTitle (the window's title and representedURL, by who has the keyboard), EmptyWindow (New Window's window with no folder: what it shows and skips, until Open Folder gives it one), PaneWindow (the Dock menu's windows of one pane: a terminal, the file explorer, the agents dashboard; their set-up, what they keep, and what they hand to other windows), Scratch (a window on a temporary workspace: its title, auto-save waiting, the first save asking where to keep the folder and the window following it there, File > Open Temporary Workspace…), Rendering (what the editor's slot shows), Highlighting,
 Settings, Format, EditorView (line numbers, brackets, zoom, comments, tasks,
 editing hooks), Bookmarks (web bookmarks, the browser window), Navigation,
 LanguageServers, Agents (inline agent, Request a

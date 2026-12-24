@@ -377,6 +377,11 @@ const std::vector<Command>& all() {
         // has no such command, so no key.
         {"mutible.openParentFolder", "Open Parent Folder…", "File", "", A, "openParentFolder:", 0,
          0, nullptr},
+        // A new temporary workspace (window.on-launch = scratch's), or one
+        // kept with something in it (EditorController+Scratch.mm). VS Code
+        // has no such command, so no key.
+        {"mutible.openTemporaryWorkspace", "Open Temporary Workspace…", "File", "", A,
+         "openTemporaryWorkspace:", 0, 0, nullptr},
         {"mutible.latex.exportPDF", "Export PDF…", "File", "shift+cmd+s", A, "exportPDF:", 0, 0,
          nullptr},
         // A Markdown file as a standalone page (VS Code has no export).

@@ -5,6 +5,9 @@
 #include <set>
 
 #include "TabSessions.h"
+#include "ScratchWorkspace.h"
+#import "ScratchStore.h"
+#import "AppSettings.h"
 #include "LargeFile.h"
 #import "PieceString.h"
 #import "SessionStore.h"
@@ -78,7 +81,10 @@ static std::vector<std::string> MCTreeFocusList(NSArray<NSString *> *folders) {
 }
 
 - (void)saveSession {
-    if (![self sessionsEnabled] || !_root.path || self.hasNoFolder) return;
+    // A temporary workspace keeps no folder session: each launch makes one,
+    // and sessions.json's 50 folders would soon be theirs. Its window
+    // record brings its tabs back.
+    if (![self sessionsEnabled] || !_root.path || self.hasNoFolder || self.isScratchWorkspace) return;
     if (_sessionSavesHeld) {   // a window opening is still reading what is stored
         _sessionSaveWaiting = YES;
         return;
@@ -466,10 +472,22 @@ static NSDictionary *MCGroupsState(const EditorTabs::GroupsSession &g) {
 
 + (NSArray<NSDictionary *> *)windowsToRestore {
     if (!MCSessionsEnabled()) return @[];
+    return [self windowsBroughtBack:MCSessionsWindowsToRestore() plan:nullptr];
+}
+
+// The stored windows a plan picked (all of them without one), as
+// openWindowAtPath:restoring: takes them, their backup keys reserved.
++ (NSArray<NSDictionary *> *)windowsBroughtBack:(const std::vector<TabSessions::Window> &)stored
+                                           plan:(const Scratch::LaunchPlan *)plan {
     NSMutableArray *out = [NSMutableArray array];
     NSFileManager *fm = [NSFileManager defaultManager];
     NSMutableArray<NSString *> *keys = [NSMutableArray array];
-    for (const TabSessions::Window &w : MCSessionsWindowsToRestore()) {
+    std::vector<size_t> picked;
+    if (plan) picked = plan->restore;
+    else for (size_t i = 0; i < stored.size(); i++) picked.push_back(i);
+    for (size_t i : picked) {
+        if (i >= stored.size()) continue;
+        const TabSessions::Window &w = stored[i];
         NSString *root = @(w.root.c_str());
         BOOL dir = NO;
         if (!root.length || ![fm fileExistsAtPath:root isDirectory:&dir] || !dir) continue;
@@ -481,6 +499,30 @@ static NSDictionary *MCGroupsState(const EditorTabs::GroupsSession &g) {
     // a folder no longer takes another's (round 10's workspace item 1).
     [[MCBackupStore shared] reserveWindowKeys:keys];
     return out;
+}
+
++ (NSArray<NSDictionary *> *)windowsForLaunchNewScratch:(BOOL *)newScratch {
+    if (newScratch) *newScratch = NO;
+    if (!MCSessionsEnabled()) return @[];   // the demos and the benchmark: as before
+    const Settings::OnLaunch mode = [AppSettings shared].settings.onLaunch();
+    const std::vector<TabSessions::Window> stored = MCSessionsWindowsToRestore();
+    if (mode == Settings::OnLaunch::Restore) return [self windowsBroughtBack:stored plan:nullptr];
+    NSFileManager *fm = [NSFileManager defaultManager];
+    MCBackupStore *backups = [MCBackupStore shared];
+    std::vector<Scratch::LaunchWindow> seen;
+    for (const TabSessions::Window &w : stored) {
+        NSString *root = @(w.root.c_str());
+        BOOL dir = NO;
+        Scratch::LaunchWindow l;
+        l.exists = root.length && [fm fileExistsAtPath:root isDirectory:&dir] && dir;
+        l.scratch = l.exists && MCScratchIsWorkspace(root);
+        l.unsaved = l.exists && [backups hasUnsavedForWindow:@(w.backupKey.c_str())
+                                                        root:root.stringByResolvingSymlinksInPath];
+        seen.push_back(l);
+    }
+    const Scratch::LaunchPlan plan = Scratch::planLaunch(mode, seen);
+    if (newScratch) *newScratch = plan.newScratch;
+    return [self windowsBroughtBack:stored plan:&plan];
 }
 
 // A folder opened by name (the command line, Finder, `open -a Mutible
@@ -1056,7 +1098,8 @@ static NSString *MCTabEncodingName(MCTab *t) {
 // agent edits only the tab on show): it is written once the bar closes.
 - (BOOL)tabTakesAutoSave:(MCTab *)t {
     return t.dirty && t.loaded && !t.gone && !t.untitled && [self tabTakesBackup:t] &&
-           t != _formatSaveTab && !(t == _activeTab && _agent.editPending);
+           t != _formatSaveTab && !(t == _activeTab && _agent.editPending) &&
+           ![self scratchHoldsAutoSaveOf:t];   // a temporary workspace's waits for ⌘S
 }
 
 // The planner told the setting as it is now.

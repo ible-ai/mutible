@@ -90,6 +90,7 @@ preview_tabs 2.8
 previews 47.4
 problems 4.4
 processes 18.9
+quick_open_elsewhere 8.1
 remote_ssh 47.4
 replace_in_folder 3.6
 run_file 1.4
