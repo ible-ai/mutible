@@ -461,8 +461,10 @@ MCPaneWindowKind MCPaneWindowKindNamed(NSString *name);
 // (Scratch::planLaunch): the same dictionaries, front first, those whose
 // unsaved buffers wait in the backups always among them; *newScratch says
 // to open a new temporary workspace in front of them. Only those windows'
-// backups wait for them (reserveWindowKeys:).
-+ (NSArray<NSDictionary *> *)windowsForLaunchNewScratch:(BOOL *)newScratch;
+// backups wait for them (reserveWindowKeys:). With a Dock item's id (a
+// launch by the Dock tile plug-in, src/DockItems.h), only the windows with
+// unsaved buffers, whatever the setting, and no temporary workspace.
++ (NSArray<NSDictionary *> *)windowsForLaunchNewScratch:(BOOL *)newScratch dockItem:(NSString *)dockItem;
 // Before showWindow: the window comes back as `record` says, its tabs from
 // it rather than from the folder's session.
 - (void)restoreWindowRecord:(NSString *)record;

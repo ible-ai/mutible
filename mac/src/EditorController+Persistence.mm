@@ -501,12 +501,13 @@ static NSDictionary *MCGroupsState(const EditorTabs::GroupsSession &g) {
     return out;
 }
 
-+ (NSArray<NSDictionary *> *)windowsForLaunchNewScratch:(BOOL *)newScratch {
++ (NSArray<NSDictionary *> *)windowsForLaunchNewScratch:(BOOL *)newScratch dockItem:(NSString *)dockItem {
     if (newScratch) *newScratch = NO;
     if (!MCSessionsEnabled()) return @[];   // the demos and the benchmark: as before
     const Settings::OnLaunch mode = [AppSettings shared].settings.onLaunch();
     const std::vector<TabSessions::Window> stored = MCSessionsWindowsToRestore();
-    if (mode == Settings::OnLaunch::Restore) return [self windowsBroughtBack:stored plan:nullptr];
+    if (mode == Settings::OnLaunch::Restore && !dockItem.length)
+        return [self windowsBroughtBack:stored plan:nullptr];
     NSFileManager *fm = [NSFileManager defaultManager];
     MCBackupStore *backups = [MCBackupStore shared];
     std::vector<Scratch::LaunchWindow> seen;
@@ -520,7 +521,7 @@ static NSDictionary *MCGroupsState(const EditorTabs::GroupsSession &g) {
                                                         root:root.stringByResolvingSymlinksInPath];
         seen.push_back(l);
     }
-    const Scratch::LaunchPlan plan = Scratch::planLaunch(mode, seen);
+    const Scratch::LaunchPlan plan = Scratch::planLaunch(mode, seen, Utf8String(dockItem));
     if (newScratch) *newScratch = plan.newScratch;
     return [self windowsBroughtBack:stored plan:&plan];
 }

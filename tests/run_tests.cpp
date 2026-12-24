@@ -12067,6 +12067,7 @@ static void testMultiCaretOccurrences() {
 #include "rename_tests.inc"
 #include "window_title_tests.inc"
 #include "scratch_workspace_tests.inc"
+#include "dock_items_tests.inc"
 #include "sidebar_panels_tests.inc"
 #include "remote_cache_tests.inc"
 #include "multi_select_tests.inc"
@@ -12294,6 +12295,7 @@ int main() {
     testRename();
     testWindowTitle();
     testScratchWorkspace();
+    testDockItems();
     testRemoteCache();
     std::printf("\n%d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

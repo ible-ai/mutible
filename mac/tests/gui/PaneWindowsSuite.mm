@@ -20,6 +20,17 @@
 //     the newest first; a session not written for two days is read only to
 //     its first prompt and shows no counts; a second Agents Dashboard
 //     brings the first forward.
+//   - The Dock tile plug-in (build/MutibleDockTile.docktileplugin, loaded
+//     here with NSBundle; its items are never picked, as that launches an
+//     app) lists the same items as the Dock menu, with the same ids
+//     (src/DockItems.h). A launch for an item (`--dock-item`,
+//     openWindowsForLaunchWithDockItem:) opens that item's window in front
+//     and no temporary workspace; the plug-in's notification to a running
+//     copy opens it only when it names this copy's bundle. A second app
+//     started as the plug-in starts one (`--dock-item terminal`, under the
+//     default window.on-launch = scratch) opens one window, the terminal
+//     window: that child runs this suite with MC_GUI_DOCK_LAUNCH set, and
+//     only its last steps (DockLaunchChild).
 #import "Harness.h"
 #import "EditorController.h"
 #import "EditorController+Private.h"
@@ -41,6 +52,11 @@
 @interface NSObject (PaneWindowsSuite)
 - (NSMenu *)applicationDockMenu:(NSApplication *)sender;
 - (EditorController *)openPaneWindow:(MCPaneWindowKind)kind restoring:(NSString *)record;
+- (void)openWindowsForLaunchWithDockItem:(NSString *)item;
+- (BOOL)openDockItem:(NSString *)item;
+- (void)dockItemNotified:(NSNotification *)note;
+// The Dock tile plug-in's principal class (NSDockTilePlugIn).
+- (NSMenu *)dockMenu;
 @end
 
 namespace {
@@ -110,9 +126,35 @@ NSInteger RowWith(NSArray<NSString *> *rows, NSString *text) {
         if ([rows[i] containsString:text]) return (NSInteger)i;
     return -1;
 }
+
+// The second app the suite starts with `--dock-item terminal`, as the Dock
+// tile plug-in starts mutible: its launch opened the terminal window, in
+// front, and no temporary workspace. Any other window is one with unsaved
+// changes coming back (none held by the first app, which is running), never
+// a window of one pane.
+void DockLaunchChild() {
+    MCGuiWait(@"the launch opens a window", 10, ^BOOL { return MCGuiControllers().count > 0; });
+    MCGuiStep(@"the terminal window in front, and no temporary workspace", ^{
+        NSUInteger terminals = 0;
+        for (EditorController *x in MCGuiControllers()) {
+            MCGuiNote(@"window: %@ (%@)", x.window.title, MCPaneWindowKindName(x.paneWindowKind));
+            GCHECK(!x.isScratchWorkspace);
+            if (x.paneWindowKind == MCPaneWindowTerminal) terminals++;
+            else GCHECK(!x.isPaneWindow);
+        }
+        GCHECK(terminals == 1);
+        EditorController *c = MCGuiController();
+        GCHECK(c.paneWindowKind == MCPaneWindowTerminal);
+        GCHECK(c.terminalVisible && c.editorHidden);
+    });
+}
 }  // namespace
 
 MC_GUI_SUITE(pane_windows) {
+    if (MCEnv(@"MC_GUI_DOCK_LAUNCH").length) {
+        DockLaunchChild();
+        return;
+    }
     __block EditorController *c = nil, *term = nil, *term2 = nil, *ex = nil, *dash = nil, *browser = nil;
     __block EditorController *elsewhere = nil;
     __block NSUInteger before = 0;
@@ -313,6 +355,88 @@ MC_GUI_SUITE(pane_windows) {
         [NSApp sendAction:it.action to:it.target from:it];
         GCHECK(MCGuiControllers().count == n);
         GCHECK(Panes(MCPaneWindowAgents).count == 1);
+    });
+
+    // ------------------------------------------------- the Dock tile plug-in
+    __block NSArray<EditorController *> *open = nil;
+    MCGuiStep(@"the Dock tile plug-in lists the Dock menu's items, ids and all", ^{
+        NSString *path = [MCGuiBuildDir() stringByAppendingPathComponent:@"MutibleDockTile.docktileplugin"];
+        NSBundle *plugin = [NSBundle bundleWithPath:path];
+        GCHECK(plugin != nil);
+        NSError *error = nil;
+        GCHECK([plugin loadAndReturnError:&error]);
+        if (error) MCGuiNote(@"loading %@: %@", path, error);
+        Class principal = plugin.principalClass;
+        GCHECK(principal != nil);
+        GCHECK([principal conformsToProtocol:@protocol(NSDockTilePlugIn)]);
+        GCHECK_EQ_STR(NSStringFromClass(principal), plugin.infoDictionary[@"NSPrincipalClass"]);
+        id tile = [principal new];
+        // Outside an app bundle, as here, it finds no app running: the menu.
+        NSMenu *theirs = [tile dockMenu];
+        NSMenu *ours = [app applicationDockMenu:NSApp];
+        NSMutableArray *a = [NSMutableArray array], *b = [NSMutableArray array];
+        for (NSMenuItem *it in theirs.itemArray)
+            [a addObject:[NSString stringWithFormat:@"%@=%@", it.title, it.representedObject]];
+        for (NSMenuItem *it in ours.itemArray)
+            [b addObject:[NSString stringWithFormat:@"%@=%@", it.title, it.representedObject]];
+        MCGuiNote(@"plug-in: %@", a);
+        MCGuiNote(@"app: %@", b);
+        GCHECK(a.count == 6);
+        GCHECK([a isEqualToArray:b]);
+        for (NSMenuItem *it in theirs.itemArray) GCHECK(it.target == tile && it.action != NULL);
+        // Each id is one of the app's actions; one it lacks is none.
+        for (NSMenuItem *it in ours.itemArray) GCHECK(it.action == MCDockItemAction(it.representedObject));
+        GCHECK(MCDockItemAction(@"teleporter") == NULL);
+        GCHECK(![app openDockItem:@"teleporter"]);
+        open = MCGuiControllers();
+    });
+    MCGuiStep(@"a launch for New Terminal Window opens a terminal window in front, no workspace", ^{
+        [app openWindowsForLaunchWithDockItem:@"terminal"];
+        NSMutableArray *added = [NSMutableArray array];
+        for (EditorController *x in MCGuiControllers())
+            if (![open containsObject:x]) [added addObject:x];
+        MCGuiNote(@"windows added: %lu", (unsigned long)added.count);
+        GCHECK(added.count >= 1);
+        // The item's window is the last opened, in front of any window
+        // with unsaved changes brought back behind it.
+        EditorController *front = MCGuiController();
+        GCHECK(front.paneWindowKind == MCPaneWindowTerminal);
+        GCHECK(front.terminalVisible && front.editorHidden);
+        for (EditorController *x in added) {
+            GCHECK(![x.window.title containsString:@"temporary workspace"]);
+            if (x != front) GCHECK(!x.isPaneWindow);   // only windows with unsaved changes
+        }
+        for (EditorController *x in added) [x.window close];
+    });
+    MCGuiStep(@"the plug-in's notification opens its item only for this copy's bundle", ^{
+        const NSUInteger n = MCGuiControllers().count;
+        NSString *mine = [NSBundle mainBundle].bundleURL.path;
+        [app dockItemNotified:[NSNotification notificationWithName:@"ai.ible.mutible.dock-item"
+                                                            object:@"/Applications/Elsewhere/Mutible.app"
+                                                          userInfo:@{@"item": @"explorer"}]];
+        GCHECK(MCGuiControllers().count == n);
+        [app dockItemNotified:[NSNotification notificationWithName:@"ai.ible.mutible.dock-item"
+                                                            object:mine
+                                                          userInfo:@{@"item": @"teleporter"}]];
+        GCHECK(MCGuiControllers().count == n);
+        [app dockItemNotified:[NSNotification notificationWithName:@"ai.ible.mutible.dock-item"
+                                                            object:mine
+                                                          userInfo:@{@"item": @"explorer"}]];
+        GCHECK(MCGuiControllers().count == n + 1);
+        EditorController *x = MCGuiController();
+        GCHECK(x.paneWindowKind == MCPaneWindowExplorer);
+        [x.window close];
+    });
+
+    MCGuiAsync(@"a second app started as the plug-in starts it opens the terminal window alone", 90,
+               ^(MCGuiDone done) {
+        MCGuiRunChildWith(@"pane_windows", @[@"--dock-item", @"terminal"], @{@"MC_GUI_DOCK_LAUNCH": @"1"},
+                          ^(int status, NSString *out) {
+            GCHECK(status == 0);
+            GCHECK(![out containsString:@"FAIL"]);
+            if (status != 0 || [out containsString:@"FAIL"]) MCGuiNote(@"child:\n%@", out);
+            done();
+        });
     });
 
     MCGuiStep(@"close the suite's windows", ^{

@@ -246,6 +246,8 @@
 	<string>mutible shows and edits the files in the folders you open, and programs in its terminal work there.</string>
 	<key>NSDocumentsFolderUsageDescription</key>
 	<string>mutible shows and edits the files in the folders you open, and programs in its terminal work there.</string>
+	<key>NSDockTilePlugIn</key>
+	<string>MutibleDockTile.docktileplugin</string>
 	<key>NSDownloadsFolderUsageDescription</key>
 	<string>mutible shows and edits the files in the folders you open, and programs in its terminal work there.</string>
 	<key>NSHighResolutionCapable</key>

@@ -5,7 +5,8 @@
 # Info.plist's LSMinimumSystemVersion is the one place the minimum is written:
 # the Makefile builds with -mmacosx-version-min from it. This checks the
 # result: the minos in each binary's LC_BUILD_VERSION (every architecture),
-# the bundle's own Info.plist, and the cask's depends_on line. A binary built
+# the bundle's own Info.plist and the Dock tile plug-in's, and the cask's
+# depends_on line. A binary built
 # without the flag has the build machine's macOS as its minos and refuses to
 # launch on anything older, which is how 1.5.6 shipped. release.sh and the
 # macOS CI job run this after building.
@@ -27,8 +28,15 @@ if [ "$(norm "$BUNDLED")" != "$(norm "$WANT")" ]; then
     echo "error: $APP/Contents/Info.plist says macOS $BUNDLED, Info.plist $WANT" >&2
     fail=1
 fi
+PLUGIN_PLIST="$APP/Contents/PlugIns/MutibleDockTile.docktileplugin/Contents/Info.plist"
+PLUGIN_MIN="$("$BUDDY" -c "Print :LSMinimumSystemVersion" "$PLUGIN_PLIST" 2>/dev/null || true)"
+if [ "$(norm "$PLUGIN_MIN")" != "$(norm "$WANT")" ]; then
+    echo "error: $PLUGIN_PLIST says macOS ${PLUGIN_MIN:-nothing}, Info.plist $WANT" >&2
+    fail=1
+fi
 
-for bin in "$APP/Contents/MacOS/Mutible" "$APP/Contents/MacOS/mutible-cli"; do
+for bin in "$APP/Contents/MacOS/Mutible" "$APP/Contents/MacOS/mutible-cli" \
+           "$APP/Contents/PlugIns/MutibleDockTile.docktileplugin/Contents/MacOS/MutibleDockTile"; do
     if [ ! -f "$bin" ]; then
         echo "error: $bin is missing" >&2; fail=1; continue
     fi

@@ -91,8 +91,84 @@ found through that list.
   (2026-12-23; AppDelegate's `newTerminalWindow:`, `newBrowserWindow:`,
   `newFileExplorerWindow:`, `showAgentsDashboard:`; the same four in the
   File menu and the registry, keyless). The windows of one pane are in
-  docs/notes/sessions.md.
+  docs/notes/sessions.md. The items, ids and titles, are
+  `src/DockItems.h`'s one list; `MCDockItemAction` maps an id to its
+  AppDelegate action.
+- **The Dock tile plug-in** (2026-12-24, the owner's: "if mutible is not
+  yet opened, I don't see the new window, new browser, etc. options";
+  `mac/dockplugin/MutibleDockTile.mm`, `src/DockItems.h`,
+  `mac/src/DockTile.h`, `dock:*`, `scratch:launch-dock-item`, the
+  `pane_windows` suite). macOS asks only a running app for
+  `applicationDockMenu:`; for an app that is not running the Dock shows
+  its own items, the recent documents, and the menu of the app's Dock
+  tile plug-in (AppKit's NSDockTile.h, NSDockTilePlugIn): a bundle in
+  `Contents/PlugIns/MutibleDockTile.docktileplugin`, named by Info.plist's
+  `NSDockTilePlugIn`, whose principal class (`MutibleDockTilePlugIn`,
+  `NSPrincipalClass` in its own Info.plist) answers `-dockMenu` each time
+  the menu opens; the Dock puts that menu in front of its own items. Its
+  items are `DockItems::kItems`, so the two menus cannot differ (`dock:one-list`
+  checks neither spells a title itself, `pane_windows` compares them).
+  - The Dock runs third-party plug-ins in
+    `com.apple.dock.external.extra.arm64.xpc` (Dock.app's XPCServices),
+    whose entitlements (read with `codesign -d --entitlements -`) have no
+    app sandbox and `com.apple.security.cs.disable-library-validation`, so
+    a plug-in signed with the local certificate or ad hoc loads, and
+    NSWorkspace passes it launch arguments (they are ignored only for a
+    sandboxed caller, NSWorkspace.h).
+  - A pick launches the app bundle the plug-in sits in, three folders up
+    from its own bundle (never by bundle id: a build's plug-in launches
+    that build), with `NSWorkspace openApplicationAtURL:configuration:`
+    (macOS 10.15, below the app's 11), `arguments` `--dock-item <id>` and
+    `allowsRunningApplicationSubstitution` NO. Launch arguments were
+    chosen over an Apple event (`NSWorkspaceOpenConfiguration.appleEvent`,
+    which also reaches a running app) because a custom event would need its
+    handler installed before AppKit's first event and might raise the
+    Automation consent prompt, and over a URL scheme because a `mutible:`
+    scheme is a door any web page could knock on; arguments are what
+    `open -a Mutible --args` uses and need neither.
+  - The app reads them in `applicationDidFinishLaunching:` through
+    `DockItems::fromArguments` (exactly `--dock-item <id>`; anything
+    starting with `--dock-item` is never a path, and an id it lacks is a
+    launch with nothing named). `openWindowsForLaunchWithDockItem:` asks
+    `windowsForLaunchNewScratch:dockItem:`, whose `Scratch::planLaunch`
+    brings back only the windows with unsaved changes, whatever
+    window.on-launch says, and makes no temporary workspace; then the
+    item's action opens its window in front (`openDockItem:`). Request a
+    Change's restart record is not used by such a launch, and
+    `reopenFoldersWithBackups` runs after it as after any launch.
+  - Arguments reach only a new process. While mutible runs, the Dock
+    shows the app's own menu, and the plug-in's `-dockMenu` returns nil
+    for its own app running (`NSRunningApplication` matched by bundle URL),
+    so the items never show twice. Should the app start while the
+    plug-in's menu is open (another way), a pick posts the distributed
+    notification `ai.ible.mutible.dock-item` (object: the app bundle's
+    path; userInfo `item`), which AppDelegate (`dockItemNotified:`) takes
+    only when the path is its own bundle's, then activates that app.
+  - Recent folders are not repeated in the plug-in: the Dock lists
+    NSDocumentController's recents (the folders RecentFolders.mm notes)
+    for a closed app by itself, below the plug-in's menu, as it did before.
+  - Build: the Makefile compiles it with the app's flags (`-bundle`,
+    Cocoa only, no core objects: DockItems.h is header only) into
+    `build/MutibleDockTile.docktileplugin` (where `pane_windows` loads it),
+    stamps the app's version and minimum macOS into its Info.plist, copies
+    it into the bundle, and signs it with the app's identity before the
+    app (inside out); `codesign --verify --deep --strict` passes.
+    `scripts/check-minos.sh` checks its minos and Info.plist, and CI's
+    release check, `ci-local.sh` and `release.sh` check the zip holds it.
 
 ## Traps
 
-None recorded under a "Trap" label; read the sections above.
+- **The Dock loads the plug-in only at login or when the icon is added to
+  the Dock** (NSDockTile.h). A first install, or the first upgrade to a
+  mutible that has it, shows the items with mutible closed only after a
+  log out and in, or `killall Dock`; upgrades after that replace the bundle
+  the Dock already knows. Only the owner can check this on the real Dock:
+  never `killall Dock`, `open` or `lsregister` a build from a session.
+- **Two copies of mutible in the Dock may share one plug-in class.** Both
+  plug-ins' principal class is `MutibleDockTilePlugIn`; if the Dock hosts
+  both in one process, the first loaded wins and its bundle path is the
+  one launched. Seen in no test; a build is rarely in the Dock beside the
+  Homebrew copy.
+- **The plug-in's menu must stay alive** while the Dock shows it
+  (NSDockTile.h): it is kept in a strong property, or its picks are
+  dropped.

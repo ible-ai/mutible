@@ -1073,12 +1073,19 @@ void MCGuiRunProcess(NSArray<NSString *> *argv, NSDictionary<NSString *, NSStrin
 }
 
 void MCGuiRunChild(NSString *suite, NSString *folder, void (^done)(int status, NSString *out)) {
+    MCGuiRunChildWith(suite, folder.length ? @[folder] : @[], nil, done);
+}
+
+void MCGuiRunChildWith(NSString *suite, NSArray<NSString *> *arguments,
+                       NSDictionary<NSString *, NSString *> *env,
+                       void (^done)(int status, NSString *out)) {
     NSString *defaults = [Env(@"MUTIBLE_DEFAULTS_SUITE") stringByAppendingString:@".child"];
     NSString *program = [MCGuiBuildDir() stringByAppendingPathComponent:@"guitest"];
-    MCGuiRunProcess(folder.length ? @[program, folder] : @[program],
-                    @{@"MC_GUI_CHILD": @"1", @"MC_GUI_SUITES": suite, @"MC_GUI_KEEP": @"1",
-                      @"MUTIBLE_DEFAULTS_SUITE": defaults, @"MC_GUI_RESULTS": @"",
-                      @"MC_GUI_SHUFFLE": @""},
+    NSMutableDictionary *all = [@{@"MC_GUI_CHILD": @"1", @"MC_GUI_SUITES": suite, @"MC_GUI_KEEP": @"1",
+                                  @"MUTIBLE_DEFAULTS_SUITE": defaults, @"MC_GUI_RESULTS": @"",
+                                  @"MC_GUI_SHUFFLE": @""} mutableCopy];
+    [all addEntriesFromDictionary:env ?: @{}];
+    MCGuiRunProcess([@[program] arrayByAddingObjectsFromArray:arguments ?: @[]], all,
                     ^(int status, NSString *out, NSString *err) {
                         done(status, [out stringByAppendingString:err ?: @""]);
                     });

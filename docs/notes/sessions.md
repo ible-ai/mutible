@@ -332,7 +332,10 @@ found through that list.
   the explorer's tree lists home (`treeTopRows`, its watcher started), and
   each keeps a window record (`openWindowsFrontFirst`,
   `noteWindowClosing`) whose `pane` names its kind. `toRestore` keeps such
-  a record, and AppDelegate's `restoreOpenWindows` opens it with
+  a record, and AppDelegate's `openStoredWindow:` (used by
+  `restoreOpenWindows` and, since 2026-12-24, by `openWindowsForLaunch`,
+  which until then opened such a record under window.on-launch = restore
+  or last as a window on home) opens it with
   `openPaneWindow:restoring:`; `toReopen` never gives one for a folder
   opened by name, since its root is only home. `paneWindowSetUp` (the end
   of `showWindow`, after `restoreWindowLayout`) puts the pane back alone
