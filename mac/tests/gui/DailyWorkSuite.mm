@@ -376,13 +376,15 @@ MC_GUI_SUITE(daily_work) {
     // Dock's own list, which a real Dock shows; checked here are its items.
     __block EditorController *docked = nil;
     NSString *dockDir = MCGuiProjectFile(@"dock-folder");
+    // (The windows of one pane between them are pane_windows'.)
     MCGuiStep(@"the Dock icon's menu has New Window and Open Folder…", ^{
         NSMenu *m = [(id<NSApplicationDelegate>)NSApp.delegate applicationDockMenu:NSApp];
         NSArray *titles = [m.itemArray valueForKey:@"title"];
         MCGuiNote(@"Dock menu: %@", titles);
-        GCHECK([titles isEqualToArray:(@[ @"New Window", @"Open Folder…" ])]);
+        GCHECK([titles.firstObject isEqualToString:@"New Window"]);
+        GCHECK([titles.lastObject isEqualToString:@"Open Folder…"]);
         for (NSMenuItem *it in m.itemArray) GCHECK(it.target == NSApp.delegate);
-        GCHECK([m itemAtIndex:1].action == @selector(openFolderInNewWindow:));
+        GCHECK(m.itemArray.lastObject.action == @selector(openFolderInNewWindow:));
     });
     MCGuiStep(@"Open Folder… from the Dock opens a window on the chosen folder", ^{
         [[NSFileManager defaultManager] createDirectoryAtPath:dockDir
@@ -392,8 +394,8 @@ MC_GUI_SUITE(daily_work) {
         NSUInteger before = app.controlControllers.count;
         NSString *frontRoot = c.rootPath;
         NSMenu *m = [(id<NSApplicationDelegate>)NSApp.delegate applicationDockMenu:NSApp];
-        [NSApp sendAction:[m itemAtIndex:1].action to:[m itemAtIndex:1].target
-                     from:[m itemAtIndex:1]];
+        NSMenuItem *openItem = m.itemArray.lastObject;
+        [NSApp sendAction:openItem.action to:openItem.target from:openItem];
         GCHECK(app.controlControllers.count == before + 1);
         for (EditorController *e in app.controlControllers)
             if ([e.rootPath.stringByResolvingSymlinksInPath
@@ -402,8 +404,7 @@ MC_GUI_SUITE(daily_work) {
         GCHECK(docked != nil && docked != c);
         GCHECK_EQ_STR(c.rootPath, frontRoot);   // the window in front kept its folder
         // Chosen again, the window already on it comes forward.
-        [NSApp sendAction:[m itemAtIndex:1].action to:[m itemAtIndex:1].target
-                     from:[m itemAtIndex:1]];
+        [NSApp sendAction:openItem.action to:openItem.target from:openItem];
         GCHECK(app.controlControllers.count == before + 1);
         MCDockFolderChooser = nil;
     });

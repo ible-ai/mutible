@@ -131,7 +131,10 @@ MC_GUI_SUITE(pane_windows) {
         GCHECK([titles isEqualToArray:want]);
         for (NSMenuItem *it in dock.itemArray) GCHECK([app respondsToSelector:it.action]);
         // The File menu has them too.
-        NSMenu *file = [NSApp.mainMenu itemWithTitle:@"File"].submenu;
+        NSMenu *file = nil;
+        for (NSMenuItem *top in NSApp.mainMenu.itemArray)
+            if ([top.submenu.title isEqualToString:@"File"]) file = top.submenu;
+        GCHECK(file != nil);
         for (NSString *t in [want subarrayWithRange:NSMakeRange(1, 4)])
             GCHECK([file itemWithTitle:t] != nil);
     });
