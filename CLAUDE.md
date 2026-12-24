@@ -344,6 +344,9 @@ traps already paid for there.
   tasks, Export as HTML), math and Mermaid: `docs/notes/markdown.md`
   (traps inside).
 - Before touching the LaTeX preview: `docs/notes/latex.md` (traps inside).
+- Graphviz (the DOT model, the edit planner, the picture, the jump to the
+  source, the WebAssembly download, ```dot in Markdown):
+  `docs/notes/graphviz.md` (traps inside).
 - Viewers in the editor's slot (images, PDFs, media, Quick Look, CSV, JSON,
   notebooks, SQLite, HTML pages, the compare view): `docs/notes/viewers.md`
   (traps inside).
@@ -422,7 +425,7 @@ session has a display. Check first.
   organize_on_save, format, format_consent, format_coverage, format_on_save;
   documents and viewers: markdown_preview, markdown_side,
   markdown_side_sync, markdown_width, markdown_page, markdown_math, mermaid, latex,
-  previews, compare, html_page;
+  graphviz, previews, compare, html_page;
   terminal: terminal_draw, terminal_links, terminal_marks, terminal_paste,
   terminal_pty, terminal_reflow, terminal_splits, terminal_vt,
   terminal_exec, terminal_keys, terminal_zoom, terminal_host, run_file, test_gutter;

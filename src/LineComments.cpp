@@ -45,7 +45,7 @@ std::string markerFor(const std::string& filename) {
         {"dart", "//"}, {"php", "//"}, {"proto", "//"}, {"zig", "//"},
         {"glsl", "//"}, {"metal", "//"}, {"jsonc", "//"}, {"gradle", "//"},
         {"groovy", "//"}, {"v", "//"}, {"sol", "//"}, {"scss", "//"},
-        {"less", "//"},
+        {"less", "//"}, {"dot", "//"}, {"gv", "//"},
         // --
         {"sql", "--"}, {"lua", "--"}, {"hs", "--"}, {"elm", "--"}, {"ada", "--"},
         // ;

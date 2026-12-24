@@ -15,7 +15,8 @@ double MCZoomStep(double zoom, int dir);
 extern const double kMCZoomFitMin;
 
 // The page view holding `responder` (a field editor counts as its field):
-// a BrowserView, a PDFView, or the LaTeX preview (a LatexView). nil when it
+// a BrowserView, a PDFView, the LaTeX preview (a LatexView), or a view that
+// zooms itself by steps (pageZoomStep:, a Graphviz picture). nil when it
 // is in none.
 NSView *MCPageViewForResponder(NSResponder *responder);
 // The page view at a point of a window (in its coordinates), as above.

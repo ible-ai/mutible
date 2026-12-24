@@ -436,6 +436,10 @@ static char kPdfOpensAtTop;
         _viewers.onHtmlRefused = ^(NSURL *url) {
             [weakSelf htmlPageRefused:url];
         };
+        // A Command-click on a graph's picture: the source, at what was clicked.
+        _viewers.onGraphJump = ^(Dot::Target target) {
+            [weakSelf graphvizShowInSource:target];
+        };
     }
     return _viewers;
 }
@@ -650,7 +654,10 @@ static void MCTextSplice(NSString *a, NSString *b, NSRange *inA, NSRange *inB) {
     if (MCViewerKindOverText(viewer) || MCViewerKindBesideText(viewer) ||
         MCViewerKindRendersMarkdown(viewer))
         self.viewerKind = viewer;
-    self.previewMode = (self.isMarkdown || self.isLatex || MCViewerKindOverText(viewer) ||
+    // A Graphviz graph opens as its picture unless graphviz.preview is off.
+    const BOOL page = MCViewerKindOverText(viewer) &&
+                      (viewer != MCViewerGraphviz || [self graphvizOpensAsPicture]);
+    self.previewMode = (self.isMarkdown || self.isLatex || page ||
                         MCViewerKindRendersMarkdown(viewer)) && !blank;
     self.savedText = content;
     self.dirty = held && (!disk.text || ![held isEqualToString:content]);

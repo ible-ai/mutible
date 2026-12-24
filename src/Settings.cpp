@@ -1000,6 +1000,17 @@ const std::vector<Settings::KeyRule>& Settings::keyTable() {
                }
                return true;),
         MC_KEY("markdown.mermaid", Word, false, return boolValue(v, s.mermaid_, e);),
+        MC_KEY("graphviz.preview", Word, false, return boolValue(v, s.graphvizPreview_, e);),
+        MC_KEY("graphviz.engine", Word, false,
+               const std::string w = lower(v);
+               if (w == "auto") s.graphvizEngine_ = GraphvizEngine::Auto;
+               else if (w == "dot") s.graphvizEngine_ = GraphvizEngine::Dot;
+               else if (w == "wasm") s.graphvizEngine_ = GraphvizEngine::Wasm;
+               else {
+                   e = "'" + v + "' is not auto, dot or wasm";
+                   return false;
+               }
+               return true;),
         MC_KEY("markdown.max-width", Word, false,
                const std::string w = lower(v);
                if (w == "off" || w == "none" || w == "false" || w == "0") {
@@ -2370,6 +2381,16 @@ const char* Settings::defaultFileText() {
 # writes on or off here. on runs every page's scripts, as Safari does; off
 # never runs them.
 # html.scripts = ask
+
+# A Graphviz graph (.dot or .gv) opens as its picture, drawn again a moment
+# after you stop typing; Shift+Cmd+V shows the source and Ctrl+Cmd+V both
+# side by side (macOS only for now). Turn this off to open the source.
+# graphviz.preview = true
+# What draws it, and Markdown's ```dot blocks: auto uses Graphviz's dot
+# command when it is installed (brew install graphviz), else a WebAssembly
+# Graphviz the page offers to download once (about 1.3 MB, checked against
+# its pinned checksum). dot or wasm uses only that one.
+# graphviz.engine = auto
 
 # Language servers, for completion, go to definition and error underlines
 # (macOS only for now). Mutible only talks to them, so install the ones you

@@ -4136,8 +4136,8 @@ void testSettings() {
     // browser.open-in.drive and browser.open-in.place, and agent.harness,
     // and agent.antigravity-home, and agent.conversation-sandbox, and
     // agent.conversation-idle-minutes, and window.on-launch, and
-    // search.quick-open-spotlight.
-    CHECK(std::count(keys.begin(), keys.end(), '\n') == 175);
+    // search.quick-open-spotlight, and graphviz.preview and graphviz.engine.
+    CHECK(std::count(keys.begin(), keys.end(), '\n') == 177);
     {
         GROUP("settings:key-table");
         // Every key of the table is documented in the default file (a new
@@ -11983,6 +11983,7 @@ static void testMultiCaretOccurrences() {
 #include "terminal_links_tests.inc"
 #include "editor_links_tests.inc"
 #include "ide_link_tests.inc"
+#include "dot_tests.inc"
 #include "format_consent_tests.inc"
 #include "format_coverage_tests.inc"
 #include "format_run_tests.inc"
@@ -12253,6 +12254,11 @@ int main() {
     testIdeLink();
     testIdeLinkSettings();
     testMermaidDiagram();
+    testDotGraph();
+    testDotEdits();
+    testGraphvizRender();
+    testDotFiles();
+    testDotFuzz();
     testLatexSafety();
     testLatexForwardAndLog();
     testLspWatchedFiles();

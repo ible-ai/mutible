@@ -14,9 +14,16 @@
 // HTML: the window's page for the side (MCHtmlPage showText:), which shows
 // the buffer as typed, again a moment after typing stops, keeping its
 // scroll; scripts follow html.scripts as the full page's do.
+//
+// Graphviz: the window's picture for the side (MCGraphvizPage), drawn from
+// the buffer a moment after typing stops. A click on a node, edge or
+// cluster selects its statement's name in the source
+// (graphvizShowInSource:, EditorController+Graphviz.mm), and the object
+// the caret is in is outlined in the picture.
 #import "EditorController+PageSideIvars.h"
 #import "EditorTab.h"
 #import "FileViewers.h"
+#import "GraphvizPage.h"
 #import "HtmlPageView.h"
 #import "Latex.h"
 #import "PageSidePane.h"
@@ -25,6 +32,8 @@
 // follows the caret this long after it settles.
 static const NSTimeInterval kHtmlSideDelay = 0.4;
 static const NSTimeInterval kLatexFollowDelay = 0.25;
+// The graph's picture outlines what the caret is in this long after it moves.
+static const NSTimeInterval kGraphFollowDelay = 0.1;
 
 @implementation EditorController (PageSide)
 
@@ -32,7 +41,8 @@ static const NSTimeInterval kLatexFollowDelay = 0.25;
 // show.
 - (BOOL)pageSideWanted {
     MCTab *t = _activeTab;
-    return t.sidePreview && (t.isLatex || t.viewerKind == MCViewerHtml) && !t.previewMode &&
+    return t.sidePreview &&
+           (t.isLatex || t.viewerKind == MCViewerHtml || t.viewerKind == MCViewerGraphviz) && !t.previewMode &&
            !t.showingMessage && !t.isDiff && t.currentPath != nil;
 }
 
@@ -75,6 +85,27 @@ static const NSTimeInterval kLatexFollowDelay = 0.25;
     return _sideHtml;
 }
 
+// The graph's picture beside the source, made on first use: a click shows
+// the source of what was clicked.
+- (MCGraphvizPage *)sideGraphPage {
+    if (_sideGraph) return _sideGraph;
+    _sideGraph = [[MCGraphvizPage alloc] initWithFrame:NSZeroRect];
+    _sideGraph.jumpsOnClick = YES;
+    __weak EditorController *weakSelf = self;
+    _sideGraph.onJump = ^(Dot::Target target) { [weakSelf graphvizShowInSource:target]; };
+    _sideGraph.hidden = YES;
+    [self.rightArea addSubview:_sideGraph positioned:NSWindowBelow relativeTo:self.termDivider];
+    return _sideGraph;
+}
+
+- (BOOL)pageSideShowsGraph {
+    return [self pageSideShowing] && self.viewerKind == MCViewerGraphviz && _sideGraph != nil;
+}
+
+- (MCGraphvizPage *)pageSideGraph {
+    return [self pageSideShowsGraph] ? _sideGraph : nil;
+}
+
 - (MCPageSidePane *)pageSidePane {
     if (_pageSide) return _pageSide;
     _pageSide = [[MCPageSidePane alloc] initInView:self.rightArea];
@@ -91,7 +122,12 @@ static const NSTimeInterval kLatexFollowDelay = 0.25;
     if (_pageSideBesidePage) return rect;   // laid out beside the diff already
     NSView *page = nil;
     if (textShown && [self pageSideWanted])
-        page = self.isLatex ? (NSView *)self.latex : (NSView *)_sideHtml;
+        page = self.isLatex ? (NSView *)self.latex
+             : self.viewerKind == MCViewerGraphviz ? (NSView *)_sideGraph : (NSView *)_sideHtml;
+    if (_sideGraph && page != _sideGraph && !_sideGraph.hidden) {
+        _sideGraph.hidden = YES;
+        [_sideGraph clear];
+    }
     if (_sideHtml && page != _sideHtml) {
         _sideHtml.hidden = YES;
         // Its tab went (a sound or a video stops), unless it comes back
@@ -127,6 +163,9 @@ static const NSTimeInterval kLatexFollowDelay = 0.25;
             [self.latex setPath:self.currentPath source:text];
             [self.latex refreshStatus];
         }
+    } else if (self.viewerKind == MCViewerGraphviz) {
+        [[self sideGraphPage] showSource:text];
+        [self pageSideFollowCaret];
     } else {
         [[self sideHtmlPage] showText:text path:self.currentPath];
         _sideHtmlTab = _activeTab;
@@ -147,20 +186,31 @@ static const NSTimeInterval kLatexFollowDelay = 0.25;
 
 - (void)pageSideShowTypedHtml {
     if (![self pageSideShowing] || self.isLatex) return;
+    if (self.viewerKind == MCViewerGraphviz) {
+        [[self sideGraphPage] showSource:self.textView.string ?: @""];
+        [self pageSideFollowCaret];
+        return;
+    }
     [[self sideHtmlPage] showText:self.textView.string ?: @"" path:self.currentPath];
 }
 
-// The caret moved: LaTeX's page keeps its line in view, once it settles.
+// The caret moved: LaTeX's page keeps its line in view, once it settles;
+// the graph's picture outlines what the caret is in.
 - (void)pageSideSelectionChanged {
-    if (![self pageSideShowsLatex]) return;
+    const BOOL graph = [self pageSideShowsGraph];
+    if (![self pageSideShowsLatex] && !graph) return;
     [NSObject cancelPreviousPerformRequestsWithTarget:self
                                              selector:@selector(pageSideFollowCaret)
                                                object:nil];
     [self performSelector:@selector(pageSideFollowCaret) withObject:nil
-               afterDelay:kLatexFollowDelay];
+               afterDelay:graph ? kGraphFollowDelay : kLatexFollowDelay];
 }
 
 - (void)pageSideFollowCaret {
+    if ([self pageSideShowsGraph]) {
+        [_sideGraph highlightTarget:[self graphvizTargetAtCaret]];
+        return;
+    }
     if (![self pageSideShowsLatex]) return;
     NSTextView *tv = self.textView;
     const NSInteger line = [self lineOfCharacter:tv.selectedRange.location inString:tv.string];
@@ -197,13 +247,18 @@ static const NSTimeInterval kLatexFollowDelay = 0.25;
     if (!t.sidePreview) return;
     t.sidePreview = NO;
     NSResponder *fr = self.window.firstResponder;
-    NSView *page = !held && self.isLatex ? (NSView *)self.latex : (NSView *)_sideHtml;
+    NSView *page = !held && self.isLatex ? (NSView *)self.latex
+                 : !held && self.viewerKind == MCViewerGraphviz ? (NSView *)_sideGraph : (NSView *)_sideHtml;
     const BOOL hadKeyboard = page && [fr isKindOfClass:NSView.class] &&
                              [(NSView *)fr isDescendantOf:page];
     if (_sideHtml) {
         [_sideHtml clear];
         _sideHtml.hidden = YES;
         _sideHtmlTab = nil;
+    }
+    if (_sideGraph) {
+        [_sideGraph clear];
+        _sideGraph.hidden = YES;
     }
     [self relayoutRightArea];
     if (hadKeyboard && held) [self focusActiveDocument];

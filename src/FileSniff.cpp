@@ -76,6 +76,9 @@ bool isQuickLookDocument(const std::string &ext) {
 Kind classify(const std::string &path, const char *head, size_t len) {
     const std::string ext = extensionOf(path);
     if (isSqlite(head, len)) return Kind::Sqlite;
+    // .dot is a Graphviz graph or a Word 97 template (binary, for Quick Look).
+    if ((ext == "dot" || ext == "gv") && (isUtf16Text(head, len) || !looksBinary(head, len)))
+        return Kind::Graphviz;
     if (isQuickLookDocument(ext)) return Kind::QuickLook;
     if (!isUtf16Text(head, len) && looksBinary(head, len)) return Kind::QuickLook;
     if (ext == "csv") return Kind::Csv;
@@ -100,6 +103,7 @@ const char *kindName(Kind k) {
     case Kind::Sqlite: return "sqlite";
     case Kind::QuickLook: return "quicklook";
     case Kind::Html: return "html";
+    case Kind::Graphviz: return "graphviz";
     }
     return "text";
 }

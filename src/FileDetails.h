@@ -351,7 +351,7 @@ enum class Type {
     Java, Kotlin, Swift, Ruby, Php, Perl, Lua, Shell, Haskell, Scala, Dart, R, Julia,
     Elixir, Erlang, Zig, Nim, Vala, Fortran, OCaml, Lisp, Qml, Vue,
     // markup and data
-    Markdown, Html, Css, Sass, Less, Json, Yaml, Toml, Xml, Csv, Sql, Latex, Notebook,
+    Markdown, Html, Css, Sass, Less, Json, Yaml, Toml, Xml, Csv, Sql, Latex, Notebook, Graphviz,
     // media, documents and binaries
     Image, Svg, Audio, Video, Pdf, Archive, Font, Executable, Library, Database,
     Document, Spreadsheet, Presentation, Ebook,
