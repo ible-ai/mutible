@@ -33,7 +33,10 @@ goes here first, with tests; the GUI only displays it.
   from a clock the port ticks), `ScratchWorkspace` (temporary workspaces:
   what a launch brings back by window.on-launch, whether a save keeps the
   workspace first, where it may go, paths following the move, the
-  leftovers a launch removes), `FileDetails` (tree sorts, ages, folder
+  leftovers a launch removes; a launch for one of the Dock icon's items),
+  `DockItems.h` (the Dock icon's own items, ids and titles, header only:
+  the running app's Dock menu and the Dock tile plug-in read it, and the
+  `--dock-item` launch argument), `FileDetails` (tree sorts, ages, folder
   totals, the tree's focus: Focus on Folder's breadcrumb and widening, and Add to Focus's set of folders), `RunFile` (Run File's quoting), `Runnables` (the tests in a
   file, found through the highlighter's tokens, and the command for one
   test or the file), `RightAreaLayout` (the right
@@ -320,6 +323,13 @@ goes here first, with tests; the GUI only displays it.
   at launch off the main thread through the core's `LoginShell`, again
   after a terminal command while a server is missing; `MCSearchDirs`
   searches it after its fixed list).
+- `RecentFolders` (File > Open Recent, the Dock's recent folders, and the
+  Dock icon's menu, `MCDockMenu`, from `DockItems.h`), `DockTile.h` (what
+  the app and the Dock tile plug-in agree on: the notification to a
+  running copy). The plug-in itself is `mac/dockplugin/MutibleDockTile.mm`
+  (Contents/PlugIns/MutibleDockTile.docktileplugin, NSDockTilePlugIn in
+  Info.plist): the Dock icon's items while mutible is not running, AppKit
+  and `DockItems.h` only (docs/notes/opening.md).
 - `Migration` (the first launch since the rename: copies Application
   Support, ~/.config, WebKit's data and the defaults domain from
   minicode's names, once, by `Rename.h`'s rules). <!-- rename-mutible: keep -->

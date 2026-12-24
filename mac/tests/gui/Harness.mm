@@ -757,7 +757,12 @@ static void CloseUnsavedTabsLeft(NSString *suite, BOOL putBack) {
 
 static void CheckWhatSuiteLeft(NSString *suite) {
     // A "_" suite runs alone in a process of its own, which it may end.
-    if (!suite || [suite hasPrefix:@"_"]) return;
+    // A second app's suite (MC_GUI_CHILD) is checked by the suite that
+    // started it, not here: its world's processes include that suite's run,
+    // which does not descend from it, so the check below took the run for a
+    // process left on its own and sent it SIGTERM (pane_windows' child
+    // started with --dock-item, 2026-12-24).
+    if (!suite || [suite hasPrefix:@"_"] || getenv("MC_GUI_CHILD")) return;
     CheckSessionMirrors(suite);
     // What windows that closed left on the session's hosts (their documents,
     // terminals and records) is ended, so one suite's never comes back in
@@ -1073,12 +1078,19 @@ void MCGuiRunProcess(NSArray<NSString *> *argv, NSDictionary<NSString *, NSStrin
 }
 
 void MCGuiRunChild(NSString *suite, NSString *folder, void (^done)(int status, NSString *out)) {
+    MCGuiRunChildWith(suite, folder.length ? @[folder] : @[], nil, done);
+}
+
+void MCGuiRunChildWith(NSString *suite, NSArray<NSString *> *arguments,
+                       NSDictionary<NSString *, NSString *> *env,
+                       void (^done)(int status, NSString *out)) {
     NSString *defaults = [Env(@"MUTIBLE_DEFAULTS_SUITE") stringByAppendingString:@".child"];
     NSString *program = [MCGuiBuildDir() stringByAppendingPathComponent:@"guitest"];
-    MCGuiRunProcess(folder.length ? @[program, folder] : @[program],
-                    @{@"MC_GUI_CHILD": @"1", @"MC_GUI_SUITES": suite, @"MC_GUI_KEEP": @"1",
-                      @"MUTIBLE_DEFAULTS_SUITE": defaults, @"MC_GUI_RESULTS": @"",
-                      @"MC_GUI_SHUFFLE": @""},
+    NSMutableDictionary *all = [@{@"MC_GUI_CHILD": @"1", @"MC_GUI_SUITES": suite, @"MC_GUI_KEEP": @"1",
+                                  @"MUTIBLE_DEFAULTS_SUITE": defaults, @"MC_GUI_RESULTS": @"",
+                                  @"MC_GUI_SHUFFLE": @""} mutableCopy];
+    [all addEntriesFromDictionary:env ?: @{}];
+    MCGuiRunProcess([@[program] arrayByAddingObjectsFromArray:arguments ?: @[]], all,
                     ^(int status, NSString *out, NSString *err) {
                         done(status, [out stringByAppendingString:err ?: @""]);
                     });

@@ -121,6 +121,8 @@ if step build make app; then
             fi
             unzip -l Mutible.zip | grep -q ' Mutible.app/Contents/MacOS/Mutible$' || return 1
             unzip -l Mutible.zip | grep -q ' Mutible.app/Contents/MacOS/mutible-cli$' || return 1
+            unzip -l Mutible.zip | grep -q ' Mutible.app/Contents/PlugIns/MutibleDockTile.docktileplugin/Contents/MacOS/MutibleDockTile$' || return 1
+            codesign --verify --deep --strict Mutible.app || return 1
             scripts/check-minos.sh Mutible.app
         }
         step release-zip release_checks

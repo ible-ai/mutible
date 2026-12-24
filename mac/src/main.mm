@@ -33,6 +33,8 @@
 #import "RemoteConnect.h"
 #import "RemoteFileCache.h"
 #import "ScratchStore.h"
+#import "DockTile.h"
+#include "DockItems.h"
 #include "ProcessEnv.h"
 #include "ProjectRoot.h"
 #include "Rename.h"
@@ -120,6 +122,32 @@ NSURL * (^MCDockFolderChooser)(void) = nil;
 
     // The control channel (`mutible open`, `state`, ...; ControlServer.h).
     MCControlServerStart(self);
+
+    // A Dock item picked in the Dock tile plug-in's menu while this copy
+    // was already running (DockTile.h); a launch for one comes as
+    // `--dock-item` (applicationDidFinishLaunching:).
+    [[NSDistributedNotificationCenter defaultCenter]
+        addObserver:self selector:@selector(dockItemNotified:) name:MCDockItemNotification
+             object:nil suspensionBehavior:NSNotificationSuspensionBehaviorDeliverImmediately];
+}
+
+// The plug-in's notification, taken only when it names this bundle: a
+// second copy of mutible running beside this one has its own plug-in.
+- (void)dockItemNotified:(NSNotification *)note {
+    NSString *path = [note.object isKindOfClass:[NSString class]] ? note.object : nil;
+    NSString *mine = [NSBundle mainBundle].bundleURL.URLByResolvingSymlinksInPath.path;
+    if (!path.length || ![[NSURL fileURLWithPath:path].URLByResolvingSymlinksInPath.path isEqualToString:mine])
+        return;
+    id item = note.userInfo[MCDockItemKey];
+    if ([item isKindOfClass:[NSString class]]) [self openDockItem:item];
+}
+
+// One of the Dock icon's items (src/DockItems.h) by its id, as its menu
+// item would: NO for an id this copy lacks.
+- (BOOL)openDockItem:(NSString *)item {
+    SEL action = MCDockItemAction(item);
+    if (!action) return NO;
+    return [NSApp sendAction:action to:self from:nil];
 }
 
 - (void)applicationDidFinishLaunching:(NSNotification *)note {
@@ -135,23 +163,36 @@ NSURL * (^MCDockFolderChooser)(void) = nil;
     // Then the temporary workspaces left empty by windows that did not
     // close (a quit, a crash), now that the windows back hold theirs.
     dispatch_async(dispatch_get_main_queue(), ^{ MCScratchRemoveLeftovers(); });
+    NSArray *args = [[NSProcessInfo processInfo] arguments];
+    // Started by the Dock tile plug-in for one of the Dock icon's items
+    // (`--dock-item terminal`, DockTile.h): that item's window, and only
+    // the windows with unsaved changes behind it, whatever window.on-launch
+    // says (Scratch::planLaunch). Its arguments are never paths; an id this
+    // copy lacks is a launch with nothing named.
+    std::string dockItem;
+    std::vector<std::string> named;
+    for (NSUInteger i = 1; i < args.count; i++) named.push_back([args[i] UTF8String] ?: "");
+    const BOOL nothingNamed = named.empty() || DockItems::fromArguments(named, &dockItem);
     // Started by Request a Change's restart: the windows that were open, and
     // the conversation with Claude where it was.
     NSDictionary *restart = MCTakeRestartRecord();
-    if (restart && [NSProcessInfo processInfo].arguments.count < 2 &&
+    if (restart && nothingNamed && dockItem.empty() &&
         self.controllers.count == 0 && MCRemoteConnect.pending.count == 0 && [self reopenAfterRestart:restart]) {
         if (!MCBenchActive()) [NSApp activateIgnoringOtherApps:YES];
         return;
+    }
+    if (!dockItem.empty()) {
+        [self openWindowsForLaunchWithDockItem:@(dockItem.c_str())];
+        return;   // the item's action brings mutible forward
     }
     // Open what the command line names, else the cwd. A directory becomes the
     // tree's root; a file opens in the editor with the tree rooted at the
     // folder holding it, so its neighbours are still listed. A path that does
     // not exist roots the tree at its parent when that exists, so a mistyped
     // filename still lands in the right folder.
-    NSArray *args = [[NSProcessInfo processInfo] arguments];
     // Launched by Finder or the Dock to open something: those windows are
     // already open, and the cwd (/ for such a launch) would only add another.
-    if (args.count < 2 && (self.controllers.count > 0 || MCRemoteConnect.pending.count > 0)) {
+    if (nothingNamed && (self.controllers.count > 0 || MCRemoteConnect.pending.count > 0)) {
         if (!MCBenchActive()) [NSApp activateIgnoringOtherApps:YES];
         return;
     }
@@ -163,14 +204,14 @@ NSURL * (^MCDockFolderChooser)(void) = nil;
     // changes come back whichever it is (openWindowsForLaunch). With
     // nothing to bring back under restore or last, the cwd, or an empty
     // window when the cwd is / (openWindowForLaunchIn:).
-    if (args.count < 2 && [self openWindowsForLaunch]) {
+    if (nothingNamed && [self openWindowsForLaunch]) {
         if (!MCBenchActive()) [NSApp activateIgnoringOtherApps:YES];
         return;
     }
     NSFileManager *fm = [NSFileManager defaultManager];
     NSString *root = fm.currentDirectoryPath;
     NSString *file = nil;
-    if (args.count > 1) {
+    if (!nothingNamed) {
         NSString *arg = [args[1] stringByExpandingTildeInPath];
         if (![arg hasPrefix:@"/"])
             arg = [root stringByAppendingPathComponent:arg];
@@ -188,8 +229,8 @@ NSURL * (^MCDockFolderChooser)(void) = nil;
                     [args[1] UTF8String]);
         }
     }
-    EditorController *c = args.count < 2 ? [self openWindowForLaunchIn:root]
-                                         : [self openWindowAtPath:root];
+    EditorController *c = nothingNamed ? [self openWindowForLaunchIn:root]
+                                       : [self openWindowAtPath:root];
     // The file named gets the keyboard, not the tree beside it.
     if (file && [c showFile:file]) [c focusActiveDocument];
     // A benchmark runs in the background, so it never takes the keyboard.
@@ -229,14 +270,19 @@ NSURL * (^MCDockFolderChooser)(void) = nil;
 - (EditorController *)restoreOpenWindows {
     EditorController *front = nil;
     // Opened back to front, so the first ends up in front.
-    for (NSDictionary *w in [EditorController windowsToRestore].reverseObjectEnumerator) {
-        // A window of one pane (the Dock menu's) comes back as what it was.
-        const MCPaneWindowKind pane = MCPaneWindowKindNamed(w[@"pane"]);
-        front = pane != MCPaneWindowNone ? [self openPaneWindow:pane restoring:w[@"record"]]
-                                         : [self openWindowAtPath:w[@"root"] restoring:w[@"record"]];
-    }
+    for (NSDictionary *w in [EditorController windowsToRestore].reverseObjectEnumerator)
+        front = [self openStoredWindow:w];
     [front.window makeKeyAndOrderFront:nil];
     return front;
+}
+
+// One window of the record (EditorController's windowsToRestore and
+// windowsForLaunchNewScratch:dockItem:): a window of one pane (the Dock
+// menu's) comes back as what it was, any other on its folder.
+- (EditorController *)openStoredWindow:(NSDictionary *)w {
+    const MCPaneWindowKind pane = MCPaneWindowKindNamed(w[@"pane"]);
+    return pane != MCPaneWindowNone ? [self openPaneWindow:pane restoring:w[@"record"]]
+                                    : [self openWindowAtPath:w[@"root"] restoring:w[@"record"]];
 }
 
 // What a launch with nothing to open brings up (window.on-launch,
@@ -246,13 +292,24 @@ NSURL * (^MCDockFolderChooser)(void) = nil;
 // Change's restart brings back every window (restoreOpenWindows).
 - (EditorController *)openWindowsForLaunch {
     BOOL newScratch = NO;
-    NSArray<NSDictionary *> *windows = [EditorController windowsForLaunchNewScratch:&newScratch];
+    NSArray<NSDictionary *> *windows = [EditorController windowsForLaunchNewScratch:&newScratch
+                                                                           dockItem:nil];
     EditorController *front = nil;
-    for (NSDictionary *w in windows.reverseObjectEnumerator)
-        front = [self openWindowAtPath:w[@"root"] restoring:w[@"record"]];
+    for (NSDictionary *w in windows.reverseObjectEnumerator) front = [self openStoredWindow:w];
     if (newScratch) front = [self openScratchWindow] ?: front;
     [front.window makeKeyAndOrderFront:nil];
     return front;
+}
+
+// A launch the Dock tile plug-in started for one of the Dock icon's items
+// (`--dock-item`): the windows with unsaved changes, back to front, then
+// the item's window in front of them, as its menu item opens it.
+- (void)openWindowsForLaunchWithDockItem:(NSString *)item {
+    BOOL newScratch = NO;
+    NSArray<NSDictionary *> *windows = [EditorController windowsForLaunchNewScratch:&newScratch
+                                                                           dockItem:item];
+    for (NSDictionary *w in windows.reverseObjectEnumerator) [self openStoredWindow:w];
+    if (![self openDockItem:item] && !self.controllers.count) [self openEmptyWindow];
 }
 
 // A window on a new temporary workspace (EditorController+Scratch.mm); nil

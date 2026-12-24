@@ -74,11 +74,19 @@ struct LaunchWindow {
 //     with unsaved changes comes back to be that window.
 // Last and Scratch also bring back every window with unsaved changes, so
 // a launch never leaves typed work in the backups unseen.
+//
+// A launch for one of the Dock icon's items (`dockItem`, an id of
+// DockItems.h, from the Dock tile plug-in's `--dock-item`) opens that
+// item's window in place of all this, whatever the mode: only the windows
+// with unsaved changes come back, behind it, and no temporary workspace
+// is made. An id DockItems does not know is a launch without one.
 struct LaunchPlan {
     std::vector<size_t> restore;
     bool newScratch = false;
+    std::string dockItem;   // the item to open in front, or ""
 };
-LaunchPlan planLaunch(Settings::OnLaunch mode, const std::vector<LaunchWindow> &stored);
+LaunchPlan planLaunch(Settings::OnLaunch mode, const std::vector<LaunchWindow> &stored,
+                      const std::string &dockItem = std::string());
 
 // Whether a stored window has unsaved buffers waiting: a backup no
 // running process holds that names the window (`backupKey`), or that

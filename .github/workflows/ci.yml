@@ -244,6 +244,8 @@ jobs:
           fi
           unzip -l Mutible.zip | grep -q ' Mutible.app/Contents/MacOS/Mutible$'
           unzip -l Mutible.zip | grep -q ' Mutible.app/Contents/MacOS/mutible-cli$'
+          unzip -l Mutible.zip | grep -q ' Mutible.app/Contents/PlugIns/MutibleDockTile.docktileplugin/Contents/MacOS/MutibleDockTile$'
+          codesign --verify --deep --strict Mutible.app
           scripts/check-minos.sh Mutible.app
 
       # The cache saved even when a check failed (what it holds is right

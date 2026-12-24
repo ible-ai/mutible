@@ -20,6 +20,17 @@
 //     the newest first; a session not written for two days is read only to
 //     its first prompt and shows no counts; a second Agents Dashboard
 //     brings the first forward.
+//   - The Dock tile plug-in (build/MutibleDockTile.docktileplugin, loaded
+//     here with NSBundle; its items are never picked, as that launches an
+//     app) lists the same items as the Dock menu, with the same ids
+//     (src/DockItems.h). A launch for an item (`--dock-item`,
+//     openWindowsForLaunchWithDockItem:) opens that item's window in front
+//     and no temporary workspace; the plug-in's notification to a running
+//     copy opens it only when it names this copy's bundle. A second app
+//     started as the plug-in starts one (`--dock-item terminal`, under the
+//     default window.on-launch = scratch) opens one window, the terminal
+//     window: that child runs this suite with MC_GUI_DOCK_LAUNCH set, and
+//     only its last steps (DockLaunchChild).
 #import "Harness.h"
 #import "EditorController.h"
 #import "EditorController+Private.h"
@@ -41,6 +52,11 @@
 @interface NSObject (PaneWindowsSuite)
 - (NSMenu *)applicationDockMenu:(NSApplication *)sender;
 - (EditorController *)openPaneWindow:(MCPaneWindowKind)kind restoring:(NSString *)record;
+- (void)openWindowsForLaunchWithDockItem:(NSString *)item;
+- (BOOL)openDockItem:(NSString *)item;
+- (void)dockItemNotified:(NSNotification *)note;
+// The Dock tile plug-in's principal class (NSDockTilePlugIn).
+- (NSMenu *)dockMenu;
 @end
 
 namespace {
@@ -110,9 +126,61 @@ NSInteger RowWith(NSArray<NSString *> *rows, NSString *text) {
         if ([rows[i] containsString:text]) return (NSInteger)i;
     return -1;
 }
+
+// A line in the scratch world (shared with the second app) saying how far
+// the second app started with `--dock-item` got.
+NSString *DockLaunchMarks() { return [Base() stringByAppendingPathComponent:@"dock-launch-child.txt"]; }
+void DockLaunchMark(NSString *line) {
+    [[NSFileManager defaultManager] createDirectoryAtPath:Base() withIntermediateDirectories:YES
+                                               attributes:nil error:nil];
+    NSFileHandle *f = [NSFileHandle fileHandleForWritingAtPath:DockLaunchMarks()];
+    if (!f) {
+        [[NSFileManager defaultManager] createFileAtPath:DockLaunchMarks() contents:nil attributes:nil];
+        f = [NSFileHandle fileHandleForWritingAtPath:DockLaunchMarks()];
+    }
+    [f seekToEndOfFile];
+    [f writeData:[[line stringByAppendingString:@"\n"] dataUsingEncoding:NSUTF8StringEncoding]];
+    [f closeFile];
+}
+
+// The second app the suite starts with `--dock-item terminal`, as the Dock
+// tile plug-in starts mutible: its launch opened the terminal window, in
+// front, and no temporary workspace. Any other window is one with unsaved
+// changes coming back (none held by the first app, which is running), never
+// a window of one pane.
+void DockLaunchChild() {
+    // How far it got, for the first app to show should it never answer
+    // (DockLaunchMarks): its suite ran at all, the windows its launch
+    // opened, and the checks done.
+    DockLaunchMark([NSString stringWithFormat:@"suite started, pid %d, arguments %@, %lu window(s)", getpid(),
+                    [NSProcessInfo.processInfo.arguments componentsJoinedByString:@" "],
+                    (unsigned long)MCGuiControllers().count]);
+    MCGuiWait(@"the launch opens a window", 10, ^BOOL { return MCGuiControllers().count > 0; });
+    MCGuiStep(@"the terminal window in front, and no temporary workspace", ^{
+        NSUInteger terminals = 0;
+        for (EditorController *x in [MCGuiControllers() copy]) {
+            NSString *what = [NSString stringWithFormat:@"window: %@ (%@)", x.window.title,
+                              MCPaneWindowKindName(x.paneWindowKind)];
+            MCGuiNote(@"%@", what);
+            DockLaunchMark(what);
+            GCHECK(!x.isScratchWorkspace);
+            if (x.paneWindowKind == MCPaneWindowTerminal) terminals++;
+            else GCHECK(!x.isPaneWindow);
+        }
+        GCHECK(terminals == 1);
+        EditorController *c = MCGuiController();
+        GCHECK(c.paneWindowKind == MCPaneWindowTerminal);
+        GCHECK(c.terminalVisible && c.editorHidden);
+        DockLaunchMark(@"checked; the harness closes its windows and exits next");
+    });
+}
 }  // namespace
 
 MC_GUI_SUITE(pane_windows) {
+    if (MCEnv(@"MC_GUI_DOCK_LAUNCH").length) {
+        DockLaunchChild();
+        return;
+    }
     __block EditorController *c = nil, *term = nil, *term2 = nil, *ex = nil, *dash = nil, *browser = nil;
     __block EditorController *elsewhere = nil;
     __block NSUInteger before = 0;
@@ -313,6 +381,112 @@ MC_GUI_SUITE(pane_windows) {
         [NSApp sendAction:it.action to:it.target from:it];
         GCHECK(MCGuiControllers().count == n);
         GCHECK(Panes(MCPaneWindowAgents).count == 1);
+    });
+
+    // ------------------------------------------------- the Dock tile plug-in
+    __block NSArray<EditorController *> *open = nil;
+    MCGuiStep(@"the Dock tile plug-in lists the Dock menu's items, ids and all", ^{
+        NSString *path = [MCGuiBuildDir() stringByAppendingPathComponent:@"MutibleDockTile.docktileplugin"];
+        NSBundle *plugin = [NSBundle bundleWithPath:path];
+        GCHECK(plugin != nil);
+        NSError *error = nil;
+        GCHECK([plugin loadAndReturnError:&error]);
+        if (error) MCGuiNote(@"loading %@: %@", path, error);
+        Class principal = plugin.principalClass;
+        GCHECK(principal != nil);
+        GCHECK([principal conformsToProtocol:@protocol(NSDockTilePlugIn)]);
+        GCHECK_EQ_STR(NSStringFromClass(principal), plugin.infoDictionary[@"NSPrincipalClass"]);
+        id tile = [principal new];
+        // Outside an app bundle, as here, it finds no app running: the menu.
+        NSMenu *theirs = [tile dockMenu];
+        NSMenu *ours = [app applicationDockMenu:NSApp];
+        NSMutableArray *a = [NSMutableArray array], *b = [NSMutableArray array];
+        for (NSMenuItem *it in theirs.itemArray)
+            [a addObject:[NSString stringWithFormat:@"%@=%@", it.title, it.representedObject]];
+        for (NSMenuItem *it in ours.itemArray)
+            [b addObject:[NSString stringWithFormat:@"%@=%@", it.title, it.representedObject]];
+        MCGuiNote(@"plug-in: %@", a);
+        MCGuiNote(@"app: %@", b);
+        GCHECK(a.count == 6);
+        GCHECK([a isEqualToArray:b]);
+        for (NSMenuItem *it in theirs.itemArray) GCHECK(it.target == tile && it.action != NULL);
+        // Each id is one of the app's actions; one it lacks is none.
+        for (NSMenuItem *it in ours.itemArray) GCHECK(it.action == MCDockItemAction(it.representedObject));
+        GCHECK(MCDockItemAction(@"teleporter") == NULL);
+        GCHECK(![app openDockItem:@"teleporter"]);
+        // A copy: MCGuiControllers() is AppDelegate's own array, which
+        // grows as windows open (on 2026-12-24 the first run of this step
+        // compared the array with itself and found no window added).
+        open = [MCGuiControllers() copy];
+    });
+    MCGuiStep(@"a launch for New Terminal Window opens a terminal window in front, no workspace", ^{
+        [app openWindowsForLaunchWithDockItem:@"terminal"];
+        NSMutableArray *added = [NSMutableArray array];
+        for (EditorController *x in [MCGuiControllers() copy])
+            if (![open containsObject:x]) [added addObject:x];
+        MCGuiNote(@"windows before: %lu, now: %lu, added: %lu", (unsigned long)open.count,
+                  (unsigned long)MCGuiControllers().count, (unsigned long)added.count);
+        for (EditorController *x in added)
+            MCGuiNote(@"added: %@ (%@)", x.window.title, MCPaneWindowKindName(x.paneWindowKind));
+        GCHECK(added.count >= 1);
+        // The item's window is the last opened, in front of any window
+        // with unsaved changes brought back behind it.
+        EditorController *front = MCGuiController();
+        GCHECK(front.paneWindowKind == MCPaneWindowTerminal);
+        GCHECK(front.terminalVisible && front.editorHidden);
+        for (EditorController *x in added) {
+            GCHECK(![x.window.title containsString:@"temporary workspace"]);
+            if (x != front) GCHECK(!x.isPaneWindow);   // only windows with unsaved changes
+        }
+        for (EditorController *x in added) [x.window close];
+    });
+    MCGuiStep(@"the plug-in's notification opens its item only for this copy's bundle", ^{
+        const NSUInteger n = MCGuiControllers().count;
+        NSString *mine = [NSBundle mainBundle].bundleURL.path;
+        [app dockItemNotified:[NSNotification notificationWithName:@"ai.ible.mutible.dock-item"
+                                                            object:@"/Applications/Elsewhere/Mutible.app"
+                                                          userInfo:@{@"item": @"explorer"}]];
+        GCHECK(MCGuiControllers().count == n);
+        [app dockItemNotified:[NSNotification notificationWithName:@"ai.ible.mutible.dock-item"
+                                                            object:mine
+                                                          userInfo:@{@"item": @"teleporter"}]];
+        GCHECK(MCGuiControllers().count == n);
+        [app dockItemNotified:[NSNotification notificationWithName:@"ai.ible.mutible.dock-item"
+                                                            object:mine
+                                                          userInfo:@{@"item": @"explorer"}]];
+        GCHECK(MCGuiControllers().count == n + 1);
+        EditorController *x = MCGuiController();
+        GCHECK(x.paneWindowKind == MCPaneWindowExplorer);
+        [x.window close];
+    });
+
+    __block CFAbsoluteTime childStarted = 0;
+    // 60 s: a second app's launch and one step take a few seconds; the
+    // other child apps' suites allow 90 for several steps each.
+    MCGuiAsync(@"a second app started as the plug-in starts it opens the terminal window alone", 60,
+               ^(MCGuiDone done) {
+        [[NSFileManager defaultManager] removeItemAtPath:DockLaunchMarks() error:nil];
+        childStarted = CFAbsoluteTimeGetCurrent();
+        MCGuiRunChildWith(@"pane_windows", @[@"--dock-item", @"terminal"], @{@"MC_GUI_DOCK_LAUNCH": @"1"},
+                          ^(int status, NSString *out) {
+            MCGuiNote(@"the second app ended with status %d after %.1f s", status,
+                      CFAbsoluteTimeGetCurrent() - childStarted);
+            GCHECK(status == 0);
+            GCHECK(![out containsString:@"FAIL"]);
+            if (status != 0 || [out containsString:@"FAIL"]) MCGuiNote(@"child:\n%@", out);
+            done();
+        });
+    });
+    // After it, answered or timed out: how far the second app got. No line
+    // at all means its launch never reached the harness's runner (stuck in
+    // applicationDidFinishLaunching: or before); "suite started" without
+    // "checked", stuck in its step; "checked", stuck closing or exiting.
+    MCGuiStep(@"what the second app wrote of its run", ^{
+        NSString *marks = [NSString stringWithContentsOfFile:DockLaunchMarks() encoding:NSUTF8StringEncoding
+                                                       error:nil];
+        MCGuiNote(@"the second app, %.1f s after it started:\n%@", CFAbsoluteTimeGetCurrent() - childStarted,
+                  marks.length ? marks : @"(nothing: its suite never started)");
+        GCHECK([marks containsString:@"checked"]);
     });
 
     MCGuiStep(@"close the suite's windows", ^{

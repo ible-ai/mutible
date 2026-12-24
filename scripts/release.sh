@@ -235,6 +235,11 @@ if [ "$BUILT" != "$VERSION" ]; then
     echo "error: the built app says $BUILT, expected $VERSION" >&2; exit 1
 fi
 scripts/check-minos.sh Mutible.app
+# The Dock tile plug-in (the Dock icon's menu while mutible is not running)
+# is in the zip, and the app's signature covers it.
+unzip -l Mutible.zip | grep -q ' Mutible.app/Contents/PlugIns/MutibleDockTile.docktileplugin/Contents/MacOS/MutibleDockTile$' || {
+    echo "error: Mutible.zip lacks the Dock tile plug-in" >&2; exit 1; }
+codesign --verify --deep --strict Mutible.app
 SHA="$(shasum -a 256 Mutible.zip | awk '{print $1}')"
 echo "    version $VERSION   sha256 $SHA"
 

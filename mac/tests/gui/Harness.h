@@ -292,6 +292,12 @@ void MCGuiRunProcess(NSArray<NSString *> *argv, NSDictionary<NSString *, NSStrin
 // exit status (a signal's number when one killed it) and the output. A nil
 // `folder` opens nothing, as a launch from the Dock does (WindowRestoreSuite).
 void MCGuiRunChild(NSString *suite, NSString *folder, void (^done)(int status, NSString *out));
+// The same with the app's own arguments in place of a folder (the Dock
+// tile plug-in's `--dock-item terminal`, pane_windows) and more of the
+// environment (`env`, which the suite may read to know it is that child).
+void MCGuiRunChildWith(NSString *suite, NSArray<NSString *> *arguments,
+                       NSDictionary<NSString *, NSString *> *env,
+                       void (^done)(int status, NSString *out));
 // The processes of this run's world no longer under the run: started
 // detached (a lasting host over SSH, `mutible host --folder ... --lasting`,
 // and what it runs) or left by a parent that went; pid to command line.

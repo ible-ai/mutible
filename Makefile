@@ -132,7 +132,7 @@ ifneq ($(if $(MAKECMDGOALS),$(filter-out clean,$(MAKECMDGOALS)),all),)
           printf '%s\n' '$(VARIANT)' > $(OBJDIR)/variant.txt)
 endif
 
-.PHONY: all app run test test-asan test-tsan guitest guitest-build fakelsp latex-sweep install dmg dist-zip clean demos membench-mac membench-linux taskbench-mac icon compdb FORCE
+.PHONY: all app docktile run test test-asan test-tsan guitest guitest-build fakelsp latex-sweep install dmg dist-zip clean demos membench-mac membench-linux taskbench-mac icon compdb FORCE
 
 all: app compile_commands.json
 
@@ -202,6 +202,35 @@ $(OBJDIR)/%.cpp.o: src/%.cpp $(OBJDIR)/flags.txt
 	@mkdir -p $(@D)
 	$(CXX) $(CXXFLAGS) -MMD -MP -c $< -o $@
 
+# The Dock tile plug-in (mac/dockplugin): the Dock icon's items while
+# mutible is not running, named by Info.plist's NSDockTilePlugIn and copied
+# into Contents/PlugIns. AppKit and src/DockItems.h only (header only), so
+# nothing of the core is linked. Its Info.plist takes the app's version and
+# minimum macOS (scripts/check-minos.sh checks its binary too). Built in
+# build/ as well, where the pane_windows GUI suite loads it.
+DOCKTILE        := MutibleDockTile.docktileplugin
+DOCKTILE_DIR    := build/$(DOCKTILE)
+DOCKTILE_BIN    := $(DOCKTILE_DIR)/Contents/MacOS/MutibleDockTile
+DOCKTILE_PLIST  := $(DOCKTILE_DIR)/Contents/Info.plist
+DOCKTILE_OBJ    := $(OBJDIR)/dockplugin/MutibleDockTile.mm.o
+
+$(DOCKTILE_OBJ): mac/dockplugin/MutibleDockTile.mm $(OBJDIR)/flags.txt
+	@mkdir -p $(@D)
+	$(CXX) $(CXXFLAGS) -MMD -MP -c $< -o $@
+
+$(DOCKTILE_BIN): $(DOCKTILE_OBJ)
+	@mkdir -p $(@D)
+	$(CXX) $(CXXFLAGS) -bundle $< -framework Cocoa -o $@
+
+$(DOCKTILE_PLIST): mac/dockplugin/Info.plist Info.plist
+	@mkdir -p $(@D)
+	@cp $< $@
+	@for k in CFBundleShortVersionString CFBundleVersion LSMinimumSystemVersion; do \
+	    plutil -replace $$k -string "$$(/usr/libexec/PlistBuddy -c "Print :$$k" Info.plist)" $@ || exit 1; \
+	done
+
+docktile: $(DOCKTILE_BIN) $(DOCKTILE_PLIST)
+
 # The identity `make app` signs with: the local certificate when present.
 SIGN_IDENTITY ?= $(shell security find-certificate -c "MiniCode Local Signing" >/dev/null 2>&1 && echo "MiniCode Local Signing")
 
@@ -213,7 +242,7 @@ SIGN_IDENTITY ?= $(shell security find-certificate -c "MiniCode Local Signing" >
 APP_STAMP := $(BUNDLE)/Contents/_CodeSignature/CodeResources
 APP_FILES := $(BIN) $(CLI) Info.plist resources/AppIcon.icns scripts/mutible-launcher \
              skills/mutible/SKILL.md resources/mutible-browser.js \
-             resources/mutible-zsh-integration.zsh
+             resources/mutible-zsh-integration.zsh $(DOCKTILE_BIN) $(DOCKTILE_PLIST)
 
 app: $(APP_STAMP)
 
@@ -234,6 +263,8 @@ $(APP_STAMP): $(APP_FILES)
 	@mkdir -p $(BUNDLE)/Contents/Resources/skills/mutible
 	@cp skills/mutible/SKILL.md $(BUNDLE)/Contents/Resources/skills/mutible/SKILL.md
 	@cp $(CLI) $(BUNDLE)/Contents/MacOS/mutible-cli
+	@mkdir -p $(BUNDLE)/Contents/PlugIns
+	@ditto $(DOCKTILE_DIR) $(BUNDLE)/Contents/PlugIns/$(DOCKTILE)
 	@# Signed with "MiniCode Local Signing" when the login keychain has it
 	@# (scripts/make-signing-identity.sh makes it, once), so macOS keeps
 	@# what the app was allowed (folders, the microphone) from one build to
@@ -241,13 +272,16 @@ $(APP_STAMP): $(APP_FILES)
 	@# had to ask again. Ad-hoc otherwise, or if that signing fails. A
 	@# signature is required to run on Apple Silicon; neither kind removes
 	@# the Gatekeeper download warning, which only notarization does.
-	@# The client in Contents/MacOS is signed first, as nested code must be.
+	@# The client in Contents/MacOS and the Dock tile plug-in are signed
+	@# first, as nested code must be, with the same identity as the app.
 	@if [ -n "$(SIGN_IDENTITY)" ] && \
 	    codesign --force --sign "$(SIGN_IDENTITY)" $(BUNDLE)/Contents/MacOS/mutible-cli 2>/dev/null && \
+	    codesign --force --sign "$(SIGN_IDENTITY)" $(BUNDLE)/Contents/PlugIns/$(DOCKTILE) 2>/dev/null && \
 	    codesign --force --sign "$(SIGN_IDENTITY)" $(BUNDLE) 2>/dev/null; then \
 	    echo "Signed with $(SIGN_IDENTITY)"; \
 	else \
 	    codesign --force --sign - $(BUNDLE)/Contents/MacOS/mutible-cli 2>/dev/null || true; \
+	    codesign --force --sign - $(BUNDLE)/Contents/PlugIns/$(DOCKTILE) 2>/dev/null || true; \
 	    codesign --force --sign - $(BUNDLE) 2>/dev/null || true; \
 	    echo "Signed ad hoc (scripts/make-signing-identity.sh keeps permissions across builds)"; \
 	fi
@@ -399,7 +433,8 @@ fakelsp: $(FAKELSP)
 # guitest-build builds what the checks need without running them: CI builds
 # it with the app and the core tests in one make, then runs build/guitest
 # as two processes at once (.github/workflows/ci.yml).
-guitest-build: build/guitest $(CLI) $(FAKELSP) $(BROWSER_HELPER) $(ZSH_INTEGRATION) $(BASH_INTEGRATION)
+guitest-build: build/guitest $(CLI) $(FAKELSP) $(BROWSER_HELPER) $(ZSH_INTEGRATION) $(BASH_INTEGRATION) \
+               $(DOCKTILE_BIN) $(DOCKTILE_PLIST)
 
 guitest: guitest-build
 	@./build/guitest $(SUITES)
@@ -475,7 +510,7 @@ clean:
 # needs), mac/src's the same with -fobjc-arc, the tests' TESTFLAGS, and the
 # GUI suites -Imac/tests/gui. Files run_tests.cpp includes (the *.inc
 # groups, *Tests.cpp) have no entry: clangd takes them from it.
-COMPDB_APP_SRC  = $(SRC) tools/mutible-cli.cpp tests/latex/sweep.mm
+COMPDB_APP_SRC  = $(SRC) tools/mutible-cli.cpp tests/latex/sweep.mm mac/dockplugin/MutibleDockTile.mm
 COMPDB_TEST_SRC = tests/run_tests.cpp tests/fakelsp/fakelsp.cpp
 compdb_entry = '  {"directory": "$(CURDIR)", "file": "$(2)", "command": "$(1) -c $(2)"},'
 COMPDB_LINES = $(foreach f,$(COMPDB_APP_SRC),$(call compdb_entry,$(APPCMD),$(f))) \
@@ -519,4 +554,4 @@ taskbench-mac: build/taskbench-mac
 membench-linux:
 	./scripts/membench-linux.sh
 
--include $(OBJ:.o=.d) $(TEST_OBJ:.o=.d) $(ASAN_OBJ:.o=.d) $(TSAN_OBJ:.o=.d) $(CLI_OBJ:.o=.d) $(GUI_OBJ:.o=.d) $(FAKELSP_OBJ:.o=.d) $(SWEEP_OBJ:.o=.d)
+-include $(OBJ:.o=.d) $(TEST_OBJ:.o=.d) $(ASAN_OBJ:.o=.d) $(TSAN_OBJ:.o=.d) $(CLI_OBJ:.o=.d) $(GUI_OBJ:.o=.d) $(FAKELSP_OBJ:.o=.d) $(SWEEP_OBJ:.o=.d) $(DOCKTILE_OBJ:.o=.d)

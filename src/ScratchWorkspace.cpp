@@ -1,6 +1,8 @@
 // ScratchWorkspace.cpp — temporary workspaces' rules (see the header).
 #include "ScratchWorkspace.h"
 
+#include "DockItems.h"
+
 #include <algorithm>
 #include <cstdio>
 
@@ -55,8 +57,15 @@ bool emptyListing(const std::vector<std::string> &names) {
     return true;
 }
 
-LaunchPlan planLaunch(Settings::OnLaunch mode, const std::vector<LaunchWindow> &stored) {
+LaunchPlan planLaunch(Settings::OnLaunch mode, const std::vector<LaunchWindow> &stored,
+                      const std::string &dockItem) {
     LaunchPlan plan;
+    if (DockItems::find(dockItem)) {
+        plan.dockItem = dockItem;
+        for (size_t i = 0; i < stored.size(); i++)
+            if (stored[i].exists && stored[i].unsaved) plan.restore.push_back(i);
+        return plan;
+    }
     bool first = true, scratchBack = false;
     for (size_t i = 0; i < stored.size(); i++) {
         const LaunchWindow &w = stored[i];

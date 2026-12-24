@@ -3,6 +3,7 @@
 // to open brings back under each window.on-launch, whether a save asks
 // where to keep the workspace first, the place it may move to, paths
 // following the move, and the leftovers a launch removes. Included there.
+#include "DockItems.h"
 #include "ScratchWorkspace.h"
 
 #include <set>
@@ -109,6 +110,48 @@ static void testScratchWorkspace() {
         const std::vector<LaunchWindow> files = {win(true, true, false), win(true, false, false)};
         CHECK(restored(planLaunch(OL::Scratch, files)).empty() && planLaunch(OL::Scratch, files).newScratch);
         CHECK(restored(planLaunch(OL::Last, files)) == "0");
+    }
+
+    // A launch the Dock tile plug-in started for one of the Dock icon's
+    // items (`--dock-item terminal`): that item's window and only the
+    // windows with unsaved changes, under every value; no temporary
+    // workspace. An id this copy does not know is a plain launch.
+    GROUP("scratch:launch-dock-item");
+    {
+        auto win = [](bool exists, bool scratch, bool unsaved) {
+            LaunchWindow w;
+            w.exists = exists;
+            w.scratch = scratch;
+            w.unsaved = unsaved;
+            return w;
+        };
+        auto restored = [](const LaunchPlan &p) {
+            std::string s;
+            for (size_t i : p.restore) s += std::to_string(i);
+            return s;
+        };
+        const std::vector<LaunchWindow> stored = {win(true, false, false), win(true, false, true),
+                                                  win(false, false, true), win(true, true, true),
+                                                  win(true, true, false)};
+        for (OL mode : {OL::Scratch, OL::Restore, OL::Last}) {
+            const LaunchPlan p = planLaunch(mode, stored, "terminal");
+            CHECK(p.dockItem == "terminal");
+            CHECK(restored(p) == "13");   // unsaved and still there; a workspace's too
+            CHECK(!p.newScratch);
+            const LaunchPlan none = planLaunch(mode, {}, "agents");
+            CHECK(none.dockItem == "agents" && none.restore.empty() && !none.newScratch);
+        }
+        // Every item is taken.
+        for (const DockItems::Item &it : DockItems::kItems)
+            CHECK(planLaunch(OL::Scratch, stored, it.id).dockItem == it.id);
+        // Unknown or empty: the launch as window.on-launch says.
+        for (OL mode : {OL::Scratch, OL::Restore, OL::Last}) {
+            const LaunchPlan odd = planLaunch(mode, stored, "teleporter"), plain = planLaunch(mode, stored);
+            CHECK(odd.dockItem.empty());
+            CHECK(restored(odd) == restored(plain) && odd.newScratch == plain.newScratch);
+        }
+        CHECK(planLaunch(OL::Restore, stored, "").dockItem.empty());
+        CHECK(restored(planLaunch(OL::Restore, stored, "")) == "0134");
     }
 
     GROUP("scratch:unsaved");

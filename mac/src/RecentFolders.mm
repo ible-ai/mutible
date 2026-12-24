@@ -2,6 +2,7 @@
 #import "RecentFolders.h"
 #import "Environment.h"
 #import "TreeDetails.h"   // MCAppDefaults
+#include "DockItems.h"
 
 NSNotificationName const MCRecentFoldersDidChangeNotification =
     @"MCRecentFoldersDidChangeNotification";
@@ -66,25 +67,32 @@ void MCSeedDockRecentFolders(void) {
     for (NSString *p in MCRecentFolders().reverseObjectEnumerator) MCNoteDockRecentFolder(p);
 }
 
+SEL MCDockItemAction(NSString *item) {
+    // New Window's empty window, a window of one pane each
+    // (EditorController+PaneWindow.mm), the browser window on a new tab
+    // (the owner, 2026-12-23), and the folder picker.
+    static const struct { const char *item; SEL action; } actions[] = {
+        {"window", @selector(newWindow:)},
+        {"terminal", @selector(newTerminalWindow:)},
+        {"browser", @selector(newBrowserWindow:)},
+        {"explorer", @selector(newFileExplorerWindow:)},
+        {"agents", @selector(showAgentsDashboard:)},
+        {"folder", @selector(openFolderInNewWindow:)},
+    };
+    for (const auto &a : actions)
+        if ([item isEqualToString:@(a.item)]) return a.action;
+    return NULL;
+}
+
 NSMenu *MCDockMenu(id target) {
     NSMenu *menu = [[NSMenu alloc] initWithTitle:@""];
-    NSMenuItem *window = [menu addItemWithTitle:@"New Window" action:@selector(newWindow:)
-                                  keyEquivalent:@""];
-    window.target = target;
-    // A window of one pane each (EditorController+PaneWindow.mm), and the
-    // browser window on a new tab (the owner, 2026-12-23).
-    struct { NSString *title; SEL action; } panes[] = {
-        {@"New Terminal Window", @selector(newTerminalWindow:)},
-        {@"New Browser Window", @selector(newBrowserWindow:)},
-        {@"New File Explorer Window", @selector(newFileExplorerWindow:)},
-        {@"Agents Dashboard", @selector(showAgentsDashboard:)},
-    };
-    for (const auto &p : panes)
-        [menu addItemWithTitle:p.title action:p.action keyEquivalent:@""].target = target;
-    NSMenuItem *folder = [menu addItemWithTitle:@"Open Folder…"
-                                         action:@selector(openFolderInNewWindow:)
-                                  keyEquivalent:@""];
-    folder.target = target;
+    for (const DockItems::Item &it : DockItems::kItems) {
+        NSString *item = @(it.id);
+        NSMenuItem *m = [menu addItemWithTitle:@(it.title) action:MCDockItemAction(item)
+                                 keyEquivalent:@""];
+        m.target = target;
+        m.representedObject = item;
+    }
     return menu;
 }
 
