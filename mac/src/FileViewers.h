@@ -69,6 +69,9 @@ NSString *MCNotebookMarkdown(NSString *json);
 // A Command-click on a node, edge or cluster of the graph's picture: what
 // it is, for the source to show (GraphvizPage.h).
 @property(nonatomic, copy) void (^onGraphJump)(Dot::Target target);
+// The graph's picture was made: the controller gives it the tab's text to
+// edit (GraphvizPage.h's editing hooks).
+@property(nonatomic, copy) void (^onGraphMade)(MCGraphvizPage *page);
 // An HTML page's folder it may read from (the window's), and a link
 // clicked in it (HtmlPageView.h).
 @property(nonatomic, copy) NSString * (^htmlFolder)(void);

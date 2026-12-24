@@ -217,6 +217,7 @@ MC_TAB_PROPERTY(BOOL, diffIsCommit, setDiffIsCommit)
     if (item.action == @selector(navigateForward:)) return [self.navigator canGoForward];
     if ([self validateActiveTabAction:item.action enabled:&enabled]) return enabled;
     if ([self validateZoomFitItem:item enabled:&enabled]) return enabled;
+    if ([self validateGraphvizItem:item enabled:&enabled]) return enabled;
     if ([self validateGitItem:item enabled:&enabled]) return enabled;
     if ([self validateTestItem:item enabled:&enabled]) return enabled;
     if ([self validateLineHistoryItem:item enabled:&enabled]) return enabled;

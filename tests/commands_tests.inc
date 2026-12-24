@@ -223,8 +223,13 @@ static void testCommandTable() {
     CHECK(d.commandFor(K("cmd+enter"), When::Request) == find("mutible.conversation.allow"));
     CHECK(d.commandFor(K("cmd+backspace"), When::Request) == find("mutible.conversation.deny"));
     CHECK(d.commandFor(K("cmd+enter"), When::Editor) == find("editor.action.insertLineAfter"));
-    for (When w : {When::Any, When::Terminal, When::Tree, When::Page})
+    for (When w : {When::Any, When::Terminal, When::Tree})
         CHECK(d.commandFor(K("cmd+enter"), w) == nullptr);
+    // A Graphviz picture's page keys: Add Node, Rename and Delete there,
+    // the editor's and the tree's keys everywhere else.
+    CHECK(d.commandFor(K("cmd+enter"), When::Page) == find("mutible.graphviz.addNode"));
+    CHECK(d.commandFor(K("f2"), When::Page) == find("mutible.graphviz.rename"));
+    CHECK(d.commandFor(K("cmd+backspace"), When::Page) == find("mutible.graphviz.delete"));
     CHECK(d.commandFor(K("cmd+backspace"), When::Any) == nullptr);
     // Cmd+. stops the agent from its pane and is Quick Fix in the editor.
     for (When w : {When::Conversation, When::Request})

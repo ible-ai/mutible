@@ -25,6 +25,7 @@
 // words saying so, unless the statement makes that edge alone.
 #pragma once
 #include "DotGraph.h"
+#include <functional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -103,5 +104,69 @@ Plan deleteTarget(const std::string &src, const Target &t);
 // attributes naming it) or the graph's name the same way. A new name already
 // in use is refused (it would merge two nodes).
 Plan rename(const std::string &src, const Target &t, const std::string &newName);
+
+// ------------------------------------------- several edits as one step
+// One edit taking `from` to `to`: the bytes between their common start and
+// their common end (none when they are equal).
+std::vector<TextEdit> editsBetween(const std::string &from, const std::string &to);
+// Each step run on the source the one before it left; the plan makes the
+// whole change at once (editsBetween the source and the last step's), so
+// the picture's gestures that make two changes (a node and the edge to
+// it) are one undo step. Its id is the last id a step gave; the first
+// refusal refuses the lot.
+using Step = std::function<Plan(const std::string &)>;
+Plan chain(const std::string &src, const std::vector<Step> &steps);
+
+// A new node (nextFreeId, in subgraph `cluster` when given) and an edge to
+// it from `tail`: a drag from a node dropped on empty canvas. The plan's id
+// names the new node.
+Plan addNodeFrom(const std::string &src, const std::string &tail, const std::string &cluster = "");
+
+// -------------------------------------------------- labels in place
+// What a label field opens with for a target: its label as it shows
+// (labelText), else for a node its name (Graphviz shows the name when no
+// label is set, and for \N), else "". `html` (may be null) says the label
+// is an HTML one, given as its markup.
+std::string labelForEditing(const Graph &g, const Target &t, bool *html = nullptr);
+// The label set from a label field's text: no edits when the text is what
+// labelForEditing gave (Return on an unchanged field writes nothing).
+Plan editLabel(const std::string &src, const Target &t, const std::string &text);
+
+// ------------------------------------------------- the style menu
+// The words of a style attribute (comma separated, as Graphviz reads
+// "filled,rounded" or "dashed, bold"), with `word` put in or taken out. A
+// line style (solid, dashed, dotted, invis) replaces any other, and solid,
+// the default, is never written; the rest are kept once each. Spaces after
+// commas go; the words' order stays.
+std::string styleWith(const std::string &style, const std::string &word, bool on);
+// Whether the style holds the word (solid: when it holds no line style).
+bool styleHas(const std::string &style, const std::string &word);
+// The target's style with `word` turned on, or off when it is on already
+// (a line style is only ever turned on; solid takes the others away). An
+// empty style is removed.
+Plan toggleStyle(const std::string &src, const Target &t, const std::string &word);
+// The fill color set and "filled" added to the style, as a fill shows only
+// then.
+Plan setFillColor(const std::string &src, const Target &t, const std::string &color);
+// The attributes the menu writes on a target of this kind (Node: shape,
+// color, fillcolor, style; Edge: color, style, arrowhead; Cluster: color,
+// fillcolor, style; Graph: rankdir, bgcolor), and every one of them removed
+// as one step.
+std::vector<std::string> styleAttributes(Target::Kind kind);
+Plan removeStyle(const std::string &src, const Target &t);
+
+// The menu's choices, in its order: shapes, the style words for a kind
+// (edges have no fill or corners), arrowheads, rankdir's directions with
+// their words ("TB" "Top to Bottom"), and a short palette of Graphviz's
+// color names with their sRGB values for the swatches.
+const std::vector<std::string> &menuShapes();
+std::vector<std::string> menuStyles(Target::Kind kind);
+const std::vector<std::string> &menuArrowheads();
+const std::vector<std::pair<std::string, std::string>> &menuDirections();
+struct NamedColor {
+    const char *name;
+    unsigned rgb;   // 0xRRGGBB
+};
+const std::vector<NamedColor> &menuColors();
 
 }  // namespace Dot

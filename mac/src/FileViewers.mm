@@ -221,6 +221,7 @@ static BOOL IsTsvPath(NSString *path) {
                 MCFileViewers *me = weakSelf;
                 if (me.onGraphJump) me.onGraphJump(target);
             };
+            if (self.onGraphMade) self.onGraphMade(_graph);
             [self addView:_graph];
         }
         // Another file's picture goes; the same file's stays until the new

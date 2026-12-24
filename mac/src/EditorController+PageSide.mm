@@ -17,9 +17,10 @@
 //
 // Graphviz: the window's picture for the side (MCGraphvizPage), drawn from
 // the buffer a moment after typing stops. A click on a node, edge or
-// cluster selects its statement's name in the source
-// (graphvizShowInSource:, EditorController+Graphviz.mm), and the object
-// the caret is in is outlined in the picture.
+// cluster selects it and its name in the source, the picture keeping the
+// keyboard for editing it (graphvizRevealInSource:,
+// EditorController+Graphviz.mm); Command-click gives the source the
+// keyboard there. The object the caret is in is outlined in the picture.
 #import "EditorController+PageSideIvars.h"
 #import "EditorTab.h"
 #import "FileViewers.h"
@@ -85,14 +86,15 @@ static const NSTimeInterval kGraphFollowDelay = 0.1;
     return _sideHtml;
 }
 
-// The graph's picture beside the source, made on first use: a click shows
-// the source of what was clicked.
+// The graph's picture beside the source, made on first use: a click
+// selects what was clicked there and in the source, a Command-click gives
+// the source the keyboard there, and edits made on it are the source's.
 - (MCGraphvizPage *)sideGraphPage {
     if (_sideGraph) return _sideGraph;
     _sideGraph = [[MCGraphvizPage alloc] initWithFrame:NSZeroRect];
-    _sideGraph.jumpsOnClick = YES;
     __weak EditorController *weakSelf = self;
     _sideGraph.onJump = ^(Dot::Target target) { [weakSelf graphvizShowInSource:target]; };
+    [self graphvizWirePage:_sideGraph];
     _sideGraph.hidden = YES;
     [self.rightArea addSubview:_sideGraph positioned:NSWindowBelow relativeTo:self.termDivider];
     return _sideGraph;

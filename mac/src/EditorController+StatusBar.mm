@@ -961,7 +961,12 @@ static std::vector<HintsSearch::Field> MCHintsFields(const MCHintEntry &e) {
                         key2:[self hk:@"markdown.showPreviewToSide"] label2:@"Picture to the side"
                        state:[self pageSideShowing] ? @"side" : self.previewMode ? @"picture" : @"source"];
         [self appendHintsRow:s key:@"\u2318-click" label:@"Picture to its source"
-                        key2:nil label2:nil state:nil];
+                        key2:@"drag" label2:@"Connect two nodes" state:nil];
+        // Editing from the picture, while it has the keyboard (page keys).
+        [self appendHintsRow:s key:[self hk:@"mutible.graphviz.addNode"] label:@"Add node (picture)"
+                        key2:[self hk:@"mutible.graphviz.rename"] label2:@"Rename node (picture)" state:nil];
+        [self appendHintsRow:s key:@"\u23CE" label:@"Edit label (picture)"
+                        key2:[self hk:@"mutible.graphviz.delete"] label2:@"Delete (picture, or \u232B)" state:nil];
     }
     if (self.isMedia) {
         [self appendHintsRow:s key:[self hk:@"mutible.togglePlayback"] label:@"Play or pause"

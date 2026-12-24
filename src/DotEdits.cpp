@@ -925,4 +925,208 @@ Plan rename(const std::string &src, const Target &t, const std::string &newName)
     return finish(edits);
 }
 
+// ------------------------------------------- several edits as one step
+std::vector<TextEdit> editsBetween(const std::string &from, const std::string &to) {
+    if (from == to) return {};
+    const auto cont = [](unsigned char c) { return (c & 0xC0) == 0x80; };
+    size_t pre = 0;
+    const size_t most = std::min(from.size(), to.size());
+    while (pre < most && from[pre] == to[pre]) pre++;
+    // Never inside a character.
+    while (pre > 0 && ((pre < from.size() && cont(from[pre])) || (pre < to.size() && cont(to[pre])))) pre--;
+    size_t suf = 0;
+    while (suf < most - pre && from[from.size() - 1 - suf] == to[to.size() - 1 - suf]) suf++;
+    while (suf > 0 && (cont(from[from.size() - suf]) || cont(to[to.size() - suf]))) suf--;
+    TextEdit e;
+    e.begin = pre;
+    e.end = from.size() - suf;
+    e.text = to.substr(pre, to.size() - suf - pre);
+    return {e};
+}
+
+Plan chain(const std::string &src, const std::vector<Step> &steps) {
+    std::string now = src;
+    std::string id;
+    for (const Step &step : steps) {
+        Plan p = step(now);
+        if (!p.ok()) return p;
+        if (!p.id.empty()) id = p.id;
+        now = applyEdits(now, p.edits);
+    }
+    Plan out;
+    out.edits = editsBetween(src, now);
+    out.id = id;
+    return out;
+}
+
+Plan addNodeFrom(const std::string &src, const std::string &tail, const std::string &cluster) {
+    if (parse(src).nodeIndex(tail) < 0) return refuse("there is no node named " + tail);
+    std::string made;
+    return chain(src, {
+        [&](const std::string &s) {
+            Plan p = addNode(s, "", {}, cluster);
+            made = p.id;
+            return p;
+        },
+        [&](const std::string &s) { return addEdge(s, tail, made); },
+    });
+}
+
+// -------------------------------------------------- labels in place
+std::string labelForEditing(const Graph &g, const Target &t, bool *html) {
+    if (html) *html = false;
+    const Id label = g.attribute(t, "label");
+    if (label.present()) {
+        if (label.kind == Id::Kind::Html) {
+            if (html) *html = true;
+            return label.text;
+        }
+        if (t.kind == Target::Kind::Node && label.text == "\\N") return t.name;
+        return labelText(label);
+    }
+    return t.kind == Target::Kind::Node ? t.name : std::string();
+}
+
+Plan editLabel(const std::string &src, const Target &t, const std::string &text) {
+    const Graph g = parse(src);
+    if (text == labelForEditing(g, t)) return Plan();
+    return setLabel(src, t, text);
+}
+
+// ------------------------------------------------- the style menu
+namespace {
+
+bool lineStyle(const std::string &w) {
+    return w == "solid" || w == "dashed" || w == "dotted" || w == "invis";
+}
+
+std::vector<std::string> styleWords(const std::string &style) {
+    std::vector<std::string> out;
+    std::string w;
+    int depth = 0;   // setlinewidth(2) keeps its parentheses whole
+    auto flush = [&] {
+        size_t b = w.find_first_not_of(" \t\r\n"), e = w.find_last_not_of(" \t\r\n");
+        if (b != std::string::npos) out.push_back(w.substr(b, e - b + 1));
+        w.clear();
+    };
+    for (char c : style) {
+        if (c == '(') depth++;
+        if (c == ')' && depth > 0) depth--;
+        if (c == ',' && depth == 0) flush();
+        else w += c;
+    }
+    flush();
+    return out;
+}
+
+}  // namespace
+
+std::string styleWith(const std::string &style, const std::string &word, bool on) {
+    std::vector<std::string> words = styleWords(style), out;
+    const bool line = lineStyle(word);
+    for (const std::string &w : words) {
+        if (w == word) continue;
+        if (on && line && lineStyle(w)) continue;
+        out.push_back(w);
+    }
+    if (on && word != "solid") out.push_back(word);
+    std::string joined;
+    for (const std::string &w : out) joined += (joined.empty() ? "" : ",") + w;
+    return joined;
+}
+
+bool styleHas(const std::string &style, const std::string &word) {
+    const std::vector<std::string> words = styleWords(style);
+    if (word == "solid") {
+        for (const std::string &w : words)
+            if (lineStyle(w) && w != "solid") return false;
+        return true;
+    }
+    return std::find(words.begin(), words.end(), word) != words.end();
+}
+
+namespace {
+
+Plan writeStyle(const std::string &src, const Target &t, const std::string &style) {
+    return style.empty() ? removeAttribute(src, t, "style") : setAttribute(src, t, "style", style);
+}
+
+}  // namespace
+
+Plan toggleStyle(const std::string &src, const Target &t, const std::string &word) {
+    const std::string now = parse(src).attribute(t, "style").text;
+    const bool on = lineStyle(word) || !styleHas(now, word);
+    const std::string next = styleWith(now, word, on);
+    if (next == now) return Plan();
+    return writeStyle(src, t, next);
+}
+
+Plan setFillColor(const std::string &src, const Target &t, const std::string &color) {
+    return chain(src, {
+        [&](const std::string &s) { return setAttribute(s, t, "fillcolor", color); },
+        [&](const std::string &s) {
+            const std::string now = parse(s).attribute(t, "style").text;
+            if (styleHas(now, "filled")) return Plan();
+            return writeStyle(s, t, styleWith(now, "filled", true));
+        },
+    });
+}
+
+std::vector<std::string> styleAttributes(Target::Kind kind) {
+    switch (kind) {
+    case Target::Kind::Node: return {"shape", "color", "fillcolor", "style"};
+    case Target::Kind::Edge: return {"color", "style", "arrowhead"};
+    case Target::Kind::Cluster: return {"color", "fillcolor", "style"};
+    case Target::Kind::Graph: return {"rankdir", "bgcolor"};
+    default: return {};
+    }
+}
+
+Plan removeStyle(const std::string &src, const Target &t) {
+    std::vector<Step> steps;
+    for (const std::string &name : styleAttributes(t.kind))
+        steps.push_back([&t, name](const std::string &s) { return removeAttribute(s, t, name); });
+    if (steps.empty()) return refuse("nothing is chosen");
+    return chain(src, steps);
+}
+
+const std::vector<std::string> &menuShapes() {
+    static const std::vector<std::string> shapes = {
+        "box", "ellipse", "circle", "diamond", "record", "plaintext", "note", "cylinder",
+        "hexagon", "parallelogram", "doublecircle", "point",
+    };
+    return shapes;
+}
+
+std::vector<std::string> menuStyles(Target::Kind kind) {
+    if (kind == Target::Kind::Edge) return {"solid", "dashed", "dotted", "bold"};
+    return {"solid", "dashed", "dotted", "bold", "filled", "rounded"};
+}
+
+const std::vector<std::string> &menuArrowheads() {
+    static const std::vector<std::string> heads = {
+        "normal", "vee", "empty", "open", "dot", "odot", "diamond", "box", "tee", "none",
+    };
+    return heads;
+}
+
+const std::vector<std::pair<std::string, std::string>> &menuDirections() {
+    static const std::vector<std::pair<std::string, std::string>> dirs = {
+        {"TB", "Top to Bottom"}, {"LR", "Left to Right"}, {"BT", "Bottom to Top"}, {"RL", "Right to Left"},
+    };
+    return dirs;
+}
+
+const std::vector<NamedColor> &menuColors() {
+    // Graphviz's X11 names, as its color table gives them.
+    static const std::vector<NamedColor> colors = {
+        {"black", 0x000000},     {"gray", 0xC0C0C0},       {"red", 0xFF0000},
+        {"orange", 0xFFA500},    {"gold", 0xFFD700},       {"forestgreen", 0x228B22},
+        {"blue", 0x0000FF},      {"purple", 0xA020F0},     {"lightgray", 0xD3D3D3},
+        {"lightblue", 0xADD8E6}, {"lightyellow", 0xFFFFE0}, {"palegreen", 0x98FB98},
+        {"pink", 0xFFC0CB},      {"white", 0xFFFFFF},
+    };
+    return colors;
+}
+
 }  // namespace Dot

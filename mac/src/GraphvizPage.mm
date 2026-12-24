@@ -1,7 +1,7 @@
 // GraphvizPage.mm — see GraphvizPage.h.
 #import "GraphvizPage.h"
 #import "AppSettings.h"
-#import "Browser.h"   // MCWebView
+#import "GraphvizPageIvars.h"
 #import "GraphvizDraw.h"
 #import "PageZoom.h"  // MCZoomStep
 #include "GraphvizRender.h"
@@ -17,11 +17,26 @@ static NSString *MCHexColor(NSColor *c) {
 }
 
 // The page's script, in a world of its own: putting the SVG in, listing
-// its objects, outlining one, and passing clicks on.
+// its objects, outlining one, measuring a label for its field, and passing
+// the mouse on: a click, a double-click, a drag from a node (drawing the
+// rubber band itself) and a right click, each as a message
+// (GraphvizPage+Editing.mm's pageMessage:).
 static NSString *const kPageScript =
     @"(function () {\n"
     @"  const box = () => document.getElementById('mc-graph');\n"
-    @"  window.mcSetSvg = function (svg) { box().innerHTML = svg; return !!box().querySelector('svg'); };\n"
+    @"  const post = m => window.webkit.messageHandlers.mutible.postMessage(m);\n"
+    @"  const itemOf = t => t && t.closest ? t.closest('g.node, g.edge, g.cluster') : null;\n"
+    // Thin edges are hard to hit: a wide transparent copy of each path.
+    @"  window.mcSetSvg = function (svg) {\n"
+    @"    box().innerHTML = svg;\n"
+    @"    box().querySelectorAll('g.edge > path').forEach(p => {\n"
+    @"      const hit = p.cloneNode(false);\n"
+    @"      hit.setAttribute('class', 'mc-hit'); hit.setAttribute('stroke', 'transparent');\n"
+    @"      hit.setAttribute('stroke-width', '10'); hit.setAttribute('fill', 'none');\n"
+    @"      p.parentNode.insertBefore(hit, p);\n"
+    @"    });\n"
+    @"    return !!box().querySelector('svg');\n"
+    @"  };\n"
     @"  window.mcClear = function () { box().innerHTML = ''; };\n"
     @"  window.mcItems = function () {\n"
     @"    const out = [];\n"
@@ -43,13 +58,125 @@ static NSString *const kPageScript =
     @"      e.scrollIntoView({block: 'center', inline: 'center'});\n"
     @"    return true;\n"
     @"  };\n"
+    // Where a label is (its text, else the whole object; the graph's own
+    // label for the graph), in the page's CSS pixels, with the visual
+    // viewport's offset and scale, and its font's size in CSS pixels.
+    @"  window.mcRect = function (id) {\n"
+    @"    const e = id ? document.getElementById(id) : box().querySelector('svg > g');\n"
+    @"    if (!e) return null;\n"
+    @"    const texts = Array.from(e.querySelectorAll(':scope > text, :scope > a > text, :scope > g > a > text'));\n"
+    @"    let l = Infinity, t = Infinity, r = -Infinity, b = -Infinity, font = 14;\n"
+    @"    texts.forEach(x => { const q = x.getBoundingClientRect(); l = Math.min(l, q.left); t = Math.min(t, q.top);\n"
+    @"      r = Math.max(r, q.right); b = Math.max(b, q.bottom); });\n"
+    @"    if (texts.length) {\n"
+    @"      const m = texts[0].getScreenCTM();\n"
+    @"      font = (parseFloat(texts[0].getAttribute('font-size')) || 14) * (m ? m.a : 1);\n"
+    @"    } else {\n"
+    @"      const q = (id ? e : box().querySelector('svg')).getBoundingClientRect();\n"
+    @"      l = q.left; t = q.top; r = q.right; b = q.bottom;\n"
+    @"      if (!id) { t = b - 24; }\n"
+    @"    }\n"
+    @"    const v = window.visualViewport;\n"
+    @"    return [l, t, r - l, b - t, font, v ? v.offsetLeft : 0, v ? v.offsetTop : 0, v ? v.scale : 1];\n"
+    @"  };\n"
+    // The innermost cluster whose box holds a point (clientX, clientY).
+    @"  const clusterAt = (x, y) => {\n"
+    @"    let best = null, area = Infinity;\n"
+    @"    box().querySelectorAll('g.cluster').forEach(c => {\n"
+    @"      const s = c.querySelector(':scope > polygon, :scope > path') || c;\n"
+    @"      const q = s.getBoundingClientRect();\n"
+    @"      if (x >= q.left && x <= q.right && y >= q.top && y <= q.bottom && q.width * q.height < area) {\n"
+    @"        best = c; area = q.width * q.height;\n"
+    @"      }\n"
+    @"    });\n"
+    @"    return best ? best.id : '';\n"
+    @"  };\n"
+    @"  const nodeAt = (x, y) => { const e = document.elementFromPoint(x, y); return e && e.closest ? e.closest('g.node') : null; };\n"
+    // The rubber band: a line from the node's middle to the pointer, in a
+    // fixed layer that takes no clicks.
+    @"  let drag = null, swallow = false;\n"
+    @"  const band = () => {\n"
+    @"    let s = document.getElementById('mc-band');\n"
+    @"    if (!s) {\n"
+    @"      s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');\n"
+    @"      s.id = 'mc-band';\n"
+    @"      s.appendChild(document.createElementNS('http://www.w3.org/2000/svg', 'line'));\n"
+    @"      document.body.appendChild(s);\n"
+    @"    }\n"
+    @"    return s;\n"
+    @"  };\n"
+    @"  const unmark = () => box().querySelectorAll('.mc-drop').forEach(e => e.classList.remove('mc-drop'));\n"
+    @"  window.mcCancelDrag = function () {\n"
+    @"    const had = !!(drag && drag.moved);\n"
+    @"    drag = null; unmark(); document.body.classList.remove('mc-dragging');\n"
+    @"    const s = document.getElementById('mc-band'); if (s) s.remove();\n"
+    @"    return had;\n"
+    @"  };\n"
+    @"  document.addEventListener('mousedown', ev => {\n"
+    @"    swallow = false;\n"
+    @"    if (ev.button !== 0 || ev.detail > 1 || ev.metaKey || ev.ctrlKey) return;\n"
+    @"    const n = ev.target && ev.target.closest ? ev.target.closest('g.node') : null;\n"
+    @"    if (!n) return;\n"
+    @"    ev.preventDefault();\n"
+    @"    drag = {id: n.id, x: ev.clientX, y: ev.clientY, moved: false};\n"
+    @"  }, true);\n"
+    @"  document.addEventListener('mousemove', ev => {\n"
+    @"    if (!drag) return;\n"
+    @"    if (!(ev.buttons & 1)) { window.mcCancelDrag(); return; }\n"
+    @"    if (!drag.moved && Math.hypot(ev.clientX - drag.x, ev.clientY - drag.y) < 5) return;\n"
+    @"    drag.moved = true;\n"
+    @"    document.body.classList.add('mc-dragging');\n"
+    @"    const from = document.getElementById(drag.id);\n"
+    @"    if (!from) { window.mcCancelDrag(); return; }\n"
+    @"    const q = from.getBoundingClientRect();\n"
+    @"    const line = band().firstChild;\n"
+    @"    line.setAttribute('x1', q.left + q.width / 2); line.setAttribute('y1', q.top + q.height / 2);\n"
+    @"    line.setAttribute('x2', ev.clientX); line.setAttribute('y2', ev.clientY);\n"
+    @"    unmark();\n"
+    @"    const over = nodeAt(ev.clientX, ev.clientY);\n"
+    @"    if (over && over !== from) over.classList.add('mc-drop');\n"
+    @"  }, true);\n"
+    @"  document.addEventListener('mouseup', ev => {\n"
+    @"    if (!drag) return;\n"
+    @"    const d = drag;\n"
+    @"    const moved = d.moved;\n"
+    @"    window.mcCancelDrag();\n"
+    @"    if (!moved) return;\n"
+    @"    swallow = true;\n"
+    @"    const over = nodeAt(ev.clientX, ev.clientY);\n"
+    @"    post({type: 'connect', from: d.id, to: over ? over.id : '',\n"
+    @"          cluster: over ? '' : clusterAt(ev.clientX, ev.clientY)});\n"
+    @"  }, true);\n"
     @"  document.addEventListener('click', ev => {\n"
     @"    const t = ev.target;\n"
     @"    if (!t || !t.closest) return;\n"
     @"    if (t.closest('a')) ev.preventDefault();\n"
-    @"    const e = t.closest('g.node, g.edge, g.cluster');\n"
-    @"    if (e) window.webkit.messageHandlers.mutible.postMessage({id: e.id || '', meta: !!ev.metaKey});\n"
+    @"    if (swallow) { swallow = false; return; }\n"
+    @"    const e = itemOf(t);\n"
+    @"    post({type: 'click', id: e ? e.id || '' : '', meta: !!ev.metaKey});\n"
     @"  }, true);\n"
+    // On a cluster, only its label edits it; elsewhere in its box a
+    // double-click adds a node there.
+    @"  document.addEventListener('dblclick', ev => {\n"
+    @"    const t = ev.target;\n"
+    @"    if (!t || !t.closest) return;\n"
+    @"    ev.preventDefault();\n"
+    @"    const e = itemOf(t);\n"
+    @"    let id = e ? e.id || '' : '';\n"
+    @"    if (e && e.classList.contains('cluster') && !t.closest('text')) id = '';\n"
+    @"    post({type: 'dblclick', id: id, cluster: id ? '' : clusterAt(ev.clientX, ev.clientY)});\n"
+    @"  }, true);\n"
+    @"  document.addEventListener('contextmenu', ev => {\n"
+    @"    ev.preventDefault();\n"
+    @"    const e = itemOf(ev.target);\n"
+    @"    post({type: 'menu', id: e ? e.id || '' : clusterAt(ev.clientX, ev.clientY)});\n"
+    @"  }, true);\n"
+    @"  let scrolled = false;\n"
+    @"  window.addEventListener('scroll', () => {\n"
+    @"    if (scrolled) return;\n"
+    @"    scrolled = true;\n"
+    @"    requestAnimationFrame(() => { scrolled = false; post({type: 'scroll'}); });\n"
+    @"  }, {passive: true});\n"
     @"})();\n";
 
 static NSString *const kPageHtml =
@@ -60,8 +187,15 @@ static NSString *const kPageHtml =
     @"html,body{margin:0;padding:0;background:transparent}"
     @"#mc-graph{box-sizing:border-box;padding:24px;min-width:100%;width:max-content}"
     @"#mc-graph svg{display:block;margin:0 auto}"
-    @"g.mc-hl polygon,g.mc-hl ellipse,g.mc-hl path,g.mc-hl polyline,g.mc-hl rect,g.mc-hl circle"
+    @"#mc-graph{-webkit-user-select:none;user-select:none}"
+    @"g.node,g.edge,g.cluster>text{cursor:pointer}"
+    @"body.mc-dragging,body.mc-dragging *{cursor:crosshair!important}"
+    @"g.mc-hl polygon,g.mc-hl ellipse,g.mc-hl path:not(.mc-hit),g.mc-hl polyline,g.mc-hl rect,g.mc-hl circle"
     @"{stroke:var(--mc-hl)!important;stroke-width:3px!important}"
+    @"g.mc-drop polygon,g.mc-drop ellipse,g.mc-drop path,g.mc-drop polyline,g.mc-drop rect,g.mc-drop circle"
+    @"{stroke:var(--mc-hl)!important;stroke-width:3px!important;stroke-dasharray:4 3}"
+    @"#mc-band{position:fixed;left:0;top:0;width:100vw;height:100vh;pointer-events:none;overflow:visible}"
+    @"#mc-band line{stroke:var(--mc-hl);stroke-width:2;stroke-dasharray:6 4}"
     @"</style></head><body><div id=\"mc-graph\"></div></body></html>";
 
 // Holds the page weakly: WebKit keeps its message handler.
@@ -70,32 +204,16 @@ static NSString *const kPageHtml =
 @end
 
 @interface MCGraphvizPage () <WKNavigationDelegate, NSTextViewDelegate>
-- (void)clicked:(NSDictionary *)message;
 @end
 
 @implementation MCGraphvizMessages
 - (void)userContentController:(WKUserContentController *)controller
       didReceiveScriptMessage:(WKScriptMessage *)message {
-    if ([message.body isKindOfClass:NSDictionary.class]) [self.page clicked:message.body];
+    if ([message.body isKindOfClass:NSDictionary.class]) [self.page pageMessage:message.body];
 }
 @end
 
-@implementation MCGraphvizPage {
-    MCWebView *_web;
-    NSTextView *_noteView;
-    BOOL _making, _pageReady;
-    NSString *_wanted;         // the source asked for last
-    NSString *_rawSvg;         // the drawer's SVG on show
-    NSString *_drawnSource;
-    NSString *_pendingSvg;     // themed, waiting for the page to load
-    BOOL _drawing, _again;
-    NSString *_note, *_noteText, *_noteLink;
-    NSString *_highlighted;
-    Dot::Target _hlTarget;
-    std::vector<std::pair<std::string, Dot::Target>> _matched;
-    NSUInteger _shown;
-    id _settingsObserver, _downloadObserver;
-}
+@implementation MCGraphvizPage
 
 - (instancetype)initWithFrame:(NSRect)frame {
     if ((self = [super initWithFrame:frame])) {
@@ -142,6 +260,7 @@ static NSString *const kPageHtml =
 - (NSString *)note { return _note; }
 - (NSString *)highlighted { return _highlighted; }
 - (NSUInteger)shown { return _shown; }
+- (Dot::Target)selection { return _hlTarget; }
 - (const std::vector<std::pair<std::string, Dot::Target>> &)matched { return _matched; }
 
 // ----------------------------------------------------------- the view
@@ -172,7 +291,8 @@ static NSString *const kPageHtml =
     MCGraphvizMessages *messages = [MCGraphvizMessages new];
     messages.page = self;
     [config.userContentController addScriptMessageHandler:messages contentWorld:world name:@"mutible"];
-    _web = [[MCWebView alloc] initWithFrame:self.bounds configuration:config];
+    _web = [[MCGraphvizWebView alloc] initWithFrame:self.bounds configuration:config];
+    _web.page = self;
     @try {
         [_web setValue:@NO forKey:@"drawsBackground"];   // the editor's background shows
     } @catch (NSException *e) {
@@ -384,6 +504,7 @@ static NSString *const kPageHtml =
         me->_shown++;
         [me matchItems:[result isKindOfClass:NSArray.class] ? result : @[] source:source];
         [me applyHighlight];
+        [me pictureDidShow];
     }];
 }
 
@@ -410,12 +531,16 @@ static NSString *const kPageHtml =
 }
 
 - (void)setAside {
+    [self settleField];   // applied to the same tab's text, else dropped
+    _pendingField = Dot::Target();
     _wanted = nil;
     _again = NO;
     _hlTarget = Dot::Target();
 }
 
 - (void)clear {
+    [self cancelField];
+    _pendingField = Dot::Target();
     _wanted = nil;
     [self setNote:nil link:nil];
     [self putSvg:nil source:nil];
@@ -423,18 +548,6 @@ static NSString *const kPageHtml =
 }
 
 // ------------------------------------------------- clicks and the caret
-- (void)clicked:(NSDictionary *)message {
-    NSString *elementId = [message[@"id"] isKindOfClass:NSString.class] ? message[@"id"] : nil;
-    if (!elementId.length || !self.onJump) return;
-    if (!self.jumpsOnClick && ![message[@"meta"] boolValue]) return;
-    const std::string want = elementId.UTF8String ?: "";
-    for (const auto &m : _matched)
-        if (m.first == want) {
-            self.onJump(m.second);
-            return;
-        }
-}
-
 - (void)highlightTarget:(Dot::Target)target {
     if (target == _hlTarget) return;
     _hlTarget = target;

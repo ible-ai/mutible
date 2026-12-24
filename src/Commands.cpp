@@ -528,6 +528,17 @@ const std::vector<Command>& all() {
         // F2 is renameFile's in the tree (VS Code's key for both).
         {"editor.action.rename", "Rename Symbol…", "Edit", "f2", E, "renameSymbol:", 0, 0,
          nullptr},
+        // A Graphviz graph's picture while it has the keyboard: page keys, so
+        // the editor keeps Cmd+Return (Insert Line Below), F2 (Rename Symbol)
+        // and Cmd+Backspace. Edit > Graphviz has the same from anywhere,
+        // under selectors of its own.
+        {"mutible.graphviz.addNode", "Add Node", "Edit", "cmd+enter", P, "graphvizAddNodeInPicture:", 0, 0,
+         "the Graphviz picture (Edit > Graphviz > Add Node, graphvizAddNode:, from anywhere)"},
+        {"mutible.graphviz.rename", "Rename Node…", "Edit", "f2", P, "graphvizRenameInPicture:", 0, 0,
+         "the Graphviz picture (Edit > Graphviz > Rename Node…, graphvizRename:, from anywhere)"},
+        {"mutible.graphviz.delete", "Delete Node or Edge", "Edit", "cmd+backspace", P,
+         "graphvizDeleteInPicture:", 0, 0,
+         "the Graphviz picture (Edit > Graphviz > Delete Node or Edge, graphvizDelete:, from anywhere)"},
         {"editor.action.quickFix", "Quick Fix…", "Edit", "cmd+.", E, "showQuickFixes:", 0, 0,
          nullptr},
         {"editor.action.organizeImports", "Organize Imports", "Edit", "alt+shift+o", E,

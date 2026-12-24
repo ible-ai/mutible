@@ -1,6 +1,7 @@
 // main.mm — application bootstrap and menu bar. Objective-C++.
 #import <Cocoa/Cocoa.h>
 #import "EditorController.h"
+#import "GraphvizPage.h"
 #import "SessionBrowser.h"
 #import "SessionLink.h"
 #import "SessionStore.h"
@@ -117,6 +118,9 @@ NSURL * (^MCDockFolderChooser)(void) = nil;
         // The shortcut hints' search box takes typing while they show,
         // before any command or view sees it (HintsSearchBox.h).
         if ([owner hintsPanelTakesKeyDown:e]) return nil;
+        // The Graphviz picture's own keys (Delete, Return, Tab, Esc on what
+        // is selected in it) while it has the keyboard (GraphvizPage.h).
+        if (MCGraphvizPageTakesKeyDown(e)) return nil;
         return MCKeymapHandleKeyDown(e) ? nil : e;
     }];
 
@@ -2056,6 +2060,17 @@ static void BuildMenu(void) {
     // the inline agent here, as in VS Code itself.
     [markdownMenu addItemWithTitle:@"Toggle Bold" action:@selector(toggleBold:) keyEquivalent:@""];
     [markdownMenu addItemWithTitle:@"Toggle Italic" action:@selector(toggleItalic:)
+                     keyEquivalent:@""];
+    // A Graphviz graph's picture (GraphvizPage.h), on what is selected in
+    // it. Their keys are the picture's own while it has the keyboard
+    // (Command+Return, F2 and Command+Delete are the registry's page keys;
+    // Return and Delete the picture's), so the editor keeps those keys.
+    NSMenu *graphvizMenu = MCAddSubmenu(editMenu, @"Graphviz");
+    [graphvizMenu addItemWithTitle:@"Add Node" action:@selector(graphvizAddNode:) keyEquivalent:@""];
+    [graphvizMenu addItemWithTitle:@"Edit Label" action:@selector(graphvizEditLabel:) keyEquivalent:@""];
+    [graphvizMenu addItemWithTitle:@"Rename Node…" action:@selector(graphvizRename:) keyEquivalent:@""];
+    [graphvizMenu addItemWithTitle:@"Delete Node or Edge" action:@selector(graphvizDelete:) keyEquivalent:@""];
+    [graphvizMenu addItemWithTitle:@"Show in Source" action:@selector(graphvizShowSelectionInSource:)
                      keyEquivalent:@""];
     editItem.submenu = editMenu;
 

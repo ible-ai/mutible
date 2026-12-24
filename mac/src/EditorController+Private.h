@@ -1363,6 +1363,10 @@ NSDictionary *MCLineColumn(NSString *s, NSUInteger index, MCLineGutter *gutter);
 @interface EditorController (Graphviz)
 - (Dot::Target)graphvizTargetAtCaret;
 - (void)graphvizShowInSource:(Dot::Target)target;
+- (void)graphvizRevealInSource:(Dot::Target)target;
+- (void)graphvizWirePage:(MCGraphvizPage *)page;
+- (MCGraphvizPage *)graphvizPageOnShow;
+- (BOOL)validateGraphvizItem:(NSMenuItem *)item enabled:(BOOL *)enabled;
 - (BOOL)graphvizOpensAsPicture;
 - (void)downloadGraphvizForPreview;
 @end

@@ -502,6 +502,80 @@ static void testDotEdits() {
         CHECK(!rename(base, dotEdge(0), "x").ok());
     }
 
+    GROUP("dot:edits-picture");
+    {
+        // Two strings to one edit, never inside a character.
+        std::vector<TextEdit> d = editsBetween("abcXdef", "abcYYdef");
+        CHECK(d.size() == 1 && d[0].begin == 3 && d[0].end == 4 && d[0].text == "YY");
+        CHECK(editsBetween("same", "same").empty());
+        CHECK(applyEdits("aaa", editsBetween("aaa", "aaaa")) == "aaaa");
+        d = editsBetween("x\xC3\xA9y", "x\xC3\xA8y");   // é to è: the whole character
+        CHECK(d.size() == 1 && d[0].begin == 1 && d[0].end == 3 && d[0].text == "\xC3\xA8");
+        // A node and the edge to it, one step.
+        Plan nf = addNodeFrom(base, "a");
+        CHECK(nf.ok() && nf.id == "n1" && nf.edits.size() == 1);
+        CHECK(dotAfter(base, nf) ==
+              "digraph G {\n    rankdir=LR;\n    a [label=\"A\"];\n    a -> b -> c [color=red];\n"
+              "    subgraph cluster_x { label=\"X\"; d; c -> d }\n    n1;\n    a -> n1;\n}\n");
+        CHECK(dotAfter(base, addNodeFrom(base, "d", "cluster_x"))
+                  .find("{ label=\"X\"; d; c -> d; n1; }\n    d -> n1;\n") != std::string::npos);
+        CHECK(!addNodeFrom(base, "zz").ok());
+        // A refusal in a chain refuses the lot.
+        CHECK(!chain(base, {[](const std::string &s) { return addNode(s, "q"); },
+                            [](const std::string &s) { return addNode(s, "q"); }}).ok());
+        // What a label field opens with.
+        const Graph g = parse("digraph { a [label=\"A\\nB\"]; b; c [label=\"\\N\"]; h [label=<<b>H</b>>];"
+                              " a -> b [label=e]; b -> c; subgraph cluster_k { label=K; c } }");
+        bool html = true;
+        CHECK(labelForEditing(g, dotNode("a"), &html) == "A\nB" && !html);
+        CHECK(labelForEditing(g, dotNode("b")) == "b");
+        CHECK(labelForEditing(g, dotNode("c")) == "c");
+        CHECK(labelForEditing(g, dotNode("h"), &html) == "<b>H</b>" && html);
+        CHECK(labelForEditing(g, dotEdge(0)) == "e" && labelForEditing(g, dotEdge(1)).empty());
+        CHECK(labelForEditing(g, dotCluster("cluster_k")) == "K");
+        // Unchanged writes nothing; a node's own name as its label too.
+        const std::string lab = "digraph {\n  a -> b\n}\n";
+        CHECK(editLabel(lab, dotNode("a"), "a").ok() && editLabel(lab, dotNode("a"), "a").edits.empty());
+        CHECK(dotAfter(lab, editLabel(lab, dotNode("a"), "Start\nhere")) ==
+              "digraph {\n  a -> b\n  a [label=\"Start\\nhere\"]\n}\n");
+        CHECK(dotAfter(lab, editLabel(lab, dotEdge(0), "go")) == "digraph {\n  a -> b [label=\"go\"]\n}\n");
+        // Style words.
+        CHECK(styleWith("", "filled", true) == "filled");
+        CHECK(styleWith("filled, dashed", "dotted", true) == "filled,dotted");
+        CHECK(styleWith("filled,dashed", "solid", true) == "filled");
+        CHECK(styleWith("filled,rounded", "filled", false) == "rounded");
+        CHECK(styleWith("setlinewidth(2),bold", "bold", false) == "setlinewidth(2)");
+        CHECK(styleHas("filled,dashed", "dashed") && !styleHas("filled,dashed", "solid") &&
+              styleHas("filled", "solid") && !styleHas("filled", "bold"));
+        const std::string st = "digraph {\n  a [style=filled]\n  a -> b\n}\n";
+        CHECK(dotAfter(st, toggleStyle(st, dotNode("a"), "rounded")) ==
+              "digraph {\n  a [style=\"filled,rounded\"]\n  a -> b\n}\n");
+        CHECK(dotAfter(st, toggleStyle(st, dotNode("a"), "filled")) == "digraph {\n  a\n  a -> b\n}\n");
+        CHECK(dotAfter(st, toggleStyle(st, dotEdge(0), "dashed")) ==
+              "digraph {\n  a [style=filled]\n  a -> b [style=dashed]\n}\n");
+        CHECK(toggleStyle(st, dotNode("b"), "solid").edits.empty());
+        // A fill color fills.
+        CHECK(dotAfter(lab, setFillColor(lab, dotNode("b"), "#FFCC00")) ==
+              "digraph {\n  a -> b\n  b [fillcolor=\"#FFCC00\", style=filled]\n}\n");
+        CHECK(dotAfter(st, setFillColor(st, dotNode("a"), "pink")) ==
+              "digraph {\n  a [style=filled, fillcolor=pink]\n  a -> b\n}\n");
+        // Remove Style takes what the menu writes and nothing else.
+        const std::string styled = "digraph {\n  a [shape=box, label=A, color=red, style=filled]\n"
+                                   "  a -> b [arrowhead=vee, label=x]\n}\n";
+        CHECK(dotAfter(styled, removeStyle(styled, dotNode("a"))) ==
+              "digraph {\n  a [label=A]\n  a -> b [arrowhead=vee, label=x]\n}\n");
+        CHECK(dotAfter(styled, removeStyle(styled, dotEdge(0))) ==
+              "digraph {\n  a [shape=box, label=A, color=red, style=filled]\n  a -> b [label=x]\n}\n");
+        CHECK(dotAfter(base, removeStyle(base, dotGraphTarget())).find("rankdir") == std::string::npos);
+        CHECK(!removeStyle(base, Target()).ok());
+        CHECK(styleAttributes(Target::Kind::Edge).size() == 3 && menuStyles(Target::Kind::Edge).size() == 4);
+        // The palette's names are Graphviz's, each once.
+        std::set<std::string> names;
+        for (const NamedColor &c : menuColors()) names.insert(c.name);
+        CHECK(names.size() == menuColors().size() && names.count("lightblue"));
+        CHECK(std::find(menuShapes().begin(), menuShapes().end(), "cylinder") != menuShapes().end());
+    }
+
     GROUP("dot:round-trip");
     {
         // Every edit on every target of a richer graph re-parses without
