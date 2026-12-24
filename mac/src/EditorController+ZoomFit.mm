@@ -6,6 +6,8 @@
 #import "EditorController+Private.h"
 #import "Browser.h"
 #import "EditorFont.h"
+#import "FileViewers.h"
+#import "GraphvizPage.h"
 #import "Latex.h"
 #import "PageZoom.h"
 #import "WrapIndentContainer.h"
@@ -16,8 +18,9 @@
 // ---------------------------------------------------------- page zoom
 // What Page Zoom acts on: the page with the keyboard, else the one the
 // pointer was last in, else (from the menu) the browser if it shows, then
-// a PDF or the LaTeX preview in the editor's slot. A BrowserView or a
-// PDFView; nil when there is none.
+// a PDF, the LaTeX preview or a Graphviz graph's picture (in the editor's
+// slot, then beside the source). A BrowserView, a PDFView or an
+// MCGraphvizPage; nil when there is none.
 - (NSView *)pageZoomTarget {
     NSView *v = MCPageViewForResponder(self.window.firstResponder);
     if (!v) v = MCPagePointedAt(self.window);
@@ -26,6 +29,9 @@
     if (self.isPDF && self.pdfView && !self.pdfView.hiddenOrHasHiddenAncestor) return self.pdfView;
     PDFView *latex = self.latex.latexPDFView;
     if (latex.document && !latex.hiddenOrHasHiddenAncestor) return latex;
+    MCGraphvizPage *graph = self.viewers.graph;
+    if (graph && !graph.hiddenOrHasHiddenAncestor) return graph;
+    if ((graph = [self pageSideGraph]) && !graph.hiddenOrHasHiddenAncestor) return graph;
     return nil;
 }
 
@@ -43,6 +49,12 @@
         MCPDFZoom(pdf, dir);
         if (dir != 0 && fabs(pdf.scaleFactor - was) < 0.001) NSBeep();
         [self notePDFZoom:pdf];
+    } else if ([t isKindOfClass:MCGraphvizPage.class]) {
+        MCGraphvizPage *graph = (MCGraphvizPage *)t;
+        const double was = graph.pageZoom;
+        [graph pageZoomStep:dir];
+        if (dir != 0 && fabs(graph.pageZoom - was) < 0.001) NSBeep();
+        [self showStatusNote:[NSString stringWithFormat:@"Zoom %.0f%%", round(graph.pageZoom * 100)]];
     } else {
         NSBeep();
     }

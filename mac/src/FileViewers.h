@@ -14,8 +14,9 @@
 //     preview mode (Shift+Cmd+V flips to the text), and an edit made in the
 //     viewer comes back through onTextEdited as the file's whole new text.
 #import <Cocoa/Cocoa.h>
+#include "DotGraph.h"
 
-@class MCQuickLookSlot, MCCsvTableView, MCJsonOutlinePane, MCSqliteView, MCHtmlPage;
+@class MCQuickLookSlot, MCCsvTableView, MCJsonOutlinePane, MCSqliteView, MCHtmlPage, MCGraphvizPage;
 
 typedef NS_ENUM(NSInteger, MCViewerKind) {
     MCViewerNone = 0,      // the text view, as before
@@ -27,6 +28,7 @@ typedef NS_ENUM(NSInteger, MCViewerKind) {
     MCViewerNotebook,      // over the text: a Jupyter notebook, rendered
     MCViewerSqlite,        // without text: a SQLite database, read-only
     MCViewerHtml,          // over the text: an .html file's page, from the saved file
+    MCViewerGraphviz,      // over the text: a Graphviz graph's picture, from the buffer
 };
 
 // Files over this many bytes open read-only in the table (MCViewerCsvLarge).
@@ -63,6 +65,10 @@ NSString *MCNotebookMarkdown(NSString *json);
 @property(nonatomic, readonly) MCJsonOutlinePane *json;      // nil until used
 @property(nonatomic, readonly) MCSqliteView *sqlite;         // nil until used
 @property(nonatomic, readonly) MCHtmlPage *html;             // nil until used
+@property(nonatomic, readonly) MCGraphvizPage *graph;        // nil until used
+// A Command-click on a node, edge or cluster of the graph's picture: what
+// it is, for the source to show (GraphvizPage.h).
+@property(nonatomic, copy) void (^onGraphJump)(Dot::Target target);
 // An HTML page's folder it may read from (the window's), and a link
 // clicked in it (HtmlPageView.h).
 @property(nonatomic, copy) NSString * (^htmlFolder)(void);

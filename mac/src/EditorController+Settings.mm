@@ -1,6 +1,7 @@
 // EditorController+Settings.mm — EditorController: the settings file: color swatches, opacity, Adjust Settings.
 #import "EditorController+Private.h"
 #import "MarkdownMermaid.h"   // MCMermaidDownloadLink
+#import "GraphvizDraw.h"      // MCGraphvizDownloadLink
 
 @implementation EditorController (Settings)
 
@@ -105,6 +106,10 @@ static NSColor *ContrastColor(const Rgba &c) {
     }
     if ([self showsRenderedMarkdown] && [link isEqual:MCMermaidDownloadLink]) {
         [self downloadMermaidForPreview];
+        return YES;
+    }
+    if ([self showsRenderedMarkdown] && [link isEqual:MCGraphvizDownloadLink]) {
+        [self downloadGraphvizForPreview];
         return YES;
     }
     if ([self showsRenderedMarkdown] && [link isKindOfClass:NSString.class] &&

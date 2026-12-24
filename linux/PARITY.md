@@ -1828,6 +1828,22 @@ These may run in parallel.
   the GTK port needs an index to ask (GNOME's localsearch over D-Bus,
   or plocate's database where installed) and a setting name of its own
   if it is not Spotlight.
+- [ ] **4.16 Graphviz graphs.** Added to the Mac on 2026-12-24:
+  `../docs/notes/graphviz.md`, `mac/src/GraphvizPage.mm`,
+  `mac/src/GraphvizDraw.mm`, `mac/src/MarkdownGraphviz.mm`, the `graphviz`
+  GUI suite. The core is in: `DotGraph` (a tolerant DOT parser with
+  ranges, `targetAt`, `selectionFor`, `match` against dot's SVG),
+  `DotEdits` (the edit planner), `GraphvizRender` (the drawer's choice,
+  the pinned viz.js, `problemFrom`, `themed`, Markdown's blocks; all
+  `dot:*`), the `dot` highlighting, `//` comments, `FileSniff::Kind::Graphviz`
+  and the tree's icon (the GTK icon table has `text-vnd.graphviz`), and
+  graphviz.preview and graphviz.engine are in the shared settings. Not
+  ported: a .dot file as its picture with Ctrl+Shift+V and beside the
+  source with Ctrl+Alt+V (dot's SVG in a WebKitGTK view loading nothing,
+  matched to the source by `Dot::match`), click to source and caret to
+  outline, the viz.js download, and ```dot blocks in the Markdown
+  preview. linux/Makefile and meson.build do not build the three core
+  files yet; add them with the port (`linux:build-lists`).
 
 ## Reported by the owner
 

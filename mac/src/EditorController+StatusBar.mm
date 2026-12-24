@@ -956,6 +956,12 @@ static std::vector<HintsSearch::Field> MCHintsFields(const MCHintEntry &e) {
         [self appendHintsRow:s key:[self hk:@"markdown.showPreview"] label:@"Page or source"
                         key2:[self hk:@"markdown.showPreviewToSide"] label2:@"Page to the side"
                        state:[self pageSideShowing] ? @"side" : self.previewMode ? @"page" : @"source"];
+    } else if (self.viewerKind == MCViewerGraphviz) {
+        [self appendHintsRow:s key:[self hk:@"markdown.showPreview"] label:@"Picture or source"
+                        key2:[self hk:@"markdown.showPreviewToSide"] label2:@"Picture to the side"
+                       state:[self pageSideShowing] ? @"side" : self.previewMode ? @"picture" : @"source"];
+        [self appendHintsRow:s key:@"\u2318-click" label:@"Picture to its source"
+                        key2:nil label2:nil state:nil];
     }
     if (self.isMedia) {
         [self appendHintsRow:s key:[self hk:@"mutible.togglePlayback"] label:@"Play or pause"

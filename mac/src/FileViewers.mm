@@ -4,6 +4,7 @@
 #import "CsvTable.h"
 #import "JsonOutlineView.h"
 #import "SqliteView.h"
+#import "GraphvizPage.h"
 #import "HtmlPageView.h"
 #include "FileSniff.h"
 #include "JsonOutline.h"
@@ -47,6 +48,7 @@ MCViewerKind MCViewerKindForHead(NSString *path, const char *data, size_t len, u
     case FileSniff::Kind::Notebook: return MCViewerNotebook;
     case FileSniff::Kind::Sqlite: return MCViewerSqlite;
     case FileSniff::Kind::Html: return MCViewerHtml;
+    case FileSniff::Kind::Graphviz: return MCViewerGraphviz;
     default: return MCViewerNone;
     }
 }
@@ -56,7 +58,8 @@ BOOL MCViewerKindWithoutText(MCViewerKind kind) {
 }
 
 BOOL MCViewerKindOverText(MCViewerKind kind) {
-    return kind == MCViewerCsv || kind == MCViewerTsv || kind == MCViewerHtml;
+    return kind == MCViewerCsv || kind == MCViewerTsv || kind == MCViewerHtml ||
+           kind == MCViewerGraphviz;
 }
 
 BOOL MCViewerKindBesideText(MCViewerKind kind) {
@@ -88,10 +91,13 @@ static BOOL IsTsvPath(NSString *path) {
     MCJsonOutlinePane *_json;
     MCSqliteView *_sqlite;
     MCHtmlPage *_html;
+    MCGraphvizPage *_graph;
+    NSString *_graphPath;   // the file the graph's picture is of
 }
 
 - (MCSqliteView *)sqlite { return _sqlite; }
 - (MCHtmlPage *)html { return _html; }
+- (MCGraphvizPage *)graph { return _graph; }
 
 - (void)htmlFileMayHaveChanged {
     if (_kind == MCViewerHtml) [_html reloadIfChanged];
@@ -206,6 +212,25 @@ static BOOL IsTsvPath(NSString *path) {
         _kind = kind;
         [_html showFile:path];
     }
+    if (kind == MCViewerGraphviz) {
+        // The picture is drawn from the buffer, so it follows undo too.
+        if (!_graph) {
+            _graph = [[MCGraphvizPage alloc] initWithFrame:NSZeroRect];
+            __weak MCFileViewers *weakSelf = self;
+            _graph.onJump = ^(Dot::Target target) {
+                MCFileViewers *me = weakSelf;
+                if (me.onGraphJump) me.onGraphJump(target);
+            };
+            [self addView:_graph];
+        }
+        // Another file's picture goes; the same file's stays until the new
+        // one is drawn (back from the source with a broken graph, it is
+        // what the line above it calls the picture from before).
+        if (!path || ![path isEqualToString:_graphPath]) [_graph clear];
+        _graphPath = [path copy];
+        _kind = kind;
+        [_graph showSource:text];
+    }
 }
 
 - (void)commitEditing {
@@ -218,6 +243,7 @@ static BOOL IsTsvPath(NSString *path) {
     if (_kind == MCViewerJson) [_json attachToTextView:nil];
     if (_kind == MCViewerSqlite) [_sqlite close];
     if (_kind == MCViewerHtml) [_html clear];
+    if (_kind == MCViewerGraphviz) [_graph setAside];
     _kind = MCViewerNone;
 }
 
@@ -248,6 +274,12 @@ static BOOL IsTsvPath(NSString *path) {
         _html.hidden = !on;
         covers = covers || on;
     }
+    if (_graph) {
+        const BOOL on = shown && _kind == MCViewerGraphviz;
+        _graph.frame = rect;
+        _graph.hidden = !on;
+        covers = covers || on;
+    }
     NSRect text = rect;
     if (_json) {
         // At the right of the text, a third of the slot within reason, and
@@ -271,6 +303,7 @@ static BOOL IsTsvPath(NSString *path) {
     case MCViewerCsvLarge: return _csv.table;
     case MCViewerSqlite: return _sqlite.objectsTable;
     case MCViewerHtml: return (NSView *)_html.webView;
+    case MCViewerGraphviz: return (NSView *)_graph.webView;
     default: return nil;
     }
 }
@@ -279,6 +312,11 @@ static BOOL IsTsvPath(NSString *path) {
     if (_kind == MCViewerHtml) {
         if (!_html.webView) return NO;
         [_html takeKeyboard];
+        return YES;
+    }
+    if (_kind == MCViewerGraphviz) {
+        if (!_graph.webView) return NO;
+        [_graph takeKeyboard];
         return YES;
     }
     NSView *v = self.focusView;

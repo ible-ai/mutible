@@ -85,6 +85,9 @@ struct LexState {
         MarkupEmbed,    // inside an HTML <script> or <style> body: quote =
                         // the state text id of the body's kind and the state
                         // its JavaScript or CSS lexer ended the line in
+        DotHtml,        // Graphviz: inside an HTML label (<...>) not closed
+                        // yet; quote = how many < deep (low 13 bits), 0x2000
+                        // inside a tag, 0x4000 inside a tag's "value"
     };
     // Some states need more than 16 bits: the delimiter of a raw string can
     // be 16 characters long, and a template literal can sit in a field of
@@ -104,7 +107,8 @@ struct LexState {
 };
 
 // What a line ending in st leaves open, as the line after it starts: st
-// itself in every language but HTML and XML, whose states say BlockComment
+// itself in every language but HTML, XML and Graphviz (whose HTML labels are
+// strings: StringCont), HTML and XML's states saying BlockComment
 // inside a comment, StringCont inside an attribute's value or CDATA, Normal
 // in text or between a tag's attributes, and inside a <script> or <style>
 // body whatever its JavaScript or CSS lexer left open. For callers that ask

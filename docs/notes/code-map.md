@@ -17,6 +17,10 @@ goes here first, with tests; the GUI only displays it.
   (the block behind a preview click), `MarkdownPage` (a page in pieces, and
   which survive an edit), `MarkdownHtml` (Export as HTML's page), `MarkdownTasks` (task lists), `MathTex`
   (the Markdown math batch), `MermaidDiagram` (```mermaid blocks for mmdc),
+  `DotGraph` (a tolerant DOT parser with ranges, and the picture's objects
+  matched to the source), `DotEdits` (edits to a graph's source, planned as
+  byte replacements), `GraphvizRender` (who draws a graph, the pinned
+  viz.js, dot's complaints, the dark theme's SVG, ```dot blocks),
   `LatexDoc` (editable ranges of LaTeX source), `LatexScratch` (the
   preview's output folders and sibling records), `LatexLog` (tectonic's
   problems with their files and lines),
@@ -340,11 +344,13 @@ goes here first, with tests; the GUI only displays it.
   `TerminalGridView`, `TerminalPanel`, `TerminalFindBar`, `RunCommand`,
   `HoverHint` (the link hint beside the pointer, a subview, since AppKit's
   toolTip set after the pointer rests never shows).
-- Viewers: `Latex`, `MarkdownMath`, `MarkdownMermaid`, `MarkdownImage`, `MarkdownMedia`, `MarkdownEditPanel`,
+- Viewers: `Latex`, `MarkdownMath`, `MarkdownMermaid`, `MarkdownGraphviz`, `MarkdownImage`, `MarkdownMedia`, `MarkdownEditPanel`,
   `FileViewers`, `QuickLook`, `CsvTable`, `JsonOutlineView`, `SqliteView`,
   `HtmlPage`, `CompareView`, `MarkdownSidePreview` (Markdown's page beside
-  its source), `PageSidePane` (the split for a LaTeX or HTML page beside
-  its source).
+  its source), `PageSidePane` (the split for a LaTeX, HTML or Graphviz page
+  beside its source), `GraphvizPage` (a graph's picture, as a viewer and
+  beside its source) and `GraphvizDraw` (dot or the downloaded viz.js
+  drawing SVG, the download, SVG to PDF).
 - `EditorMirror` (the split editor's group without the keyboard).
 - `Browser` (with `MCKeyboardWindow`), `BrowserReload` (the pane's pages
   reloading when their files change: an FSEvents stream with file events
@@ -443,8 +449,9 @@ panel icons: what each shows, a click's panel; no ivars, the host is the
 status bar note, the 1 GB question), Tests (the ▶ beside each test, Run
 Test at Cursor), LineHistory (Show Line History's host), Markdown and
 MarkdownRender, LatexInputs (a LaTeX document's \input files, as its
-preview edits them), and PageSide (Open Preview to the Side for LaTeX and
-HTML files, over `PageSidePane`). Rules, so it
+preview edits them), PageSide (Open Preview to the Side for LaTeX, HTML
+and Graphviz files, over `PageSidePane`), and Graphviz (a graph's picture
+and its source: the caret's target, a click's jump, Markdown's download). Rules, so it
 stays warning-free:
 
 - `EditorController+Private.h` holds the class extension (ivars in its ivar

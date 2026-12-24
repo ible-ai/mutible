@@ -31,6 +31,8 @@ static NSView *PageViewFor(NSView *v) {
     for (; v; v = v.superview) {
         if ([v isKindOfClass:PDFView.class]) return v;
         if ([v isKindOfClass:BrowserView.class]) return v;
+        // A Graphviz graph's picture (GraphvizPage.h).
+        if ([v respondsToSelector:@selector(pageZoomStep:)]) return v;
         // The LaTeX preview: its toolbar and log count as its PDF.
         if ([v respondsToSelector:@selector(latexPDFView)])
             return [(id)v latexPDFView];

@@ -72,6 +72,7 @@ const std::vector<std::vector<const char*>>& table() {
         lang(Type::Sql, {"text-x-sql", "application-sql"});
         set(Type::Latex, {"text-x-tex"});
         set(Type::Notebook, {"application-x-ipynb+json"});
+        set(Type::Graphviz, {"text-vnd.graphviz", "text-x-generic"});
         set(Type::Image, {"image-x-generic"});
         set(Type::Svg, {"image-svg+xml", "image-x-generic"});
         set(Type::Audio, {"audio-x-generic"});

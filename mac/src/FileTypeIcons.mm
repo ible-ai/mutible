@@ -77,6 +77,7 @@ const Look kLooks[] = {
     {Type::Sql, "cylinder.split.1x2", "sql", kPink},
     {Type::Latex, "", "TeX", kGreen},
     {Type::Notebook, "book", nullptr, kOrange},
+    {Type::Graphviz, "point.3.connected.trianglepath.dotted", "gv", kTeal},
     // media, documents and binaries
     {Type::Image, "photo", nullptr, kPurple},
     {Type::Svg, "scribble.variable scribble", nullptr, kYellow},

@@ -10,6 +10,7 @@
 #include "SyntaxHighlighter.h"
 #include <algorithm>
 #include <cctype>
+#include <cstring>
 #include <mutex>
 #include <type_traits>
 #include <unordered_map>
@@ -30,6 +31,7 @@ struct SyntaxGrammar {
     bool jsCode = false;                     // JavaScript/TypeScript: regex literals and
                                              // template literals (lexJsLine)
     bool markup = false;                     // HTML and XML: lexed by lexMarkupLine
+    bool dot = false;                        // Graphviz DOT: lexed by lexDotLine
     bool htmlRaw = false;                    // HTML: <script> and <style> bodies are
                                              // JavaScript and CSS, tag names any case
     bool cppRaw = false;                     // C++ raw strings, R"d( ... )d"
@@ -82,7 +84,7 @@ const std::unordered_set<std::string> kJs = {
 // Which grammar each extension gets. Several are near enough that one
 // grammar serves them all: C's serves the brace languages, JavaScript's the
 // JSON family (JSON Lines included), and the '#' one shell and config files.
-enum class Family { C, Python, Js, Css, Hash, Ini, Lisp, Dash, Tex, Html, Xml };
+enum class Family { C, Python, Js, Css, Hash, Ini, Lisp, Dash, Tex, Html, Xml, Dot };
 
 const std::unordered_map<std::string, Family>& families() {
     static const std::unordered_map<std::string, Family> m = [] {
@@ -135,6 +137,7 @@ const std::unordered_map<std::string, Family>& families() {
                           "resx", "storyboard", "xib", "entitlements", "gpx", "kml",
                           "wsdl", "dtd", "xliff", "xlf", "sdef", "mobileconfig"});
         add(Family::Ini, {"ini", "reg", "inf", "iss"});
+        add(Family::Dot, {"dot", "gv"});
         add(Family::Lisp, {"asm", "s", "nasm", "el", "lisp", "lsp", "scm",
                            "ss", "rkt", "clj", "cljs", "cljc", "edn", "fnl"});
         add(Family::Dash, {"sql", "psql", "mysql", "pgsql", "plsql", "lua",
@@ -154,6 +157,11 @@ SyntaxGrammar makeGrammar(const std::string& ext) {
         d.tex = true;
         d.bibEntries = ext == "bib";
         d.texAtLetter = ext == "sty" || ext == "cls";
+        break;
+    case Family::Dot:
+        d.dot = true;
+        d.lineComments = {"//", "#"};   // for anything asking the grammar
+        d.blockStart = "/*"; d.blockEnd = "*/"; d.stringDelims = "\"";
         break;
     case Family::Html:
     case Family::Xml:
@@ -1448,10 +1456,14 @@ LexState lexMarkupLine(const SyntaxGrammar& d, const Ch* s, size_t n, LexState i
                        size_t base, std::vector<Token>& out, std::string& word);
 
 template <class Ch>
+LexState lexDotLine(const Ch* s, size_t n, LexState in, size_t base, std::vector<Token>& out);
+
+template <class Ch>
 LexState lexLine(const SyntaxGrammar& d, const Ch* s, size_t n, LexState in,
                  size_t base, std::vector<Token>& out, std::string& word) {
     if (d.tex) return lexTexLine(d, s, n, in, base, out, word);
     if (d.markup) return lexMarkupLine(d, s, n, in, base, out, word);
+    if (d.dot) return lexDotLine(s, n, in, base, out);
     if (d.jsCode) return lexJsLine(d, s, n, in, base, out, word);
     size_t i = 0;
     bool atLineStart = true;
@@ -1954,6 +1966,237 @@ LexState lexMarkupLine(const SyntaxGrammar& d, const Ch* s, size_t n, LexState i
 // kMaxTokenizationLineLength (its break not counted) is not lexed: no tokens,
 // and it ends in the state it started in, as VS Code does past
 // editor.maxTokenizationLineLength.
+// Graphviz's DOT has its own line lexer, colored as VS Code's dot grammar
+// scopes it: graph, digraph, subgraph, node, edge and strict (any case) and
+// the edge ops -> and -- Keyword; an attribute's name (an ID before '=')
+// Attribute; a "quoted" ID String with its backslash escapes (\" \n \l \N)
+// Escape; a numeral Number; //, /* */ and a line starting with # Comment.
+// An HTML label <...> is a value: its outer < > TagBracket, its text String,
+// and the markup inside colored as HTML's (Tag, TagBracket, Attribute and
+// String). A quoted string or an HTML label may run over lines (DotHtml).
+const char16_t kDotDepth = 0x1FFF, kDotInTag = 0x2000, kDotInValue = 0x4000;
+
+inline unsigned lowerDot(unsigned u) { return u >= 'A' && u <= 'Z' ? u + 32 : u; }
+
+template <class Ch> inline bool dotNameChar(Ch c) {
+    const unsigned u = code(c);
+    return (u >= 'a' && u <= 'z') || (u >= 'A' && u <= 'Z') || (u >= '0' && u <= '9') ||
+           u == '_' || u >= 0x80;
+}
+
+template <class Ch>
+LexState lexDotLine(const Ch* s, size_t n, LexState in, size_t base, std::vector<Token>& out) {
+    auto push = [&](size_t start, size_t len, TokenStyle st) {
+        if (len) out.push_back({base + start, len, st});
+    };
+    size_t i = 0;
+    // The rest of a quoted string from i: String, its escapes Escape. Returns
+    // whether it closed (i is then past the quote).
+    auto quoted = [&]() -> bool {
+        size_t run = i;
+        while (i < n) {
+            const unsigned c = code(s[i]);
+            if (c == '"') {
+                push(run, i + 1 - run, TokenStyle::String);
+                i++;
+                return true;
+            }
+            if (c == '\\' && i + 1 < n && code(s[i + 1]) != '\n') {
+                push(run, i - run, TokenStyle::String);
+                push(i, 2, TokenStyle::Escape);
+                i += 2;
+                run = i;
+                continue;
+            }
+            i++;
+        }
+        push(run, i - run, TokenStyle::String);
+        return false;
+    };
+    // The rest of an HTML label from i, `depth` < deep, in a tag or a value
+    // as `bits` say. Returns the state the line ends in (Normal when closed).
+    auto html = [&](char16_t depth, char16_t bits) -> LexState {
+        size_t run = i;   // start of the text String not pushed yet
+        auto flush = [&] { push(run, i - run, TokenStyle::String); };
+        while (i < n) {
+            const unsigned c = code(s[i]);
+            if (bits & kDotInValue) {
+                size_t b = i;
+                while (i < n && code(s[i]) != '"') i++;
+                if (i < n) {
+                    i++;
+                    bits &= (char16_t)~kDotInValue;
+                }
+                push(b, i - b, TokenStyle::String);
+                run = i;
+                continue;
+            }
+            if (bits & kDotInTag) {
+                if (c == '>') {
+                    push(i, 1, TokenStyle::TagBracket);
+                    i++;
+                    bits &= (char16_t)~kDotInTag;
+                    if (--depth == 0) return LexState{};
+                    run = i;
+                    continue;
+                }
+                if (c == '/' && i + 1 < n && code(s[i + 1]) == '>') {
+                    push(i, 1, TokenStyle::TagBracket);
+                    i++;
+                    continue;
+                }
+                if (c == '"') {
+                    push(i, 1, TokenStyle::String);
+                    i++;
+                    bits |= kDotInValue;
+                    continue;
+                }
+                if (dotNameChar(s[i]) || c == '-' || c == ':') {
+                    size_t b = i;
+                    while (i < n && (dotNameChar(s[i]) || code(s[i]) == '-' || code(s[i]) == ':')) i++;
+                    push(b, i - b, TokenStyle::Attribute);
+                    continue;
+                }
+                i++;
+                continue;
+            }
+            if (c == '<') {
+                flush();
+                depth = (char16_t)std::min<unsigned>(depth + 1u, kDotDepth);
+                size_t b = i++;
+                if (i < n && code(s[i]) == '/') i++;
+                push(b, i - b, TokenStyle::TagBracket);
+                size_t nb = i;
+                while (i < n && (dotNameChar(s[i]) || code(s[i]) == '-')) i++;
+                push(nb, i - nb, TokenStyle::Tag);
+                bits |= kDotInTag;
+                run = i;
+                continue;
+            }
+            if (c == '>') {
+                flush();
+                push(i, 1, TokenStyle::TagBracket);
+                i++;
+                run = i;
+                if (--depth == 0) return LexState{};
+                continue;
+            }
+            if (c == '&') {
+                size_t e = i + 1;
+                while (e < n && e - i < 12 && (dotNameChar(s[e]) || code(s[e]) == '#')) e++;
+                if (e < n && code(s[e]) == ';') {
+                    flush();
+                    push(i, e + 1 - i, TokenStyle::Escape);
+                    i = e + 1;
+                    run = i;
+                    continue;
+                }
+            }
+            i++;
+        }
+        flush();
+        return LexState{LexState::DotHtml, (char16_t)(depth | bits)};
+    };
+
+    // Finish what the line above left open.
+    if (in.kind == LexState::BlockComment) {
+        while (i + 1 < n && !(code(s[i]) == '*' && code(s[i + 1]) == '/')) i++;
+        if (i + 1 >= n) { push(0, n, TokenStyle::Comment); return in; }
+        i += 2;
+        push(0, i, TokenStyle::Comment);
+    } else if (in.kind == LexState::StringCont) {
+        if (!quoted()) return in;
+    } else if (in.kind == LexState::DotHtml) {
+        LexState st = html((char16_t)(in.quote & kDotDepth),
+                           (char16_t)(in.quote & (kDotInTag | kDotInValue)));
+        if (st.kind != LexState::Normal) return st;
+    } else if (n && code(s[0]) == '#') {
+        // The C preprocessor's line.
+        size_t e = n;
+        while (e > 0 && (code(s[e - 1]) == '\n' || code(s[e - 1]) == '\r')) e--;
+        push(0, e, TokenStyle::Comment);
+        return LexState{};
+    }
+    while (i < n) {
+        const unsigned c = code(s[i]);
+        if (c == '/' && i + 1 < n && code(s[i + 1]) == '/') {
+            size_t e = n;
+            while (e > i && (code(s[e - 1]) == '\n' || code(s[e - 1]) == '\r')) e--;
+            push(i, e - i, TokenStyle::Comment);
+            return LexState{};
+        }
+        if (c == '/' && i + 1 < n && code(s[i + 1]) == '*') {
+            size_t b = i;
+            i += 2;
+            while (i + 1 < n && !(code(s[i]) == '*' && code(s[i + 1]) == '/')) i++;
+            if (i + 1 >= n) {
+                push(b, n - b, TokenStyle::Comment);
+                return LexState{LexState::BlockComment, 0};
+            }
+            i += 2;
+            push(b, i - b, TokenStyle::Comment);
+            continue;
+        }
+        if (c == '"') {
+            i++;
+            const size_t before = out.size();
+            const size_t b = i - 1;
+            const bool closed = quoted();
+            // The opening quote joins the first String token.
+            if (out.size() > before && out[before].style == TokenStyle::String &&
+                out[before].start == base + b + 1) {
+                out[before].start--;
+                out[before].length++;
+            } else {
+                out.insert(out.begin() + (long)before, Token{base + b, 1, TokenStyle::String});
+            }
+            if (!closed) return LexState{LexState::StringCont, u'"'};
+            continue;
+        }
+        if (c == '<') {
+            push(i, 1, TokenStyle::TagBracket);
+            i++;
+            LexState st = html(1, 0);
+            if (st.kind != LexState::Normal) return st;
+            continue;
+        }
+        if (c == '-' && i + 1 < n && (code(s[i + 1]) == '>' || code(s[i + 1]) == '-')) {
+            push(i, 2, TokenStyle::Keyword);
+            i += 2;
+            continue;
+        }
+        const bool digitStart = (c >= '0' && c <= '9') ||
+            ((c == '.' || c == '-') && i + 1 < n && code(s[i + 1]) >= '0' && code(s[i + 1]) <= '9');
+        if (digitStart) {
+            size_t b = i++;
+            while (i < n && ((code(s[i]) >= '0' && code(s[i]) <= '9') || code(s[i]) == '.')) i++;
+            push(b, i - b, TokenStyle::Number);
+            continue;
+        }
+        if (dotNameChar(s[i])) {
+            size_t b = i;
+            while (i < n && dotNameChar(s[i])) i++;
+            // A keyword, any case.
+            static const char* const kws[] = {"graph", "digraph", "subgraph", "node", "edge", "strict"};
+            bool kw = false;
+            for (const char* k : kws) {
+                const size_t len = std::strlen(k);
+                if (i - b != len) continue;
+                size_t m = 0;
+                while (m < len && lowerDot(code(s[b + m])) == (unsigned)k[m]) m++;
+                if (m == len) kw = true;
+            }
+            size_t e = i;
+            while (e < n && (code(s[e]) == ' ' || code(s[e]) == '\t')) e++;
+            const bool attr = !kw && e < n && code(s[e]) == '=';
+            if (kw || attr) push(b, i - b, kw ? TokenStyle::Keyword : TokenStyle::Attribute);
+            continue;
+        }
+        i++;
+    }
+    return LexState{};
+}
+
 template <class Ch>
 LexState lexAnyLine(const SyntaxGrammar& d, Ch* s, size_t n, LexState in, size_t base,
                     std::vector<Token>& out, std::string& word) {
@@ -1976,6 +2219,7 @@ LexState lexAnyLine(const SyntaxGrammar& d, Ch* s, size_t n, LexState in, size_t
 } // namespace
 
 LexState openToken(LexState st) {
+    if (st.kind == LexState::DotHtml) return LexState{LexState::StringCont, u'"'};
     if (st.kind == LexState::Markup) {
         switch (st.quote & kMuSub) {
         case kMuComment: return LexState{LexState::BlockComment, 0};

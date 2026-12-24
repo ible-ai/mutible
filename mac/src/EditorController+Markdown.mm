@@ -3,12 +3,15 @@
 #import "EditorController+MarkdownIvars.h"
 #import "TextKit2.h"
 #import "MarkdownMermaid.h"
+#import "MarkdownGraphviz.h"
+#import "GraphvizDraw.h"
 #import "MarkdownSidePreview.h"
 #include "MarkdownHtml.h"
 #include "MarkdownPage.h"
 #include "MarkdownTasks.h"
 #include "FolderSearch.h"
 #include "MermaidDiagram.h"
+#include "GraphvizRender.h"
 #import <objc/runtime.h>
 #include <map>
 #include <unordered_map>
@@ -686,6 +689,20 @@ static char kMarkdownMermaidKey;
     return m;
 }
 
+// The window's Graphviz graphs in ```dot blocks (MarkdownGraphviz.h), made
+// on first use.
+static char kMarkdownGraphvizKey;
+- (MCMarkdownGraphviz *)markdownGraphviz {
+    MCMarkdownGraphviz *g = objc_getAssociatedObject(self, &kMarkdownGraphvizKey);
+    if (!g) {
+        g = [MCMarkdownGraphviz new];
+        __weak EditorController *weakSelf = self;
+        g.onArrived = ^{ [weakSelf renderShownMarkdownKeepingPlace]; };
+        objc_setAssociatedObject(self, &kMarkdownGraphvizKey, g, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    return g;
+}
+
 // The full preview: the page in the editor's own text view, at its top.
 - (void)renderMarkdown:(NSString *)content {
     [self applyMarkdownMeasure];   // markdown.max-width, before the page's width is read
@@ -710,6 +727,7 @@ static char kMarkdownMermaidKey;
     if (_mathWanted.count) MCMathTypeset(_mathWanted);
     _mathWanted = nil;
     [[self markdownMermaid] endPage];
+    [[self markdownGraphviz] endPage];
 }
 
 // Rendered Markdown for `content`, laid out for a text `width` points wide,
@@ -782,6 +800,7 @@ static char kMarkdownMermaidKey;
 - (void)beginMarkdownPageWidth:(CGFloat)width {
     _markdownPageWidth = width;
     [[self markdownMermaid] beginPageDark:[AppSettings shared].settings.isDark()];   // ```mermaid
+    [[self markdownGraphviz] beginPageDark:[AppSettings shared].settings.isDark()];  // ```dot
     _awaitedWebImages = [NSMutableSet set];   // markdownRun: fills it
     _webImageMarks = 0;
     _awaitedMath = [NSMutableSet set];        // and these
@@ -818,7 +837,9 @@ static void MCAddMarkdownAnchors(NSMutableDictionary<NSString *, NSNumber *> *an
                                          to:(size_t)to
                                     anchors:(NSMutableArray<NSArray *> *)anchors {
     MCMarkdownMermaid *mermaid = [self markdownMermaid];
-    NSString *mermaidComplaint = nil, *mermaidKey = nil;  // of the block being shown as code
+    MCMarkdownGraphviz *graphviz = [self markdownGraphviz];
+    // Of the diagram's or graph's block being shown as code.
+    NSString *mermaidComplaint = nil, *mermaidKey = nil;
     size_t mermaidEnd = from;
     NSMutableAttributedString *out = [[NSMutableAttributedString alloc] init];
     // A paragraph's look comes from its first run, and every run in it gets
@@ -842,12 +863,17 @@ static void MCAddMarkdownAnchors(NSMutableDictionary<NSString *, NSNumber *> *an
             continue;
         }
         if (lineStart && i >= mermaidEnd) {
-            // A diagram mmdc has drawn takes its block's place; until then,
-            // and when it cannot be drawn, the block shows as code.
+            // A diagram mmdc has drawn, or a graph Graphviz has, takes its
+            // block's place; until then, and when it cannot be drawn, the
+            // block shows as code.
             size_t end = i;
             NSAttributedString *pic = [mermaid pictureForRuns:runs at:i end:&end
                                                       lineKey:kMarkdownSourceLine
                                                     complaint:&mermaidComplaint key:&mermaidKey];
+            const bool graph = Graphviz::isGraphvizRun(r);
+            if (!pic && graph)
+                pic = [graphviz pictureForRuns:runs at:i end:&end lineKey:kMarkdownSourceLine
+                                     complaint:&mermaidComplaint key:&mermaidKey];
             if (pic) {
                 [out appendAttributedString:pic];
                 i = end;
@@ -857,15 +883,16 @@ static void MCAddMarkdownAnchors(NSMutableDictionary<NSString *, NSNumber *> *an
             }
             if (mermaidComplaint || mermaidKey) {
                 mermaidEnd = i;
-                while (mermaidEnd < to && MermaidDiagram::isMermaidRun(runs[mermaidEnd]))
+                while (mermaidEnd < to && (graph ? Graphviz::isGraphvizRun(runs[mermaidEnd])
+                                                 : MermaidDiagram::isMermaidRun(runs[mermaidEnd])))
                     mermaidEnd++;
-            } else if (NSAttributedString *note = [mermaid
+            } else if (NSAttributedString *note = [(graph ? (id)graphviz : (id)mermaid)
                            downloadNoteForRuns:runs at:i
                                           font:[NSFont systemFontOfSize:MCZoomed(12)]
                                          color:Hex(0x9D9D9D)
                                      linkColor:[[AppSettings shared] markdown:MarkdownColor::Link]]) {
-                // Neither mmdc nor mermaid.js: what would draw the diagrams,
-                // a click away.
+                // Nothing to draw with: what would draw the diagrams or
+                // graphs, a click away.
                 [out appendAttributedString:note];
             }
         }
@@ -1227,8 +1254,8 @@ static void MCRedrawWholePane(NSTextView *tv) {
             [st enumerateAttribute:MCMarkdownMermaidAttribute inRange:before options:0
                         usingBlock:^(NSString *key, NSRange range, BOOL *stop) {
                 (void)stop;
-                // A diagram's code turns into one picture and its line break.
-                if (key && MCMermaidIsReady(key))
+                // A diagram's (or graph's) code turns into one picture and its line break.
+                if (key && (MCMermaidIsReady(key) || MCGraphvizPictureIsReady(key)))
                     [changes addObject:@[@(range.location), @(range.length), @2]];
             }];
             if ([self typesetsMath])
@@ -1320,12 +1347,13 @@ static const NSTimeInterval kSidePreviewDelay = 0.3;
     return YES;
 }
 
-// Markdown, LaTeX and HTML files have a page to put beside their source
-// (LaTeX's and HTML's in EditorController+PageSide.mm); for any other the
+// Markdown, LaTeX, HTML and Graphviz files have a page to put beside their
+// source (the others' in EditorController+PageSide.mm); for any other the
 // item is off, except to close a page held beside a diff.
 - (BOOL)canToggleSidePreview {
     if ([self sidePreviewHeld] || [self pageSideHeld]) return YES;
-    return (self.isMarkdown || self.isLatex || self.viewerKind == MCViewerHtml) &&
+    return (self.isMarkdown || self.isLatex || self.viewerKind == MCViewerHtml ||
+            self.viewerKind == MCViewerGraphviz) &&
            _activeTab != nil && !self.showingMessage && !self.isDiff && self.currentPath != nil;
 }
 
@@ -1487,10 +1515,10 @@ static const NSTimeInterval kSidePreviewDelay = 0.3;
 // ones is built again whole.
 - (NSString *)sidePageContextFor:(MCMarkdownSidePreview *)side {
     const Settings &cfg = [AppSettings shared].settings;
-    return [NSString stringWithFormat:@"%@|%.2f|%.3f|%d%d%d%d%d%d", self.currentPath ?: @"",
+    return [NSString stringWithFormat:@"%@|%.2f|%.3f|%d%d%d%d%d%d%d", self.currentPath ?: @"",
                                       side.pageWidth, MCZoomScale(), cfg.isDark(),
                                       [self typesetsMath], cfg.mermaid(), cfg.webImages(),
-                                      cfg.math(), MCMermaidDrawerState()];
+                                      cfg.math(), MCMermaidDrawerState(), MCGraphvizDrawerState()];
 }
 
 // Piece k of `page` as text, its source lines as MCMarkdownLine objects
@@ -1850,6 +1878,10 @@ static const NSTimeInterval kSidePreviewDelay = 0.3;
     }
     if ([href isEqualToString:MCMermaidDownloadLink]) {
         [self downloadMermaidForPreview];
+        return YES;
+    }
+    if ([href isEqualToString:MCGraphvizDownloadLink]) {
+        [self downloadGraphvizForPreview];
         return YES;
     }
     if ([href hasPrefix:@"#"]) {

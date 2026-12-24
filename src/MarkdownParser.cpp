@@ -3498,6 +3498,7 @@ std::string MarkdownParser::extensionForLanguage(const std::string& lang) {
         {"dockerfile", "dockerfile"}, {"lisp", "lisp"}, {"clojure", "clj"}, {"elixir", "ex"},
         {"html", "html"}, {"htm", "html"}, {"xhtml", "html"}, {"vue", "vue"},
         {"xml", "xml"}, {"svg", "svg"}, {"plist", "plist"},
+        {"dot", "dot"}, {"graphviz", "dot"}, {"gv", "dot"},
     };
     std::string key;
     for (char ch : lang) key += (char)std::tolower((unsigned char)ch);

@@ -632,6 +632,7 @@ const std::unordered_map<std::string, Type> &typesByExtension() {
         add(Type::Sql, {"sql", "psql", "mysql", "pgsql", "plsql"});
         add(Type::Latex, {"tex", "ltx", "latex", "sty", "cls", "bib", "bst", "dtx", "ins"});
         add(Type::Notebook, {"ipynb"});
+        add(Type::Graphviz, {"gv", "dot"});
         add(Type::Svg, {"svg", "svgz"});
         add(Type::Video, {"mkv", "webm", "wmv", "flv", "mpg", "mpeg", "ogv"});
         add(Type::Audio, {"mid", "midi", "wma", "aifc", "caf", "weba"});
@@ -766,6 +767,7 @@ const char *typeName(Type t) {
     case Type::Sql: return "sql";
     case Type::Latex: return "latex";
     case Type::Notebook: return "notebook";
+    case Type::Graphviz: return "graphviz";
     case Type::Image: return "image";
     case Type::Svg: return "svg";
     case Type::Audio: return "audio";

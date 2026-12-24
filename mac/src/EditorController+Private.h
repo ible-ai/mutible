@@ -5,6 +5,7 @@
 // EditorController files import it.
 #pragma once
 #import "EditorController.h"
+#include "DotGraph.h"
 #import "Terminal.h"
 #import "TerminalPanel.h"
 #import "RunCommand.h"
@@ -1335,11 +1336,15 @@ NSDictionary *MCLineColumn(NSString *s, NSUInteger index, MCLineGutter *gutter);
 - (BOOL)mentionInConversation;
 @end
 
-// EditorController+PageSide.mm: Open Preview to the Side for LaTeX and HTML files.
+// EditorController+PageSide.mm: Open Preview to the Side for LaTeX, HTML
+// and Graphviz files.
+@class MCGraphvizPage;
 @interface EditorController (PageSide)
 - (BOOL)pageSideWanted;
 - (BOOL)pageSideShowing;
 - (BOOL)pageSideShowsLatex;
+- (BOOL)pageSideShowsGraph;
+- (MCGraphvizPage *)pageSideGraph;
 - (NSView *)pageSideDivider;
 - (NSRect)layoutPageSideIn:(NSRect)rect textShown:(BOOL)textShown;
 - (NSRect)layoutPageSideBesidePageIn:(NSRect)rect editorShown:(BOOL)shown;
@@ -1352,6 +1357,14 @@ NSDictionary *MCLineColumn(NSString *s, NSUInteger index, MCLineGutter *gutter);
 - (void)pageSideTabWillLeave:(MCTab *)t;
 - (void)closePageSide;
 - (void)pageSideBarDraggedTo:(CGFloat)x;
+@end
+
+// EditorController+Graphviz.mm: a Graphviz graph's picture and its source.
+@interface EditorController (Graphviz)
+- (Dot::Target)graphvizTargetAtCaret;
+- (void)graphvizShowInSource:(Dot::Target)target;
+- (BOOL)graphvizOpensAsPicture;
+- (void)downloadGraphvizForPreview;
 @end
 
 // EditorController+Highlighting.mm: the source's syntax colors, kept up as it is edited.

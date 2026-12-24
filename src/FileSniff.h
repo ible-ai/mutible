@@ -37,6 +37,8 @@ enum class Kind {
     Sqlite,      // a database, read-only
     QuickLook,   // binary, or a document only Quick Look shows (Office, iWork)
     Html,        // a web page (.html, .htm, .xhtml), shown as the page; source a toggle away
+    Graphviz,    // a DOT graph (.gv, and .dot when it is text: a Word template is
+                 // binary), drawn as a picture; source a toggle away
 };
 
 // The extension in lower case, without the dot ("" for none).

@@ -300,6 +300,15 @@ public:
     // blocks (on by default, where mermaid-cli's mmdc is found). Off, they
     // show as their source.
     bool mermaid() const { return mermaid_; }
+    // graphviz.preview: whether a .dot or .gv file opens as its picture (on,
+    // the default) or as its source (off), the picture a Shift+Cmd+V away.
+    bool graphvizPreview() const { return graphvizPreview_; }
+    // graphviz.engine: what draws a Graphviz graph, in the page and in
+    // Markdown's ```dot blocks. auto (the default) uses the dot command
+    // when it is installed, else the pinned WebAssembly Graphviz once it is
+    // downloaded; dot and wasm use only that one.
+    enum class GraphvizEngine { Auto, Dot, Wasm };
+    GraphvizEngine graphvizEngine() const { return graphvizEngine_; }
     // markdown.max-width: the longest line of a rendered Markdown page, in
     // points of text at 100% zoom (kDefaultMarkdownMaxWidth, about GitHub's
     // article width at the preview's 15-point body); it grows with the
@@ -770,6 +779,8 @@ private:
     HtmlScripts htmlScripts_ = HtmlScripts::Ask;
     bool math_ = true;
     bool mermaid_ = true;
+    bool graphvizPreview_ = true;
+    GraphvizEngine graphvizEngine_ = GraphvizEngine::Auto;
     int markdownMaxWidth_ = kDefaultMarkdownMaxWidth;
     bool ideLink_ = false;
     bool conversationSandbox_ = false;
