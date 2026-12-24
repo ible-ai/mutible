@@ -67,6 +67,7 @@
 // "R <state> <name> | <detail>" for an agent in a terminal with no session row,
 // "S <depth> <state> <name> | <detail>" (state: running, finished, or,
 // from its terminal's dot, waiting or done),
+// "D <folder> | <sessions>" for the Agents dashboard's folder,
 // "G <title>", "F <path>" (with " (missing)" when it is gone).
 - (NSArray<NSString *> *)rowDescriptions;
 - (void)activateRow:(NSInteger)row;   // Return

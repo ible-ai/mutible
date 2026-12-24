@@ -239,7 +239,15 @@ struct Window {
     // buffers and leaves another window's on the same folder to it. ""
     // in a record from before 2026-11-19.
     std::string backupKey{};
+    // A window that shows one pane alone, opened from the Dock icon's menu
+    // (2026-12-23): "terminal", "explorer" or "agents"; "" for an ordinary
+    // window. Such a window stands on the home folder (`root`) but is never
+    // the window a folder opened by name comes back as (toReopen).
+    std::string pane{};
 };
+
+// The pane windows' names, as `Window::pane` keeps them.
+bool isPaneWindowKind(const std::string &pane);
 
 // Front window first. A window, or a part of one, that does not read is left
 // out; text that is not JSON gives none.
@@ -300,8 +308,10 @@ std::vector<Window> toRestore(const std::vector<Window> &stored, const Process &
 // window per folder with backups) comes back as, VS Code's way of reopening
 // a folder with its editors and panels (2026-11-18): the first on `root`
 // that neither another running mutible holds open nor `me` wrote (a window
-// this process closed went with its own tabs to the folder's session); -1
-// for none, and the folder's session alone brings its tabs back.
+// this process closed went with its own tabs to the folder's session), and
+// that is no pane window (a terminal or file explorer window on the home
+// folder is not the home folder's window); -1 for none, and the folder's
+// session alone brings its tabs back.
 int toReopen(const std::vector<Window> &stored, const std::string &root, const Process &me,
              IsRunning running, void *context);
 

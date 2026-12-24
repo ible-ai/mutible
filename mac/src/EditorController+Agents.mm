@@ -740,6 +740,7 @@ static NSUInteger MCLineStart(NSString *text, int line) {
 // (a worktree's review). Paths git spelled resolved are respelled from the
 // window's folder.
 - (void)openFileAtPath:(NSString *)path line:(NSInteger)line {
+    if ([self paneWindowRoutesFile:path line:line]) return;   // a window of one pane: elsewhere
     NSString *mine = [self gitPathInRoot:path];
     [self openFileAtPath:mine];
     if (line > 0 && [self.currentPath isEqualToString:mine]) [self goToLine:(int)line column:0];
@@ -794,6 +795,8 @@ static NSUInteger MCLineStart(NSString *text, int line) {
     const char *u = url.UTF8String;
     NSString *address = u ? @(TermLinks::browserAddress(u).c_str()) : nil;
     if (!address.length) return nil;
+    // A window of one pane: the browser window's (EditorController+PaneWindow.mm).
+    if ([self paneWindowRoutesWebAddress:address]) return nil;
     // browser.open-in may send it to another browser (BrowserOpenIn.h).
     if (![self paneAddressesOf:@[address] from:MCWebFromOutside].count)
         return [MCBrowserOpenIn appLabel];

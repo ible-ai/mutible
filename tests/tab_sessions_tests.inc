@@ -667,6 +667,33 @@ static void testTabSessions() {
         CHECK(toReopen(left, "", me, isRunning, &running) == -1);
         running.live = {};
         CHECK(toReopen(left, "/p", me, isRunning, &running) == 0);
+
+        GROUP("tab-sessions:pane-windows");
+        // The Dock menu's windows of one pane (a terminal, the file
+        // explorer, the agents dashboard) stand on the home folder: they
+        // come paneBack with a launch, as what they were, but a window on the
+        // home folder opened by name is not one of them.
+        std::vector<Window> panes = {win("/Users/u", last.pid, last.start, 900),
+                                     win("/Users/u", last.pid, last.start, 900),
+                                     win("/Users/u", last.pid, last.start, 900)};
+        panes[0].pane = "terminal";
+        panes[1].pane = "explorer";
+        std::vector<Window> paneBack = decodeWindows(encodeWindows(panes));
+        CHECK(paneBack.size() == 3);
+        if (paneBack.size() == 3)
+            CHECK(paneBack[0].pane == "terminal" && paneBack[1].pane == "explorer" && paneBack[2].pane.empty());
+        CHECK(toRestore(paneBack, me, isRunning, &running).size() == 3);
+        CHECK(toReopen(paneBack, "/Users/u", me, isRunning, &running) == 2);
+        paneBack.pop_back();
+        CHECK(toReopen(paneBack, "/Users/u", me, isRunning, &running) == -1);
+        CHECK(isPaneWindowKind("agents") && isPaneWindowKind("terminal") &&
+              isPaneWindowKind("explorer") && !isPaneWindowKind("") && !isPaneWindowKind("browser"));
+        // A pane this mutible does not know reads as an ordinary window.
+        Window odd = win("/Users/u", 0, 0, 0);
+        odd.pane = "browser";
+        paneBack = decodeWindows(encodeWindows({odd}));
+        CHECK(paneBack.size() == 1 && paneBack[0].pane.empty());
+        CHECK(encodeWindows({panes[2]}).find("pane") == std::string::npos);
     }
 
     GROUP("tab-sessions:fit-frame");

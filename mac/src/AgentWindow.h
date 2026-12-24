@@ -47,6 +47,10 @@
 
 @interface MCAgentWindow : NSObject
 - (instancetype)initWithHost:(id<MCAgentWorkHost>)host;
+// The Agents dashboard's (EditorController+PaneWindow.mm): every session on
+// the Mac, by folder, with the agents in every window's terminals
+// (MCAgentModel initEveryFolder). Set before the model is first made.
+@property(nonatomic) BOOL everyFolder;
 // Made on first use (the panel shown, a worktree in the tree, a link).
 @property(nonatomic, readonly, strong) MCAgentModel *model;
 @property(nonatomic, readonly, strong) MCAgentsPanel *panel;

@@ -58,7 +58,7 @@ static NSString *RealPath(NSString *p) {
 @property(nonatomic, readwrite, copy) NSString *worktreePath, *worktreeBranch, *scratchpad;
 @property(nonatomic, readwrite, copy) NSArray<NSString *> *versions;
 @property(nonatomic, readwrite) NSTimeInterval started, lastActivity, written;
-@property(nonatomic, readwrite) BOOL finished, hasMeta;
+@property(nonatomic, readwrite) BOOL finished, hasMeta, summaryOnly;
 @property(nonatomic, readwrite) NSInteger badLines, filesTouched, bashCommands, depth;
 @property(nonatomic, readwrite, copy) NSArray<MCAgentFileGroup *> *groups;
 @property(nonatomic, readwrite, copy) NSArray<MCAgentWork *> *subagents;
@@ -75,6 +75,13 @@ static NSString *RealPath(NSString *p) {
     if (!self.agent.length) return branch;
     return branch.length ? [NSString stringWithFormat:@"%@ · %@", self.agent, branch] : self.agent;
 }
+@end
+
+@interface MCAgentFolderGroup ()
+@property(nonatomic, readwrite, copy) NSString *folder, *title;
+@property(nonatomic, readwrite, copy) NSArray<MCAgentWork *> *sessions;
+@end
+@implementation MCAgentFolderGroup
 @end
 
 @interface MCAgentRunning ()
@@ -148,6 +155,7 @@ struct WorktreeState {
 @property(nonatomic, readwrite, copy) NSString *projectsDir, *tmpRoot, *antigravityDir;
 @property(nonatomic, readwrite) BOOL antigravityMissing;
 @property(nonatomic, readwrite, copy) NSArray<MCAgentTask *> *tasks;
+@property(nonatomic, readwrite, copy) NSArray<MCAgentFolderGroup *> *folderGroups;
 - (void)eventsArrived;
 @end
 
@@ -213,7 +221,21 @@ static void MCAgentFSCallback(ConstFSEventStreamRef stream, void *info, size_t n
 }
 
 - (instancetype)initWithFolder:(NSString *)folder {
+    return [self initWithFolder:folder everyFolder:NO];
+}
+
+- (instancetype)initEveryFolder {
+    return [self initWithFolder:NSHomeDirectory() everyFolder:YES];
+}
+
+// A session older than this is read only to its first prompt on the
+// dashboard (AgentIndex::Options::recentSeconds).
+static const double kDashboardRecentSeconds = 2 * 86400;
+
+- (instancetype)initWithFolder:(NSString *)folder everyFolder:(BOOL)every {
     if ((self = [super init])) {
+        _everyFolder = every;
+        _folderGroups = @[];
         _queue = dispatch_queue_create("mutible.agents", DISPATCH_QUEUE_SERIAL);
         _gitQueue = dispatch_queue_create("mutible.agents.git", DISPATCH_QUEUE_SERIAL);
         _projectsDir = [MCAgentModel defaultProjectsDir];
@@ -228,6 +250,8 @@ static void MCAgentFSCallback(ConstFSEventStreamRef stream, void *info, size_t n
         AgentIndex::Options opt;
         opt.projectsDir = U8(_projectsDir);
         opt.tmpRoot = U8(_tmpRoot);
+        opt.everyFolder = every;
+        opt.recentSeconds = every ? kDashboardRecentSeconds : 0;
         _index.reset(new AgentIndex::Index(AgentTranscript::posixFs(), opt));
         _antigravityDir = [MCAgentModel defaultAntigravityDir];
         _queueAntigravityDir = [_antigravityDir copy];
@@ -304,6 +328,8 @@ static void MCAgentFSCallback(ConstFSEventStreamRef stream, void *info, size_t n
 - (void)makeAntigravityIndex {
     AgentIndex::Options agy;
     agy.catalog = AntigravitySessions::catalogReader(U8(_queueAntigravityDir));
+    agy.everyFolder = _everyFolder;
+    agy.recentSeconds = _everyFolder ? kDashboardRecentSeconds : 0;
     _agyIndex.reset(new AgentIndex::Index(AgentTranscript::posixFs(), agy,
                                           AgentTranscript::antigravity()));
 }
@@ -319,7 +345,7 @@ static void MCAgentFSCallback(ConstFSEventStreamRef stream, void *info, size_t n
     dispatch_async(_queue, ^{
         self->_queueAntigravityDir = dirCopy;
         [self makeAntigravityIndex];
-        self->_agyIndex->setFolder(index ? real : std::string());
+        if (!self->_everyFolder) self->_agyIndex->setFolder(index ? real : std::string());
         self->_signature.clear();
     });
     [self startStream];
@@ -358,8 +384,10 @@ static void MCAgentFSCallback(ConstFSEventStreamRef stream, void *info, size_t n
     dispatch_async(_queue, ^{
         self->_queueFolder = folderCopy;
         self->_queueRealFolder = realCopy;
-        self->_index->setFolder(index ? real : std::string());
-        self->_agyIndex->setFolder(index ? real : std::string());
+        if (!self->_everyFolder) {   // the dashboard's indexes take every folder
+            self->_index->setFolder(index ? real : std::string());
+            self->_agyIndex->setFolder(index ? real : std::string());
+        }
         self->_rawWorktrees.clear();
         self->_states.clear();
         self->_mainRef.clear();
@@ -527,6 +555,7 @@ static void MCAgentFSCallback(ConstFSEventStreamRef stream, void *info, size_t n
         s.written = x.written;
         s.finished = x.finished;
         s.hasMeta = x.hasMeta;
+        s.summaryOnly = x.summaryOnly;
         s.badLines = x.badLines;
         s.filesTouched = x.filesTouched();
         s.bashCommands = x.bashCommands;
@@ -557,8 +586,10 @@ static void MCAgentFSCallback(ConstFSEventStreamRef stream, void *info, size_t n
                 f.failed = t.failed;
                 f.exists = stat(t.path.c_str(), &st) == 0;
                 f.transcript = s.transcript;
-                f.folderText = NS(AgentView::folderText(t.path, t.place, real, x.worktreePath,
-                                                        x.scratchpad, home));
+                // On the dashboard, from the session's own folder.
+                f.folderText = NS(AgentView::folderText(
+                    t.path, t.place, _everyFolder ? AgentIndex::projectFolder(x.cwd, x.worktreePath) : real,
+                    x.worktreePath, x.scratchpad, home));
                 [files addObject:f];
                 sig += f.exists ? '1' : '0';
             }
@@ -568,8 +599,8 @@ static void MCAgentFSCallback(ConstFSEventStreamRef stream, void *info, size_t n
         s.groups = groups;
         sig += x.transcript + '|' + std::to_string(x.lastActivity) + '|' +
                std::to_string(x.written) + '|' + std::to_string(x.files.size()) + '|' +
-               std::to_string(x.bashCommands) + '|' + (x.finished ? "f" : "") + x.description +
-               x.scratchpad + '\n';
+               std::to_string(x.bashCommands) + '|' + (x.finished ? "f" : "") +
+               (x.summaryOnly ? "h" : "") + x.description + x.scratchpad + '\n';
 
         if (r.depth == 0) [top addObject:s];
         by[s.transcript] = s;
@@ -616,6 +647,28 @@ static void MCAgentFSCallback(ConstFSEventStreamRef stream, void *info, size_t n
     NSMutableSet<NSString *> *pinned = [NSMutableSet set];
     for (const std::string &id : _pins) [pinned addObject:NS(id)];
 
+    // The dashboard: the top-level sessions by folder, newest first.
+    NSMutableArray<MCAgentFolderGroup *> *folderGroups = [NSMutableArray array];
+    if (_everyFolder) {
+        std::vector<AgentView::DashboardSession> list;
+        for (MCAgentWork *w in top) {
+            AgentView::DashboardSession d;
+            d.cwd = U8(w.cwd ?: @"");
+            d.worktree = U8(w.worktreePath ?: @"");
+            d.lastActivity = MAX(w.lastActivity, w.written);
+            list.push_back(d);
+        }
+        for (const AgentView::FolderGroup &g : AgentView::groupByFolder(list)) {
+            MCAgentFolderGroup *fg = [MCAgentFolderGroup new];
+            fg.folder = NS(g.folder);
+            fg.title = NS(AgentView::folderTitle(g.folder, home));
+            NSMutableArray<MCAgentWork *> *members = [NSMutableArray array];
+            for (size_t i : g.sessions) [members addObject:top[i]];
+            fg.sessions = members;
+            [folderGroups addObject:fg];
+        }
+    }
+
     NSMutableArray<NSString *> *pads = [NSMutableArray array];
     for (const std::string &p : _index->scratchpads()) [pads addObject:NS(p)];
     NSArray<MCAgentWorktree *> *worktrees = [self labelledWorktreesAt:now];
@@ -638,6 +691,7 @@ static void MCAgentFSCallback(ConstFSEventStreamRef stream, void *info, size_t n
         for (MCAgentRunning *x in runningRows) x.terminal = [s->_terminalByID objectForKey:@(x.terminalID)];
         s->_allRunning = runningRows;
         s->_pinnedSessions = pinned;
+        s.folderGroups = folderGroups;
         s.sessionCount = byCopy.count;
         s.scratchpads = pads;
         s.loaded = YES;
@@ -698,7 +752,7 @@ static void MCAgentFSCallback(ConstFSEventStreamRef stream, void *info, size_t n
 }
 
 - (void)runWorktreeGit {
-    if (_stopped || !self.folder.length) return;
+    if (_stopped || !self.folder.length || _everyFolder) return;   // the dashboard: no folder's worktrees
     const NSUInteger gen = _folderGeneration;
     NSString *folder = self.folder;
     std::string real = U8(_realFolder);

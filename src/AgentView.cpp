@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
+#include <map>
 #include <set>
 
 namespace AgentView {
@@ -181,7 +182,7 @@ std::string detailLine(RowState state, const std::string &age, const std::string
     parts.push_back(stateWords(state));
     if (!age.empty()) parts.push_back(age);
     if (!where.empty()) parts.push_back(where);
-    parts.push_back(countsText(files, commands));
+    if (files >= 0 && commands >= 0) parts.push_back(countsText(files, commands));
     std::string s;
     for (const std::string &p : parts) {
         if (!s.empty()) s += " \xC2\xB7 ";   // " · "
@@ -191,12 +192,51 @@ std::string detailLine(RowState state, const std::string &age, const std::string
 }
 
 std::string emptyText(bool projectsMissing, bool loaded, const std::string &projectsDir,
-                      const std::string &agent) {
+                      const std::string &agent, bool everyFolder) {
     if (!loaded) return "Reading agent transcripts\xE2\x80\xA6";
+    const std::string where = everyFolder ? "on this Mac" : "in this folder";
     if (projectsMissing)
         return "No " + agent + " transcripts: " + projectsDir +
-               " does not exist. Sessions show here once " + agent + " has worked in this folder.";
-    return "No agent sessions have worked in this folder.";
+               " does not exist. Sessions show here once " + agent + " has worked " + where + ".";
+    return everyFolder ? "No agent sessions are recorded on this Mac."
+                       : "No agent sessions have worked in this folder.";
+}
+
+std::vector<FolderGroup> groupByFolder(const std::vector<DashboardSession> &sessions) {
+    std::map<std::string, size_t> at;
+    std::vector<FolderGroup> out;
+    std::vector<size_t> order(sessions.size());
+    for (size_t i = 0; i < order.size(); i++) order[i] = i;
+    std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) {
+        return sessions[a].lastActivity > sessions[b].lastActivity;
+    });
+    for (size_t i : order) {
+        const DashboardSession &s = sessions[i];
+        const std::string folder = AgentIndex::projectFolder(s.cwd, s.worktree);
+        auto it = at.find(folder);
+        if (it == at.end()) {
+            it = at.emplace(folder, out.size()).first;
+            FolderGroup g;
+            g.folder = folder;
+            g.newest = s.lastActivity;
+            out.push_back(std::move(g));
+        }
+        out[it->second].sessions.push_back(i);
+    }
+    // Newest first already (each group made at its newest session); the
+    // sessions that recorded no folder last.
+    std::stable_partition(out.begin(), out.end(),
+                          [](const FolderGroup &g) { return !g.folder.empty(); });
+    return out;
+}
+
+std::string folderTitle(const std::string &folder, const std::string &home) {
+    if (folder.empty()) return "No folder recorded";
+    std::string h = home;
+    while (h.size() > 1 && h.back() == '/') h.pop_back();
+    if (!h.empty() && h != "/" && AgentIndex::isInside(folder, h))
+        return "~" + folder.substr(h.size());
+    return folder;
 }
 
 std::string worktreeBadge(int ahead, bool dirty) {

@@ -41,7 +41,8 @@ std::string countsText(int files, int commands);
 // The row's second line, from its parts: state ("running" or "finished"),
 // the age as the GUI words it ("5 min"), where it works (the worktree's
 // branch, else the session's own branch), and the counts. Empty parts are
-// left out; they are joined with " · ".
+// left out; they are joined with " · ". Counts below 0 (a session read only
+// to its first prompt, AgentIndex::Session::summaryOnly) are left out too.
 std::string detailLine(bool running, const std::string &age, const std::string &where,
                        int files, int commands);
 
@@ -101,8 +102,30 @@ std::string runningDetail(RowState state, const std::string &agent);
 // What the panel shows when it has no rows.
 //   projectsMissing: the transcripts folder is not there. `agent` names
 //   whose ("Claude Code", "Antigravity").
+//   everyFolder: the Agents dashboard, which lists every folder's.
 std::string emptyText(bool projectsMissing, bool loaded, const std::string &projectsDir,
-                      const std::string &agent = "Claude Code");
+                      const std::string &agent = "Claude Code", bool everyFolder = false);
+
+// ------------------------------------------------ the Agents dashboard
+// The Dock menu's Agents Dashboard (2026-12-23, the owner's "every agent,
+// every folder"): every Claude Code and Antigravity session on the Mac,
+// grouped by the folder it worked in (AgentIndex::projectFolder), the
+// group with the newest activity first and each group's sessions newest
+// first.
+struct DashboardSession {
+    std::string cwd;            // where it worked
+    std::string worktree;       // its worktree, "" for none
+    double lastActivity = 0;    // Unix seconds
+};
+struct FolderGroup {
+    std::string folder;         // "" for sessions that recorded none
+    double newest = 0;          // its newest session's last activity
+    std::vector<size_t> sessions;   // indexes into the list given, newest first
+};
+std::vector<FolderGroup> groupByFolder(const std::vector<DashboardSession> &sessions);
+// A group's heading: the folder with the home folder as "~" ("~/Code/shop",
+// "/srv/app", "~" itself), or "No folder recorded".
+std::string folderTitle(const std::string &folder, const std::string &home);
 
 // --------------------------------------------------------- the worktrees
 // A worktree row's badge: "3 ahead · modified", "up to date", "1 ahead",

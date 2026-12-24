@@ -508,6 +508,7 @@ Json encodeWindowList(const std::vector<Window> &windows) {
         if (!w.selected.empty()) o.set("selected", w.selected);
         o.set("treeScroll", w.treeScroll);
         if (!w.backupKey.empty()) o.set("backupKey", w.backupKey);
+        if (isPaneWindowKind(w.pane)) o.set("pane", w.pane);
         if (w.ownerPid > 0) {
             o.set("ownerPid", Json((double)w.ownerPid));
             o.set("ownerStart", w.ownerStart);
@@ -567,6 +568,7 @@ std::vector<Window> decodeWindowList(const Json &list) {
         w.treeScroll = std::isfinite(ts) && ts > 0 && ts < 1e9 ? ts : 0;
         if (o["backupKey"].isString() && validKey(o["backupKey"].asString()))
             w.backupKey = o["backupKey"].asString();
+        if (o["pane"].isString() && isPaneWindowKind(o["pane"].asString())) w.pane = o["pane"].asString();
         const double pid = o["ownerPid"].asNumber(0), start = o["ownerStart"].asNumber(0),
                      saved = o["saved"].asNumber(0);
         if (std::isfinite(pid) && pid > 0 && pid < 1e9 && std::isfinite(start) && start > 0 &&
@@ -645,6 +647,10 @@ std::vector<Window> mergeWindows(const std::vector<Window> &mine, const std::vec
     return out;
 }
 
+bool isPaneWindowKind(const std::string &pane) {
+    return pane == "terminal" || pane == "explorer" || pane == "agents";
+}
+
 std::vector<Window> toRestore(const std::vector<Window> &stored, const Process &me,
                               IsRunning running, void *context) {
     std::vector<Window> out;
@@ -658,7 +664,7 @@ int toReopen(const std::vector<Window> &stored, const std::string &root, const P
     if (root.empty()) return -1;
     for (size_t i = 0; i < stored.size(); i++) {
         const Window &w = stored[i];
-        if (w.root != root || heldElsewhere(w, me, running, context)) continue;
+        if (w.root != root || !w.pane.empty() || heldElsewhere(w, me, running, context)) continue;
         if (w.ownerPid > 0 && sameProcess(w.ownerPid, w.ownerStart, me)) continue;
         return (int)i;
     }

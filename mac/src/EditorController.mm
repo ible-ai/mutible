@@ -7,6 +7,7 @@
 #import "EditorController+EditCommandsIvars.h"
 #import "EditorController+EditorViewIvars.h"
 #import "EditorController+EmptyWindowIvars.h"
+#import "EditorController+PaneWindowIvars.h"
 #import "EditorController+ScratchIvars.h"
 #import "EditorController+FormatIvars.h"
 #import "EditorController+GitIvars.h"
@@ -52,6 +53,19 @@ static Model::Session &MCTabWindows() {
 // before anything notes the folder (EditorController+EmptyWindow.mm).
 - (instancetype)initWithoutFolder {
     return [self initWithRootPath:NSHomeDirectory() listTree:NO noFolder:YES];
+}
+
+// A window of one pane (EditorController+PaneWindow.mm): on the home
+// folder with no folder of its own, as New Window's; the file explorer's
+// tree lists the home folder.
+- (instancetype)initPaneWindow:(NSInteger)kind {
+    if ((self = [self initWithRootPath:NSHomeDirectory() listTree:kind == MCPaneWindowExplorer
+                              noFolder:YES])) {
+        _paneWindow = (MCPaneWindowKind)kind;
+        // The dashboard lists every folder's agents, before its model is made.
+        if (kind == MCPaneWindowAgents) _agents.everyFolder = YES;
+    }
+    return self;
 }
 
 - (instancetype)initWithRootPath:(NSString *)path listTree:(BOOL)list noFolder:(BOOL)noFolder {

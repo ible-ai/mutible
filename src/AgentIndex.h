@@ -85,6 +85,9 @@ struct Session {
     double written = 0;         // the transcript's modification time
     bool hasMeta = false;
     bool finished = false;      // meta finished == true
+    // Read only to its first prompt (Options::recentSeconds): its name,
+    // folder, start and last write are known, its files and counts are not.
+    bool summaryOnly = false;
 
     int lines = 0;              // records read
     int badLines = 0;           // lines skipped as unreadable (R2.2)
@@ -125,6 +128,21 @@ struct Options {
     // when one of its folders is the folder or under it; its transcript
     // is read like Claude Code's, from where the last read stopped.
     std::function<std::vector<CatalogEntry>()> catalog = nullptr;
+    // Every session on the Mac, whatever folder it worked in (the Agents
+    // dashboard, the Dock menu's window of the Agents panel alone,
+    // 2026-12-23), in place of a folder's; setFolder is not needed. A
+    // file's place is then reckoned from its session's own folder
+    // (projectFolder).
+    bool everyFolder = false;
+    // With everyFolder: a session last written longer ago than this many
+    // seconds is read only until its first prompt (summaryOnly), so a Mac's
+    // whole history (gigabytes of transcripts) is listed without reading it
+    // all; it is read in full once it is written again. 0 reads every one
+    // in full. A pinned session is always read in full.
+    double recentSeconds = 0;
+    // The clock recentSeconds is measured on (Unix seconds); nullptr for
+    // the system's.
+    std::function<double()> now = nullptr;
 };
 
 struct RefreshStats {
@@ -197,6 +215,7 @@ private:
 
     bool inFolder(const std::string &cwd);
     bool isPinned(const File &f) const;
+    bool readsHeadOnly(const File &f, const AgentTranscript::Stat &st) const;
     bool readFile(File &f, const AgentTranscript::Stat &st, RefreshStats &rs);
     bool readMeta(File &f);
     void applyCatalog(File &f, const CatalogEntry &c);
@@ -218,6 +237,12 @@ std::vector<Index::Row> mergeRows(const std::vector<Index::Row> &a,
 std::string claudeSessionOfProcess(const std::string &json, int pid);
 // That file for `pid`, beside the projects folder: <projectsDir>/../sessions/<pid>.json.
 std::string claudeSessionFile(const std::string &projectsDir, int pid);
+
+// The folder a session belongs to when every folder's are listed (the
+// Agents dashboard): the folder it worked in (`cwd`), except that a
+// worktree under a ".claude/worktrees/<name>" (its own `worktree`, or one
+// its cwd is in) counts as the repository it was made from. "" for none.
+std::string projectFolder(const std::string &cwd, const std::string &worktree = "");
 
 // The groups' order and names, for the panel.
 const char *placeName(Place p);    // "In the folder", "In its worktree", "Outside the folder"

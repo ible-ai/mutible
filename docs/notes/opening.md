@@ -85,6 +85,14 @@ found through that list.
   `LSCopyApplicationURLsForURL`, then unregistered; send odoc events offscreen
   through `NSAppleEventManager dispatchRawAppleEvent:`.
 
+- **The Dock icon's menu** (`MCDockMenu`, RecentFolders.mm): New Window,
+  New Terminal Window, New Browser Window, New File Explorer Window,
+  Agents Dashboard, Open Folder…, then the Dock's own recent folders
+  (2026-12-23; AppDelegate's `newTerminalWindow:`, `newBrowserWindow:`,
+  `newFileExplorerWindow:`, `showAgentsDashboard:`; the same four in the
+  File menu and the registry, keyless). The windows of one pane are in
+  docs/notes/sessions.md.
+
 ## Traps
 
 None recorded under a "Trap" label; read the sections above.

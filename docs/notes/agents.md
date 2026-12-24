@@ -1596,6 +1596,31 @@ over JSON-RPC with a tool table, the lock file, the tools' JSON shapes. Mac
   `mutible statusline` logging and chaining, undo byte for byte, and a
   symlinked settings file kept a link through both).
 
+## The Agents dashboard (Mac, 2026-12-23)
+
+- The owner's call for the Dock menu's Agents Dashboard: "Every agent,
+  every folder". The window is a pane window
+  (`EditorController+PaneWindow.mm`, docs/notes/sessions.md) whose
+  `MCAgentWindow.everyFolder` makes `MCAgentModel initEveryFolder`: both
+  indexes get `AgentIndex::Options::everyFolder` (every session with a
+  cwd is in, no folder set, no worktree git runs) and `recentSeconds` of
+  two days: an older session, unless pinned by a running process, is read
+  only to its first prompt (`File::headOnly`, at most 256 KB, 64 KB
+  chunks) and marked `Session::summaryOnly`; written again, it is read in
+  full from the start. `AgentIndex::projectFolder` gives a session's
+  folder (the cwd, or the folder above the outermost
+  `/.claude/worktrees/`), `AgentView::groupByFolder` the groups (newest
+  first, "no folder" last) and `folderTitle` their headings; the panel
+  shows `MCAgentFolderGroup` rows ("D <title> | <n>" in
+  `rowDescriptions`), open by default, under the running agents. A
+  summary-only row's detail has no counts (`detailLine` with -1). The
+  model's `terminals` block gives every window's `controlTerminals`, so
+  an agent in any window's terminal has a row, and Show Terminal there
+  goes through `MCRevealTerminal` as ever.
+- Cost: the first listing of a Mac with a long history reads each old
+  transcript's head only; `agentindex:every-folder` checks a 2,000-line
+  old session reads under 200 KB.
+
 ## Agents running in the window's terminals (Mac, 2026-12-22)
 
 - **What the owner hit**: `mutible` run from `/` opened a window on `/`; a

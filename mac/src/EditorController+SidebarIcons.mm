@@ -101,7 +101,8 @@ static NSString *MCTipWithKey(NSString *name, NSString *commandId) {
     MCSidebarHost *host = self.sidebarHost;
     [host.iconBar setBackground:[cfg background:Surface::Sidebar] text:[cfg text:Surface::Sidebar]];
     const BOOL was = host.showsIcons;
-    host.showsIcons = cfg.settings.sidebarIcons();
+    // A window of one pane shows no other panel's icon.
+    host.showsIcons = cfg.settings.sidebarIcons() && !self.isPaneWindow;
     if (host.showsIcons && !was) [self sidebarIconsCountServers];
 }
 

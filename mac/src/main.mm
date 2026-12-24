@@ -37,7 +37,8 @@
 #include "ProjectRoot.h"
 #include "Rename.h"
 
-@interface AppDelegate : NSObject <NSApplicationDelegate, MCRestarting, MCControlAppHost>
+@interface AppDelegate : NSObject <NSApplicationDelegate, MCRestarting, MCControlAppHost,
+                                   MCPaneWindowAppHost>
 @property(nonatomic, strong) NSMutableArray<EditorController *> *controllers;
 @property(nonatomic, strong) id keyMonitor;
 // Request a Change's restart, between the question and the quit: the app
@@ -228,8 +229,12 @@ NSURL * (^MCDockFolderChooser)(void) = nil;
 - (EditorController *)restoreOpenWindows {
     EditorController *front = nil;
     // Opened back to front, so the first ends up in front.
-    for (NSDictionary *w in [EditorController windowsToRestore].reverseObjectEnumerator)
-        front = [self openWindowAtPath:w[@"root"] restoring:w[@"record"]];
+    for (NSDictionary *w in [EditorController windowsToRestore].reverseObjectEnumerator) {
+        // A window of one pane (the Dock menu's) comes back as what it was.
+        const MCPaneWindowKind pane = MCPaneWindowKindNamed(w[@"pane"]);
+        front = pane != MCPaneWindowNone ? [self openPaneWindow:pane restoring:w[@"record"]]
+                                         : [self openWindowAtPath:w[@"root"] restoring:w[@"record"]];
+    }
     [front.window makeKeyAndOrderFront:nil];
     return front;
 }
@@ -511,7 +516,7 @@ static NSArray<NSString *> *MCTakeOpenRequest(NSURL *url, BOOL *reuse,
     // that folder's window. With -r the window in front takes the first
     // folder and every file, as VS Code's --reuse-window does.
     EditorController *front = nil;
-    EditorController *reused = reuse ? [self current] : nil;
+    EditorController *reused = reuse ? [self currentForFiles] : nil;
     for (NSString *dir in folders) {
         if (reused && !front) {
             if (![reused switchToFolder:dir]) return;   // Cancel at its unsaved tabs
@@ -538,7 +543,7 @@ static NSArray<NSString *> *MCTakeOpenRequest(NSURL *url, BOOL *reuse,
             NSString *below = MCPathBelow(MCComparablePath(c.rootPath), file);
             inRoot = below ? [c.rootPath stringByAppendingPathComponent:below] : file;
         }
-        if (!c && (c = front ?: [self current])) inRoot = file;
+        if (!c && (c = front ?: [self currentForFiles])) inRoot = file;
         if (!c) {
             c = [self openWindowAtPath:file.stringByDeletingLastPathComponent];
             inRoot = file;
@@ -661,18 +666,23 @@ static NSArray<NSString *> *MCTakeOpenRequest(NSURL *url, BOOL *reuse,
 - (void)openWebAddressesInBrowserWindow:(NSArray<NSString *> *)urls {
     urls = [MCBrowserOpenIn sendOutside:urls from:MCWebFromOutside note:nil];
     if (!urls.count) return;
-    NSString *folder = MCBookmarksFolder();
-    NSString *err = nil;
-    EditorController *c = nil;
-    if (MCEnsureBookmarksFolder(folder, &err)) {
-        NSString *dir = MCComparablePath(folder);
-        c = [self controllerRootedAt:dir] ?: [self openWindowAtPath:dir];
-    } else {
-        NSLog(@"mutible: no bookmark folder (%@): %@", folder, err);
-        c = self.controllers.count ? [self current] : [self openWindowAtPath:NSHomeDirectory()];
-    }
+    EditorController *c = [self browserWindow];
     [c.window makeKeyAndOrderFront:nil];
     [c showWebAddresses:urls focusPage:YES];
+}
+
+// The browser window, made (with the bookmark folder) when there is none;
+// the window in front when the folder cannot be made.
+- (EditorController *)browserWindow {
+    NSString *folder = MCBookmarksFolder();
+    NSString *err = nil;
+    if (MCEnsureBookmarksFolder(folder, &err)) {
+        NSString *dir = MCComparablePath(folder);
+        return [self controllerRootedAt:dir] ?: [self openWindowAtPath:dir];
+    }
+    NSLog(@"mutible: no bookmark folder (%@): %@", folder, err);
+    EditorController *front = [self currentForFiles];
+    return front ?: [self openWindowAtPath:NSHomeDirectory()];
 }
 
 // Mutible has no untitled documents. Now that Info.plist declares document
@@ -819,6 +829,21 @@ static NSString *MCPathBelow(NSString *root, NSString *path) {
     return [self controllerForWindow:NSApp.mainWindow] ?: self.controllers.lastObject;
 }
 
+// The window in front for a file or folder to go to: a window of one pane
+// (the Dock menu's terminal, file explorer or agents) takes none, so the
+// ordinary window nearest the front does; nil when there is none.
+- (EditorController *)currentForFiles {
+    EditorController *c = [self current];
+    if (c && !c.isPaneWindow) return c;
+    for (NSWindow *w in NSApp.orderedWindows) {
+        EditorController *x = [self controllerForWindow:w];
+        if (x && !x.isPaneWindow) return x;
+    }
+    for (EditorController *x in self.controllers.reverseObjectEnumerator)
+        if (!x.isPaneWindow) return x;
+    return nil;
+}
+
 // The controller owning a window: its own, or Find in Folder's or TODOs'.
 - (EditorController *)ownerOfWindow:(NSWindow *)w {
     if (!w) return nil;
@@ -912,8 +937,104 @@ static BOOL MCWindowTabAction(SEL a) {
     return c;
 }
 
+// ------------------------------------- windows of one pane (the Dock menu)
+// The Dock icon's right click (and the File menu, and the palette): a new
+// window that shows one pane alone (EditorController+PaneWindow.mm), or for
+// the browser the browser window on a new tab.
+- (void)newTerminalWindow:(id)sender {
+    (void)sender;
+    [self openPaneWindow:MCPaneWindowTerminal restoring:nil];
+    [NSApp activateIgnoringOtherApps:YES];
+}
+
+- (void)newFileExplorerWindow:(id)sender {
+    (void)sender;
+    [self openPaneWindow:MCPaneWindowExplorer restoring:nil];
+    [NSApp activateIgnoringOtherApps:YES];
+}
+
+// One dashboard is enough: the one open comes to the front.
+- (void)showAgentsDashboard:(id)sender {
+    (void)sender;
+    EditorController *c = nil;
+    for (EditorController *x in self.controllers)
+        if (x.paneWindowKind == MCPaneWindowAgents) c = x;
+    if (c) [c.window makeKeyAndOrderFront:nil];
+    else [self openPaneWindow:MCPaneWindowAgents restoring:nil];
+    [NSApp activateIgnoringOtherApps:YES];
+}
+
+// The browser window (the one `mutible https://…` and bookmarks open) on a
+// new tab, the keyboard in its address bar.
+- (void)newBrowserWindow:(id)sender {
+    (void)sender;
+    EditorController *c = [self browserWindow];
+    [c.window makeKeyAndOrderFront:nil];
+    [c openBrowserTabInBrowserWindow];
+    [NSApp activateIgnoringOtherApps:YES];
+}
+
+- (EditorController *)openPaneWindow:(MCPaneWindowKind)kind restoring:(NSString *)record {
+    EditorController *c = [[EditorController alloc] initPaneWindow:kind];
+    [self.controllers addObject:c];
+    if (record) [c restoreWindowRecord:record];
+    [c showWindow];
+    return c;
+}
+
+// MCPaneWindowAppHost: what a window of one pane opens goes elsewhere. A
+// file to the window whose folder holds it (the innermost), else to a
+// window on the file's folder with the file in a tab, as the tree's Open
+// in New Window opens one (that folder's window when one is open, or the
+// window the last run left on it); a web bookmark to the browser window.
+- (void)paneWindowOpensFile:(NSString *)path line:(NSInteger)line {
+    NSString *file = MCComparablePath(path);
+    BOOL dir = NO;
+    if (![[NSFileManager defaultManager] fileExistsAtPath:file isDirectory:&dir]) {
+        NSBeep();
+        return;
+    }
+    if (dir) {
+        [self paneWindowOpensFolder:file];
+        return;
+    }
+    if (NSString *address = MCBookmarkAddress(file)) {
+        [self openWebAddressesInBrowserWindow:@[address]];
+        return;
+    }
+    NSString *inRoot = nil;
+    EditorController *c = [self controllerContaining:file spelled:&inRoot];
+    if (!c) {
+        // As the tree's Open in New Window: the folder, then the file in it.
+        [self application:NSApp openURLs:@[ [NSURL fileURLWithPath:file.stringByDeletingLastPathComponent
+                                                         isDirectory:YES],
+                                            [NSURL fileURLWithPath:file] ]];
+        if (line > 0 && (c = [self controllerContaining:file spelled:&inRoot]))
+            [c goToLine:(int)line column:0];
+        return;
+    }
+    [c.window makeKeyAndOrderFront:nil];
+    if (![c showFile:inRoot]) return;   // refused ("Save changes?" answered Cancel)
+    if (line > 0) [c goToLine:(int)line column:0];
+    [c focusActiveDocument];
+}
+
+- (void)paneWindowOpensFolder:(NSString *)path {
+    [self application:NSApp openURLs:@[ [NSURL fileURLWithPath:path isDirectory:YES] ]];
+}
+
+- (void)paneWindowOpensWebAddress:(NSString *)url {
+    [self openWebAddressesInBrowserWindow:@[url]];
+}
+
 // -------------------------------- menu actions -> frontmost window's controller
-- (void)openFolder:(id)sender      { [[self current] openFolder:sender]; }
+// In a window of one pane (the Dock menu's), Open Folder opens a window of
+// its own: the pane window keeps its pane.
+- (void)openFolder:(id)sender {
+    EditorController *c = [self current];
+    if (c.isPaneWindow) [self openFolderInNewWindow:sender];
+    else [c openFolder:sender];
+}
 - (void)openParentFolder:(id)sender { [[self current] openParentFolder:sender]; }
 - (void)saveCurrentFile:(id)sender { [[self current] saveCurrentFile:sender]; }
 - (void)saveFileAs:(id)sender      { [[self current] saveFileAs:sender]; }
@@ -946,9 +1067,9 @@ static BOOL MCWindowTabAction(SEL a) {
             [c.window makeKeyAndOrderFront:nil];
             return;
         }
-    EditorController *c = [self current];
-    if (c) [c switchToFolder:path];
-    else [self openWindowAtPath:path];
+    EditorController *c = [self currentForFiles];
+    if (c && !self.current.isPaneWindow) [c switchToFolder:path];
+    else [self openWindowAtPath:path];   // none, or a window of one pane in front: a window of its own
 }
 - (void)clearRecentFolders:(id)sender { (void)sender; MCClearRecentFolders(); }
 // The Dock icon's right click: the recent folders are the Dock's own list
@@ -1459,6 +1580,16 @@ static void BuildMenu(void) {
                                    action:@selector(newWindow:) keyEquivalent:@"n"];
     newWindow.keyEquivalentModifierMask = NSEventModifierFlagCommand | NSEventModifierFlagShift;
     [fileMenu addItem:newWindow];
+    // A window of one pane each, as the Dock icon's menu opens them
+    // (EditorController+PaneWindow.mm), and the browser window on a new tab.
+    [fileMenu addItemWithTitle:@"New Terminal Window" action:@selector(newTerminalWindow:)
+                 keyEquivalent:@""];
+    [fileMenu addItemWithTitle:@"New Browser Window" action:@selector(newBrowserWindow:)
+                 keyEquivalent:@""];
+    [fileMenu addItemWithTitle:@"New File Explorer Window" action:@selector(newFileExplorerWindow:)
+                 keyEquivalent:@""];
+    [fileMenu addItemWithTitle:@"Agents Dashboard" action:@selector(showAgentsDashboard:)
+                 keyEquivalent:@""];
     [fileMenu addItemWithTitle:@"Open Folder…"
                         action:@selector(openFolder:)
                  keyEquivalent:@"o"];

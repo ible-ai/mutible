@@ -145,6 +145,11 @@ static NSString *MCFormatDuration(double seconds) {
         in.pane = Utf8String([self windowTitleFocusedTerminal].title);
     else if (in.focus == WindowTitle::Focus::Browser)
         in.pane = Utf8String(self.browser.pageTitle);
+    // A window of one pane names it when nothing else does ("Terminal —
+    // mutible", "File Explorer — mutible", "Agents — mutible").
+    NSString *paneName = [self paneWindowTitleName];
+    if (paneName && in.focus == WindowTitle::Focus::Terminal && in.pane.empty())
+        in.pane = Utf8String(paneName);
     NSURL *represented = nil;
     if (document) {
         if (self.isDiff) {
@@ -161,6 +166,7 @@ static NSString *MCFormatDuration(double seconds) {
         }
         in.dirty = self.dirty;
         in.detail = Utf8String([self windowTitleDetail]);
+        if (paneName && in.name.empty() && in.path.empty()) in.name = Utf8String(paneName);
     }
     NSString *title = [NSString stringWithUTF8String:WindowTitle::title(in).c_str()] ?: @"mutible";
     if (![w.title isEqualToString:title]) w.title = title;

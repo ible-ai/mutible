@@ -81,6 +81,9 @@
 // The window's terminal it runs in, found from its process (nil when none,
 // or gone).
 @property(nonatomic, readonly, weak) TerminalView *terminal;
+// Read only to its first prompt (an old session on the Agents dashboard,
+// AgentIndex::Session::summaryOnly): its files and counts are not known.
+@property(nonatomic, readonly) BOOL summaryOnly;
 // Written in the last two minutes and not marked finished (R2.5).
 - (BOOL)runningAt:(NSDate *)now;
 // Where it worked, for the row: its worktree's branch, else its own branch,
@@ -97,6 +100,14 @@
 @property(nonatomic, readonly) NSInteger terminalID;
 @property(nonatomic, readonly) pid_t pid;               // 0 when not known
 @property(nonatomic, readonly, weak) TerminalView *terminal;
+@end
+
+// The Agents dashboard's groups (everyFolder): the top-level sessions that
+// worked in one folder (AgentView::groupByFolder), newest first.
+@interface MCAgentFolderGroup : NSObject
+@property(nonatomic, readonly, copy) NSString *folder;    // "" for none recorded
+@property(nonatomic, readonly, copy) NSString *title;     // "~/Code/shop"
+@property(nonatomic, readonly, copy) NSArray<MCAgentWork *> *sessions;
 @end
 
 // A worktree under the folder (R2.8).
@@ -134,6 +145,19 @@ extern NSNotificationName const MCAgentModelWorktreesDidChangeNotification;   //
 
 @interface MCAgentModel : NSObject
 - (instancetype)initWithFolder:(NSString *)folder;
+// The Agents dashboard (the Dock menu's window of the Agents panel alone,
+// 2026-12-23, the owner's "every agent, every folder"): every Claude Code
+// and Antigravity session on the Mac, whatever folder, grouped by folder
+// (`folderGroups`). A session not written for two days is read only to its
+// first prompt (AgentIndex::Options::recentSeconds), so the whole history
+// lists without reading gigabytes; it is read in full once it is written
+// again. `terminals` should then give every window's terminals. No
+// worktrees are asked of git.
+- (instancetype)initEveryFolder;
+@property(nonatomic, readonly) BOOL everyFolder;
+// everyFolder's sessions grouped by folder, the newest activity first; @[]
+// for a window's model.
+@property(nonatomic, readonly, copy) NSArray<MCAgentFolderGroup *> *folderGroups;
 // The window's folder; a new one starts the index afresh.
 @property(nonatomic, copy) NSString *folder;
 @property(nonatomic, readonly, copy) NSString *projectsDir, *tmpRoot, *antigravityDir;

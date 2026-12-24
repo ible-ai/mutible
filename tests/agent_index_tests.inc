@@ -556,6 +556,73 @@ static void testAgentIndex() {
         CHECK(none.rows().size() == 1 && prs.read == 1);
         CHECK(none.rows().size() == 1 && none.rows()[0].session->transcript == other.string());
     }
+    GROUP("agentindex:every-folder");
+    // The Agents dashboard: every session on the Mac, whatever folder; one
+    // not written for two days read only to its first prompt.
+    {
+        fsys::path eroot = scratch("every");
+        fsys::path eprojects = eroot / "projects";
+        fsys::path shop = eprojects / "-u-shop" / "s1.jsonl";
+        fsys::path blog = eprojects / "-u-blog" / "b1.jsonl";
+        fsys::path old2 = eprojects / "-u-old" / "o2.jsonl";
+        put(shop, prompt("s1", "/u/shop", "2099-12-20T08:00:00Z", "Fix the cart") + "\n" +
+                      bash("s1", "/u/shop", "2099-12-20T08:00:01Z", "t1", "make test", "test") + "\n" +
+                      result("s1", "/u/shop", "2099-12-20T08:00:02Z", "t1", "ok") + "\n" +
+                      write("s1", "/u/shop", "2099-12-20T08:00:03Z", "t2", "/u/shop/cart.py") + "\n" +
+                      result("s1", "/u/shop", "2099-12-20T08:00:04Z", "t2", "written") + "\n");
+        std::string b = prompt("b1", "/u/blog", "2026-12-01T08:00:00Z", "Old work") + "\n";
+        for (int i = 0; i < 2000; i++)
+            b += bash("b1", "/u/blog", "2026-12-01T08:00:01Z", "c" + std::to_string(i), "ls",
+                      "list the folder and say what is there") + "\n";
+        put(blog, b);
+        put(old2, prompt("o2", "/u/old/.claude/worktrees/agent-z", "2026-11-01T08:00:00Z", "Older") +
+                      "\n" + bash("o2", "/u/old", "2026-11-01T08:00:01Z", "d1", "ls", "x") + "\n");
+        for (const fsys::path &p : {blog, old2})
+            fsys::last_write_time(p, fsys::last_write_time(p) - std::chrono::hours(72));
+        const double blogWritten = AgentTranscript::posixFs().stat(blog.string()).mtime;
+        CountingFs efs;
+        Options eo;
+        eo.projectsDir = eprojects.string();
+        eo.everyFolder = true;
+        eo.recentSeconds = 2 * 86400;
+        Index all(efs.fs, eo);
+        RefreshStats ers;
+        CHECK(all.refresh(&ers));
+        std::vector<Index::Row> r = all.rows();
+        CHECK(r.size() == 3);
+        const Session *s1 = all.find(shop.string()), *b1 = all.find(blog.string()),
+                      *o2 = all.find(old2.string());
+        CHECK(s1 && b1 && o2);
+        if (s1 && b1 && o2) {
+            CHECK(!s1->summaryOnly && s1->bashCommands == 1 && s1->filesTouched() == 1);
+            CHECK(s1->files.size() == 1 && s1->files[0].place == Place::Main);
+            CHECK(b1->summaryOnly && b1->description == "Old work" && b1->bashCommands == 0);
+            CHECK(b1->cwd == "/u/blog" && std::fabs(b1->lastActivity - blogWritten) < 1);
+            CHECK(o2->summaryOnly && projectFolder(o2->cwd, o2->worktreePath) == "/u/old");
+            CHECK(r[0].session == s1);   // its lines say 2099: newest
+        }
+        // The old ones' first 64 KB chunk only, not their 2,000 commands.
+        CHECK(fsys::file_size(blog) > 200 * 1024 && *efs.bytes < 200 * 1024);
+        CHECK(!all.refresh());
+        // Written again: read in full, from the start.
+        put(blog, bash("b1", "/u/blog", "2026-12-23T08:00:01Z", "c-new", "ls", "again") + "\n", true);
+        CHECK(all.refresh());
+        b1 = all.find(blog.string());
+        CHECK(b1 && !b1->summaryOnly && b1->bashCommands == 2001 && b1->description == "Old work");
+        // A pinned one (running in a terminal) is read in full, old or not.
+        all.setPinned({"o2"});
+        CHECK(all.refresh());
+        o2 = all.find(old2.string());
+        CHECK(o2 && !o2->summaryOnly && o2->bashCommands == 1);
+        // Every one in full when recentSeconds is 0.
+        Options full = eo;
+        full.recentSeconds = 0;
+        Index whole(AgentTranscript::posixFs(), full);
+        whole.refresh();
+        CHECK(whole.rows().size() == 3);
+        CHECK(whole.find(old2.string()) && !whole.find(old2.string())->summaryOnly);
+        fsys::remove_all(eroot);
+    }
     GROUP("agentindex:claude-process");
     {
         CHECK(claudeSessionOfProcess("{\"pid\":3456,\"sessionId\":\"abc-1\",\"cwd\":\"/\"}", 3456) ==

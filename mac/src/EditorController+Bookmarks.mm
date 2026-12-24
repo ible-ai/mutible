@@ -30,6 +30,7 @@ static BOOL gOpenBookmarkAsText = NO;
 // ---------------------------------------------------------------- opening
 - (BOOL)openBookmarkAtPath:(NSString *)path focusPage:(BOOL)focus {
     if (gOpenBookmarkAsText || !MCIsBookmarkFile(path)) return NO;
+    if (self.isPaneWindow) return NO;   // handed to the browser window (paneWindowRoutesFile:)
     if ([self sessionIsRemote]) return NO;   // the other machine's file: shown as text (not read here)
     NSString *url = MCBookmarkAddress(path);
     if (!url) return NO;   // no address it may open: shown as text instead
@@ -54,6 +55,18 @@ static BOOL gOpenBookmarkAsText = NO;
         [addresses addObject:[NSString stringWithUTF8String:u.c_str()]];
     if (!addresses.count) return;
     [self showBrowserFor:^{ [self.browser openAddresses:addresses]; } focusPage:focus];
+}
+
+// The Dock menu's New Browser Window: this window's pane on a new tab (a
+// blank one on show is new already), the keyboard in its address bar; in
+// the browser window the page has the whole right side while no file is
+// open, as for a page opened from outside.
+- (void)openBrowserTabInBrowserWindow {
+    if (self.isBrowserWindow && !self.currentPath && !self.editorHidden) {
+        self.editorHidden = YES;
+        [self relayoutRightArea];
+    }
+    [self openBrowserTab:nil];
 }
 
 // The browser pane made and shown, `load` run in it with the keyboard

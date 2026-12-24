@@ -37,6 +37,8 @@ static CGFloat SessionRowHeight(void) { return TitleHeight() + DetailHeight() + 
 static CGFloat FileRowHeight(void) { return MCPanelHeight(kPanel, 22, 13); }
 
 static NSString *KeyOf(id item) {
+    if ([item isKindOfClass:MCAgentFolderGroup.class])
+        return [@"folder:" stringByAppendingString:((MCAgentFolderGroup *)item).folder ?: @""];
     if ([item isKindOfClass:MCAgentTask.class]) return [@"task:" stringByAppendingString:((MCAgentTask *)item).path];
     if ([item isKindOfClass:MCAgentRunning.class])
         return [NSString stringWithFormat:@"running:%ld", (long)((MCAgentRunning *)item).terminalID];
@@ -77,8 +79,11 @@ static AgentView::RowState StateOf(MCAgentWork *s, NSDate *now) {
 static NSString *DetailOf(MCAgentWork *s, NSDate *now) {
     NSTimeInterval t = MAX(s.lastActivity, s.written);
     NSString *age = t > 0 ? MCCompactAge([NSDate dateWithTimeIntervalSince1970:t], now) : @"";
+    // A session read only to its first prompt (the dashboard's old ones):
+    // no counts, since they were not read.
     return ANS(AgentView::detailLine(StateOf(s, now), AU8(age), AU8(s.whereText),
-                                     (int)s.filesTouched, (int)s.bashCommands));
+                                     s.summaryOnly ? -1 : (int)s.filesTouched,
+                                     s.summaryOnly ? -1 : (int)s.bashCommands));
 }
 
 // An agent in one of the window's terminals with no session row: its
@@ -188,6 +193,21 @@ static NSString *TaskDetailOf(MCAgentTask *t, NSDate *now) {
                            NSParagraphStyleAttributeName: ps}];
         return;
     }
+    if ([self.item isKindOfClass:MCAgentFolderGroup.class]) {
+        // The dashboard's folder: its path, then how many sessions.
+        MCAgentFolderGroup *g = self.item;
+        NSMutableParagraphStyle *middle = [NSMutableParagraphStyle new];
+        middle.lineBreakMode = NSLineBreakByTruncatingMiddle;
+        NSString *title = [NSString stringWithFormat:@"%@  %lu", g.title,
+                           (unsigned long)g.sessions.count];
+        const CGFloat h = MCPanelHeight(kPanel, 16, 12);
+        [title drawWithRect:NSMakeRect(2, floor((b.size.height - h) / 2), MAX(0, b.size.width - 4), h)
+                    options:opts
+                 attributes:@{NSFontAttributeName: MCPanelFont(kPanel, 12, NSFontWeightSemibold),
+                              NSForegroundColorAttributeName: text,
+                              NSParagraphStyleAttributeName: middle}];
+        return;
+    }
     if ([self.item isKindOfClass:MCAgentFileGroup.class]) {
         MCAgentFileGroup *g = self.item;
         NSString *title = [NSString stringWithFormat:@"%@  %lu", g.title.uppercaseString,
@@ -283,7 +303,9 @@ static NSString *TaskDetailOf(MCAgentTask *t, NSDate *now) {
     NSArray<MCAgentWork *> *_sessions;
     NSArray<MCAgentTask *> *_tasks;   // started here, no session yet
     NSArray<MCAgentRunning *> *_running;   // in the window's terminals, no session row
+    NSArray<MCAgentFolderGroup *> *_folders;   // the dashboard's (model.everyFolder)
     NSMutableSet<NSString *> *_expanded;
+    NSMutableSet<NSString *> *_collapsedFolders;   // the dashboard's folders start open
     NSColor *_text;
     NSDate *_now;
     NSTimer *_timer;
@@ -296,7 +318,9 @@ static NSString *TaskDetailOf(MCAgentTask *t, NSDate *now) {
         _sessions = @[];
         _tasks = @[];
         _running = @[];
+        _folders = @[];
         _expanded = [NSMutableSet set];
+        _collapsedFolders = [NSMutableSet set];
         _now = [NSDate date];
         self.wantsLayer = YES;
         [self build];
@@ -401,6 +425,7 @@ static NSString *TaskDetailOf(MCAgentTask *t, NSDate *now) {
 - (NSMenu *)menuForEvent:(NSEvent *)event {
     (void)event;
     NSMenu *menu = MCAdjustSettingsMenu(@"agents", self);
+    if (self.model.everyFolder) return menu;   // the dashboard has no folder to start a task in
     // Where the tasks are listed: New Agent Task (the window's command, a
     // nil target; round 13's walkers found it only in the Edit menu).
     [menu insertItem:[[NSMenuItem alloc] initWithTitle:@"New Agent Task…"
@@ -547,6 +572,7 @@ static NSString *TaskDetailOf(MCAgentTask *t, NSDate *now) {
     _sessions = self.model.sessions ?: @[];
     _tasks = [self.model pendingTasks] ?: @[];
     _running = self.model.running ?: @[];
+    _folders = self.model.everyFolder ? (self.model.folderGroups ?: @[]) : @[];
     [_outline reloadData];
     [self restoreExpansion];
     if (selected) {
@@ -585,7 +611,7 @@ static NSString *TaskDetailOf(MCAgentTask *t, NSDate *now) {
     _notice.stringValue = ANS(AgentView::emptyText(
         agy ? self.model.antigravityMissing : self.model.projectsMissing, self.model.loaded,
         AU8([agy ? self.model.antigravityDir : self.model.projectsDir stringByAbbreviatingWithTildeInPath]),
-        AgentHarness::info(kind).name));
+        AgentHarness::info(kind).name, self.model.everyFolder));
     _notice.hidden = _sessions.count + _tasks.count + _running.count > 0;
     _scroll.hidden = _sessions.count + _tasks.count + _running.count == 0;
     [self updateHooksLine];
@@ -596,15 +622,18 @@ static NSString *TaskDetailOf(MCAgentTask *t, NSDate *now) {
     // Expanding a row adds rows below it, so walk while the count grows.
     for (NSInteger r = 0; r < _outline.numberOfRows; r++) {
         id item = [_outline itemAtRow:r];
-        if ([_expanded containsObject:KeyOf(item)] && ![_outline isItemExpanded:item])
-            [_outline expandItem:item];
+        const BOOL want = [item isKindOfClass:MCAgentFolderGroup.class]
+                              ? ![_collapsedFolders containsObject:KeyOf(item)]
+                              : [_expanded containsObject:KeyOf(item)];
+        if (want && ![_outline isItemExpanded:item]) [_outline expandItem:item];
     }
 }
 
 - (NSArray *)childrenOf:(id)item {
     if (!item)
         return [[(NSArray *)_tasks arrayByAddingObjectsFromArray:_running]
-            arrayByAddingObjectsFromArray:_sessions];
+            arrayByAddingObjectsFromArray:self.model.everyFolder ? (NSArray *)_folders : (NSArray *)_sessions];
+    if ([item isKindOfClass:MCAgentFolderGroup.class]) return ((MCAgentFolderGroup *)item).sessions;
     if ([item isKindOfClass:MCAgentWork.class]) {
         MCAgentWork *s = item;
         return [(NSArray *)s.groups arrayByAddingObjectsFromArray:(NSArray *)s.subagents];
@@ -657,10 +686,15 @@ static NSString *TaskDetailOf(MCAgentTask *t, NSDate *now) {
                      AgentHarness::info([AppSettings shared].settings.agentKind()).name];
     } else if ([item isKindOfClass:MCAgentRunning.class]) {
         MCAgentRunning *r = item;
-        v.toolTip = [NSString stringWithFormat:@"%@\n%@ runs in one of this window's terminals%@; "
+        v.toolTip = [NSString stringWithFormat:@"%@\n%@ runs in one of %@ terminals%@; "
                                                @"its recorded session was not found yet\nClick: its terminal",
-                     r.name, r.agent,
+                     r.name, r.agent, self.model.everyFolder ? @"mutible's" : @"this window's",
                      r.pid > 0 ? [NSString stringWithFormat:@" (process %d)", r.pid] : @""];
+    } else if ([item isKindOfClass:MCAgentFolderGroup.class]) {
+        MCAgentFolderGroup *g = item;
+        v.toolTip = g.folder.length ? [NSString stringWithFormat:@"%@\nThe sessions that worked here, newest first",
+                                                                 g.folder]
+                                    : @"Sessions whose transcripts name no folder";
     } else if ([item isKindOfClass:MCAgentWork.class]) {
         MCAgentWork *s = item;
         NSMutableArray *tip = [NSMutableArray arrayWithObject:s.name ?: @""];
@@ -673,6 +707,9 @@ static NSString *TaskDetailOf(MCAgentTask *t, NSDate *now) {
                                [s.versions componentsJoinedByString:@", "]]];
         if (s.badLines)
             [tip addObject:[NSString stringWithFormat:@"%ld unreadable lines skipped", (long)s.badLines]];
+        if (s.summaryOnly)
+            [tip addObject:@"Not at work for two days: only its first prompt was read, so its files "
+                           @"are not listed until it is at work again (Evidence reads it all)"];
         [tip addObject:@"Return or click: the commands it ran (Evidence)"];
         v.toolTip = [tip componentsJoinedByString:@"\n"];
     } else {
@@ -683,10 +720,13 @@ static NSString *TaskDetailOf(MCAgentTask *t, NSDate *now) {
 }
 - (void)outlineViewItemDidExpand:(NSNotification *)n {
     [_expanded addObject:KeyOf(n.userInfo[@"NSObject"])];
+    [_collapsedFolders removeObject:KeyOf(n.userInfo[@"NSObject"])];
     [self fitColumn];
 }
 - (void)outlineViewItemDidCollapse:(NSNotification *)n {
-    [_expanded removeObject:KeyOf(n.userInfo[@"NSObject"])];
+    id item = n.userInfo[@"NSObject"];
+    [_expanded removeObject:KeyOf(item)];
+    if ([item isKindOfClass:MCAgentFolderGroup.class]) [_collapsedFolders addObject:KeyOf(item)];
 }
 
 // ---------------------------------------------------------------- actions
@@ -733,7 +773,8 @@ static NSString *TaskDetailOf(MCAgentTask *t, NSDate *now) {
 
 - (void)clickRow:(NSInteger)row {
     id item = [_outline itemAtRow:row];
-    if ([item isKindOfClass:MCAgentFileGroup.class]) [self toggleRow:row];
+    if ([item isKindOfClass:MCAgentFileGroup.class] || [item isKindOfClass:MCAgentFolderGroup.class])
+        [self toggleRow:row];
     else [self activateRow:row];
 }
 
@@ -753,6 +794,9 @@ static NSString *TaskDetailOf(MCAgentTask *t, NSDate *now) {
             [out addObject:[NSString stringWithFormat:@"S %ld %s %@ | %@", (long)s.depth,
                             AgentView::stateWord(StateOf(s, _now)), s.name,
                             DetailOf(s, _now)]];
+        } else if ([item isKindOfClass:MCAgentFolderGroup.class]) {
+            MCAgentFolderGroup *g = item;
+            [out addObject:[NSString stringWithFormat:@"D %@ | %lu", g.title, (unsigned long)g.sessions.count]];
         } else if ([item isKindOfClass:MCAgentFileGroup.class]) {
             [out addObject:[@"G " stringByAppendingString:((MCAgentFileGroup *)item).title]];
         } else if ([item isKindOfClass:MCAgentFile.class]) {
@@ -821,7 +865,8 @@ static NSString *TaskDetailOf(MCAgentTask *t, NSDate *now) {
             open.enabled = here || ![s runningAt:[NSDate date]];
             if (!open.enabled) open.toolTip = @"It is at work elsewhere, or was in the last two minutes.";
         }
-        if (s.worktreePath.length && [fm fileExistsAtPath:s.worktreePath])
+        // The dashboard asks git about no folder's worktrees.
+        if (s.worktreePath.length && [fm fileExistsAtPath:s.worktreePath] && !self.model.everyFolder)
             [self item:@"Compare with Main…" in:m run:^{
                 MCAgentsPanel *p = weakSelf;
                 if (p.onCompareWorktree) p.onCompareWorktree(s.worktreePath);
@@ -844,6 +889,21 @@ static NSString *TaskDetailOf(MCAgentTask *t, NSDate *now) {
             [NSPasteboard.generalPasteboard clearContents];
             [NSPasteboard.generalPasteboard setString:s.transcript forType:NSPasteboardTypeString];
         }];
+    } else if ([item isKindOfClass:MCAgentFolderGroup.class]) {
+        MCAgentFolderGroup *g = item;
+        const BOOL there = g.folder.length && [fm fileExistsAtPath:g.folder];
+        NSString *folder = g.folder;
+        [self item:@"Open Folder in New Window" in:m run:^{
+            MCAgentsPanel *p = weakSelf;
+            if (p.onOpenFolderInNewWindow) p.onOpenFolderInNewWindow(folder);
+        }].enabled = there;
+        [self item:@"Reveal in Finder" in:m run:^{
+            [NSWorkspace.sharedWorkspace activateFileViewerSelectingURLs:@[[NSURL fileURLWithPath:folder]]];
+        }].enabled = there;
+        [self item:@"Copy Path" in:m run:^{
+            [NSPasteboard.generalPasteboard clearContents];
+            [NSPasteboard.generalPasteboard setString:folder forType:NSPasteboardTypeString];
+        }].enabled = g.folder.length > 0;
     } else if ([item isKindOfClass:MCAgentRunning.class]) {
         MCAgentRunning *x = item;
         __weak TerminalView *weakTerm = x.terminal;

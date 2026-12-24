@@ -491,7 +491,8 @@ static NSDictionary *MCGroupsState(const EditorTabs::GroupsSession &g) {
         NSString *root = @(w.root.c_str());
         BOOL dir = NO;
         if (!root.length || ![fm fileExistsAtPath:root isDirectory:&dir] || !dir) continue;
-        [out addObject:@{@"root": root, @"record": @(TabSessions::encodeWindows({w}).c_str())}];
+        [out addObject:@{@"root": root, @"record": @(TabSessions::encodeWindows({w}).c_str()),
+                         @"pane": @(w.pane.c_str())}];
         if (!w.backupKey.empty()) [keys addObject:@(w.backupKey.c_str())];
     }
     // Each window's unsaved buffers wait for it: the first window back on
@@ -547,9 +548,10 @@ static NSDictionary *MCGroupsState(const EditorTabs::GroupsSession &g) {
                                                                   : nil;
     NSMutableArray<EditorController *> *open = [NSMutableArray array];
     for (EditorController *c in all.reverseObjectEnumerator)
-        // A window with no folder (New Window) is not brought back.
+        // A window with no folder (New Window) is not brought back; a window
+        // of one pane (the Dock menu's terminal, file explorer, agents) is.
         if ([c isKindOfClass:EditorController.class] && !c->_closing && c.window && c.rootPath &&
-            !c.hasNoFolder)
+            (!c.hasNoFolder || c.isPaneWindow))
             [open addObject:c];
     NSArray<NSWindow *> *stack = NSApp.orderedWindows;
     NSWindow *key = NSApp.keyWindow ?: NSApp.mainWindow;
@@ -587,7 +589,7 @@ static void MCWriteOpenWindows(const std::vector<TabSessions::Window> &list) {
     NSMutableArray<EditorController *> *open = [[EditorController openWindowsFrontFirst] mutableCopy];
     // A window with no folder leaves no record: the others are written as
     // they are (none: the record stays as it was).
-    if (self.hasNoFolder) {
+    if (self.hasNoFolder && !self.isPaneWindow) {
         std::vector<TabSessions::Window> others;
         for (EditorController *c in open)
             if (c != self) others.push_back([c windowRecordNow]);
@@ -609,6 +611,7 @@ static void MCWriteOpenWindows(const std::vector<TabSessions::Window> &list) {
     TabSessions::Window w;
     w.root = Utf8String(_root.path);
     w.backupKey = Utf8String([self backupKey]);
+    w.pane = Utf8String(MCPaneWindowKindName(self.paneWindowKind));   // "" for an ordinary window
     NSWindow *win = self.window;
     w.fullScreen = (win.styleMask & NSWindowStyleMaskFullScreen) != 0;
     const NSRect f = w.fullScreen ? _frameBeforeFullScreen : win.frame;
