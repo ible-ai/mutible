@@ -15,6 +15,7 @@
 // nothing asked.
 #import "Harness.h"
 #import "EditorController.h"
+#import "EditorController+Private.h"   // MCTab, closeTab:prompt:
 #import "PalettePanel.h"
 #import "ControlServer.h"
 #import "SpotlightFiles.h"
@@ -293,6 +294,9 @@ MC_GUI_SUITE(quick_open_elsewhere) {
         MCGuiSetKeyWindow(nil);
         for (NSString *dir in @[@"other", @"repo", @"wt", @"loose"])
             [RootedAt(At(dir)).window close];
+        // The project's file opened above, closed before it goes.
+        for (MCTab *t in [[c tabs] copy])
+            if ([t.currentPath hasSuffix:@"/elsewhere-inside.txt"]) [c closeTab:t prompt:NO];
         [[NSFileManager defaultManager] removeItemAtPath:Base() error:nil];
         [[NSFileManager defaultManager] removeItemAtPath:inside error:nil];
     });
