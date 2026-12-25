@@ -757,12 +757,17 @@ static void CloseUnsavedTabsLeft(NSString *suite, BOOL putBack) {
 
 static void CheckWhatSuiteLeft(NSString *suite) {
     // A "_" suite runs alone in a process of its own, which it may end.
-    // A second app's suite (MC_GUI_CHILD) is checked by the suite that
-    // started it, not here: its world's processes include that suite's run,
-    // which does not descend from it, so the check below took the run for a
-    // process left on its own and sent it SIGTERM (pane_windows' child
-    // started with --dock-item, 2026-12-24).
-    if (!suite || [suite hasPrefix:@"_"] || getenv("MC_GUI_CHILD")) return;
+    // A second app's suite (MC_GUI_SECOND_APP, set by MCGuiRunChildWith) is
+    // checked by the suite that started it, not here: its world's processes
+    // include that suite's run, which does not descend from it, so the
+    // check below took the run for a process left on its own and sent it
+    // SIGTERM (pane_windows' child started with --dock-item, 2026-12-24).
+    // Not MC_GUI_CHILD: every run has it, set when main re-runs the program
+    // in its scratch world, so testing it turned this check off for every
+    // suite of every run (#475 to #478): settings, terminals and the
+    // session's hosts were no longer put back between suites, and latex
+    // and terminal_host met host_reattach's headless session host.
+    if (!suite || [suite hasPrefix:@"_"] || getenv("MC_GUI_SECOND_APP")) return;
     CheckSessionMirrors(suite);
     // What windows that closed left on the session's hosts (their documents,
     // terminals and records) is ended, so one suite's never comes back in
@@ -1086,7 +1091,10 @@ void MCGuiRunChildWith(NSString *suite, NSArray<NSString *> *arguments,
                        void (^done)(int status, NSString *out)) {
     NSString *defaults = [Env(@"MUTIBLE_DEFAULTS_SUITE") stringByAppendingString:@".child"];
     NSString *program = [MCGuiBuildDir() stringByAppendingPathComponent:@"guitest"];
-    NSMutableDictionary *all = [@{@"MC_GUI_CHILD": @"1", @"MC_GUI_SUITES": suite, @"MC_GUI_KEEP": @"1",
+    // MC_GUI_SECOND_APP: a second app in the same world, whose suite
+    // leaves the end-of-suite check to this one (CheckWhatSuiteLeft).
+    NSMutableDictionary *all = [@{@"MC_GUI_CHILD": @"1", @"MC_GUI_SECOND_APP": @"1",
+                                  @"MC_GUI_SUITES": suite, @"MC_GUI_KEEP": @"1",
                                   @"MUTIBLE_DEFAULTS_SUITE": defaults, @"MC_GUI_RESULTS": @"",
                                   @"MC_GUI_SHUFFLE": @""} mutableCopy];
     [all addEntriesFromDictionary:env ?: @{}];

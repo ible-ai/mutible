@@ -160,6 +160,14 @@ MC_GUI_SUITE(language) {
         c = MCGuiController();
         tv = Text(c);
         GCHECK(c && tv);
+        // Only this suite's files in the window: the counts and a workspace
+        // search below are the window's, over every server its tabs start.
+        // A tab an earlier suite left open (indent_settings' .c file, saved
+        // and kept) got clangd once servers were on here: its two errors
+        // were counted (3 errors, not 1) and its answer to the workspace
+        // search came as a second one.
+        [c closeAllTabs:nil];
+        for (MCTab *t in [c valueForKey:@"tabs"]) GCHECK(!t.currentPath.length);
     });
 
     if (!python) {
@@ -219,6 +227,10 @@ MC_GUI_SUITE(language) {
             }
             GCHECK(hint.unnecessary && !hint.deprecated);
             GCHECK(dep.deprecated && !dep.unnecessary);
+            if (Session(c).problemErrors != 1 || Session(c).problemWarnings != 1)
+                for (MCProblem *p in Session(c).problemRows)
+                    if (!p.heading)
+                        MCGuiNote(@"listed: %@:%ld %@", p.path.lastPathComponent, (long)p.line, p.message);
             GCHECK(Session(c).problemErrors == 1 && Session(c).problemWarnings == 1);
             // "unused" (faded) has less ink than the same letters plain on
             // line 3 ("b = a" is not the same word, so compare with "unused"
