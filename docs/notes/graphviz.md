@@ -302,6 +302,9 @@ edit planner below.
   false, the download (a wrong checksum refused), a stand-in viz.js in the
   web view, ```dot blocks in Markdown, and a real dot when installed.
 
+The README's GIF is the `graphviz` demo scene, over `demo/pipeline.dot`
+(`docs/notes/demos.md`).
+
 ## Traps
 
 - viz.js throws before drawing on a page with no base address (above).
