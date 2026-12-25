@@ -221,7 +221,7 @@ MC_GUI_SUITE(window_restore) {
         MCGuiRunChild(@"_restore_writer", Folder(), ^(int status, NSString *out) {
             GCHECK(status == 0);
             GCHECK(![out containsString:@"FAIL"]);
-            if (status != 0 || [out containsString:@"FAIL"]) MCGuiNote(@"writer:\n%@", out);
+            if (status != 0 || [out containsString:@"FAIL"]) MCGuiNote(@"writer (status %d):\n%@", status, out);
             for (NSString *line in [out componentsSeparatedByString:@"\n"])   // the backups as it quit
                 if ([line containsString:@"backups of the folder"]) MCGuiNote(@"writer: %@", line);
             done();
