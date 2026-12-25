@@ -237,7 +237,7 @@ fi
 scripts/check-minos.sh Mutible.app
 # The Dock tile plug-in (the Dock icon's menu while mutible is not running)
 # is in the zip, and the app's signature covers it.
-unzip -l Mutible.zip | grep -q ' Mutible.app/Contents/PlugIns/MutibleDockTile.docktileplugin/Contents/MacOS/MutibleDockTile$' || {
+unzip -l Mutible.zip | grep ' Mutible.app/Contents/PlugIns/MutibleDockTile.docktileplugin/Contents/MacOS/MutibleDockTile$' >/dev/null || {
     echo "error: Mutible.zip lacks the Dock tile plug-in" >&2; exit 1; }
 codesign --verify --deep --strict Mutible.app
 SHA="$(shasum -a 256 Mutible.zip | awk '{print $1}')"
