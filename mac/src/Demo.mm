@@ -13,8 +13,8 @@
 //
 // While a scene plays, a background thread runs `screencapture -l` on the
 // window about ten times a second, plus any of the app's windows in front of
-// it (a popover, the color panel), and logs each frame's time and offsets to
-// manifest.txt. tools/makegif.m assembles the GIF from that.
+// it (a popover, the color panel, a menu), and logs each frame's time and
+// offsets to manifest.txt. tools/makegif.m assembles the GIF from that.
 //
 // Adding a scene: write a function that calls the builder methods on MCDemo
 // (see the scenes at the bottom) and add it to kScenes.
@@ -25,6 +25,8 @@
 #import "ChangeReviewPage.h"
 #import "EditorController.h"
 #import "GitPanel.h"
+#import "GraphvizDraw.h"
+#import "GraphvizPage.h"
 #import "Latex.h"
 #import "MarkdownSidePreview.h"
 #import "Terminal.h"
@@ -35,6 +37,8 @@
 #include <spawn.h>
 #include <sys/wait.h>
 #include <mach/mach_time.h>
+#include <objc/runtime.h>
+#include <unistd.h>
 
 #include "ProcessEnv.h"
 
@@ -248,6 +252,29 @@ static int WaitFor(pid_t pid) {
                                @(f.size.width), @(f.size.height)] atIndex:0];
     }
     [list addObjectsFromArray:extras];   // back to front after the main window
+    // A menu (a right click's) is a window AppKit does not list; the window
+    // server's list has it, in front of ours and of this process. Windows
+    // AppKit lists were dealt with above.
+    NSMutableArray *menus = [NSMutableArray array];
+    CFArrayRef info = CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenAboveWindow |
+                                                     kCGWindowListExcludeDesktopElements,
+                                                 (CGWindowID)w.windowNumber);
+    const CGFloat top = NSMaxY(NSScreen.screens.firstObject.frame);
+    for (NSDictionary *d in (__bridge NSArray *)info) {
+        if ([d[(id)kCGWindowOwnerPID] intValue] != getpid() ||
+            [d[(id)kCGWindowAlpha] doubleValue] <= 0 ||
+            [NSApp windowWithWindowNumber:[d[(id)kCGWindowNumber] integerValue]]) continue;
+        CGRect b;
+        if (!CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)d[(id)kCGWindowBounds], &b))
+            continue;
+        NSRect f = NSMakeRect(b.origin.x, top - NSMaxY(b), b.size.width, b.size.height);
+        if (!NSIntersectsRect(f, mf)) continue;
+        [menus insertObject:@[d[(id)kCGWindowNumber], @(f.origin.x - mf.origin.x),
+                              @(NSMaxY(mf) - NSMaxY(f)), @(f.size.width), @(f.size.height)]
+                    atIndex:0];
+    }
+    if (info) CFRelease(info);
+    [list addObjectsFromArray:menus];
     @synchronized(self) { _snapshot = list; }
 }
 
@@ -337,6 +364,16 @@ static int WaitFor(pid_t pid) {
 @end
 
 // --------------------------------------------------------------- the player
+
+// The mouse buttons the scene holds down. WebKit asks NSEvent which buttons
+// are down rather than reading the event, and a posted press is not the
+// hardware's: without this, a posted drag in a web view (the Graphviz
+// picture's) came with no button held, and the page let go of it.
+static NSUInteger gDemoButtons;
+static IMP gRealPressedMouseButtons;
+static NSUInteger DemoPressedMouseButtons(id self, SEL cmd) {
+    return gDemoButtons | ((NSUInteger (*)(id, SEL))gRealPressedMouseButtons)(self, cmd);
+}
 
 @class MCDemo;
 typedef void (^MCDone)(void);
@@ -551,7 +588,10 @@ static void After(double seconds, dispatch_block_t block) {
                                      context:nil
                                  eventNumber:_eventNumber
                                   clickCount:clicks
-                                    pressure:type == NSEventTypeLeftMouseDown ? 1 : 0];
+                                    pressure:type == NSEventTypeLeftMouseDown ||
+                                             type == NSEventTypeLeftMouseDragged ? 1 : 0];
+    if (type == NSEventTypeLeftMouseDown) gDemoButtons |= 1;
+    if (type == NSEventTypeLeftMouseUp) gDemoButtons &= ~1UL;
     [NSApp postEvent:e atStart:NO];
 }
 
@@ -585,6 +625,36 @@ static void After(double seconds, dispatch_block_t block) {
     }];
 }
 - (void)doubleClickAt:(MCWhere)where { [self clickAt:where count:2]; }
+
+// Press at `from`, move to `to` with the button held, and let go: a drag,
+// slow enough to watch.
+- (void)dragFrom:(MCWhere)from to:(MCWhere)to {
+    [self add:^(MCDemo *d, MCDone done) {
+        NSPoint a = from();
+        [d animatePointerTo:a then:^{
+            [d rippleAt:a];
+            [d postMouse:NSEventTypeLeftMouseDown at:a clicks:1];
+            NSPoint b = to();   // after the press, in case it moved anything
+            const int steps = 30;
+            for (int i = 1; i <= steps; i++) {
+                double t = (double)i / steps;
+                double e = t < 0.5 ? 2 * t * t : 1 - pow(-2 * t + 2, 2) / 2;
+                NSPoint p = NSMakePoint(a.x + (b.x - a.x) * e, a.y + (b.y - a.y) * e);
+                After(0.25 + i * 0.035, ^{
+                    d->_overlay.pointer = p;
+                    d->_overlay.needsDisplay = YES;
+                    [d postMouse:NSEventTypeLeftMouseDragged at:p clicks:1];
+                    if (i < steps) return;
+                    // Held over the target a moment, as a person checks it.
+                    After(0.45, ^{
+                        [d postMouse:NSEventTypeLeftMouseUp at:p clicks:1];
+                        After(0.3, done);
+                    });
+                });
+            }
+        }];
+    }];
+}
 
 // ---- the file tree
 
@@ -1509,6 +1579,221 @@ static void SceneAgents(MCDemo *d) {
     [d pause:3.4];
 }
 
+// ---- Graphviz
+
+// The picture beside the source (EditorController+PageSide.mm's), nil
+// while it is not on show.
+static MCGraphvizPage *SideGraph(MCDemo *m) {
+    MCGraphvizPage *p = [m.controller valueForKey:@"sideGraph"];
+    return p && !p.hidden && p.window ? p : nil;
+}
+
+static Dot::Target GraphNodeTarget(NSString *name) {
+    Dot::Target t;
+    t.kind = Dot::Target::Kind::Node;
+    t.name = name.UTF8String;
+    return t;
+}
+
+// Where each node of the side picture is, in window points, by its name:
+// read from the page by MeasureGraph, again after each edit (the layout
+// moves).
+static NSDictionary<NSString *, NSValue *> *gGraphNodes;
+// How many pictures the side page had put on show before the last edit.
+static NSUInteger gGraphShown;
+
+static void MeasureGraph(MCDemo *d) {
+    [d add:^(MCDemo *m, MCDone done) {
+        WKWebView *web = SideGraph(m).webView;
+        if (!web) [m fail:@"no Graphviz picture beside the source"];
+        NSString *js = @"const out = {};\n"
+            @"document.querySelectorAll('g.node').forEach(g => {\n"
+            @"  const t = g.querySelector(':scope > title');\n"
+            @"  const r = g.getBoundingClientRect();\n"
+            @"  if (t) out[t.textContent] = [r.left, r.top, r.width, r.height];\n"
+            @"});\n"
+            @"return out;";
+        [web callAsyncJavaScript:js arguments:@{} inFrame:nil inContentWorld:WKContentWorld.pageWorld
+               completionHandler:^(id result, NSError *error) {
+            if (![result isKindOfClass:NSDictionary.class])
+                [m fail:[NSString stringWithFormat:@"could not measure the picture: %@", error]];
+            NSMutableDictionary<NSString *, NSValue *> *rects = [NSMutableDictionary dictionary];
+            const double z = web.magnification;
+            for (NSString *name in (NSDictionary *)result) {
+                NSArray *r = result[name];
+                NSRect inWeb = NSMakeRect([r[0] doubleValue] * z, [r[1] doubleValue] * z,
+                                          [r[2] doubleValue] * z, [r[3] doubleValue] * z);
+                if (!web.isFlipped) inWeb.origin.y = NSHeight(web.bounds) - NSMaxY(inWeb);
+                rects[name] = [NSValue valueWithRect:[web convertRect:inWeb toView:nil]];
+            }
+            gGraphNodes = rects;
+            done();
+        }];
+    }];
+}
+
+static NSPoint GraphNode(MCDemo *d, NSString *name) {
+    NSValue *v = gGraphNodes[name];
+    if (!v) [d fail:[NSString stringWithFormat:@"no node %@ in the picture", name]];
+    return NSMakePoint(NSMidX(v.rectValue), NSMidY(v.rectValue));
+}
+
+// Before an edit: the count of pictures, so the wait after it sees the new one.
+static void GraphBeforeEdit(MCDemo *d) {
+    [d run:^(MCDemo *m) { gGraphShown = SideGraph(m).shown; }];
+}
+
+// The picture of a source holding `needle` is on show, matched to it.
+static void WaitForGraph(MCDemo *d, NSString *needle) {
+    [d waitFor:^BOOL(MCDemo *m) {
+        MCGraphvizPage *p = SideGraph(m);
+        return p && p.shown > gGraphShown && [p.drawnSource containsString:needle] &&
+               ![p matched].empty();
+    } timeout:15 recorded:YES];
+}
+
+// The style menu a right click on node `name` opens, kept while it is open.
+static NSMenu *gGraphMenu;
+
+static void PressMenuKey(MCDemo *m, unichar c, unsigned short code) {
+    NSString *k = [NSString stringWithCharacters:&c length:1];
+    [m postKey:k ignoring:k code:code flags:NSEventModifierFlagFunction | NSEventModifierFlagNumericPad];
+}
+
+// Down arrow until `menu` highlights `title`; NO when it does not get there.
+static void HighlightInMenu(MCDemo *m, NSMenu *menu, NSString *title, int tries, void (^then)(BOOL)) {
+    if ([menu.highlightedItem.title isEqualToString:title]) {
+        then(YES);
+        return;
+    }
+    if (tries >= 16) {
+        then(NO);
+        return;
+    }
+    PressMenuKey(m, NSDownArrowFunctionKey, 125);
+    After(0.3, ^{ HighlightInMenu(m, menu, title, tries + 1, then); });
+}
+
+// A right click on node `name`, then `item` > `choice` from its menu by the
+// keyboard, as a person reads down a menu.
+static void GraphStyleMenu(MCDemo *d, NSString *name, NSString *item, NSString *choice) {
+    [d add:^(MCDemo *m, MCDone done) {
+        NSPoint p = GraphNode(m, name);
+        [m animatePointerTo:p then:^{
+            [m rippleAt:p];
+            MCGraphvizPage *page = SideGraph(m);
+            // What the page does for a right click (pageMessage:'s "menu"),
+            // at the posted point: the page reads the real pointer's.
+            [page highlightTarget:GraphNodeTarget(name)];
+            NSMenu *menu = [page menuForTarget:GraphNodeTarget(name)];
+            gGraphMenu = menu;
+            NSPoint at = [page convertPoint:p fromView:nil];
+            // From a run loop timer, not a block on the main queue: the menu
+            // tracks in a run loop of its own, which serves the main queue
+            // (where the scene's next steps wait) only outside its blocks.
+            NSTimer *open = [NSTimer timerWithTimeInterval:0 repeats:NO block:^(NSTimer *t) {
+                (void)t;
+                [menu popUpMenuPositioningItem:nil atLocation:at inView:page];
+                gGraphMenu = nil;
+            }];
+            [[NSRunLoop mainRunLoop] addTimer:open forMode:NSRunLoopCommonModes];
+            After(1.0, done);
+        }];
+    }];
+    [d hidePointer];
+    [d add:^(MCDemo *m, MCDone done) {
+        NSMenu *menu = gGraphMenu;
+        if (!menu) [m fail:@"the style menu did not open"];
+        NSMenu *sub = [menu itemWithTitle:item].submenu;
+        if (!sub) [m fail:[NSString stringWithFormat:@"no %@ in the style menu", item]];
+        // Should the menu take no keys, the choice is made from it directly,
+        // so the scene still shows the edit.
+        void (^directly)(void) = ^{
+            fprintf(stderr, "mutible demo: the menu did not follow the keys; choosing from it directly\n");
+            [menu cancelTracking];
+            [sub performActionForItemAtIndex:[sub indexOfItemWithTitle:choice]];
+            done();
+        };
+        HighlightInMenu(m, menu, item, 0, ^(BOOL found) {
+            if (!found) { directly(); return; }
+            PressMenuKey(m, NSRightArrowFunctionKey, 124);
+            After(0.5, ^{
+                HighlightInMenu(m, sub, choice, 0, ^(BOOL there) {
+                    if (!there) { directly(); return; }
+                    After(0.4, ^{
+                        [m postKey:@"\r" ignoring:@"\r" code:36 flags:0];
+                        After(0.6, ^{
+                            if (gGraphMenu) directly();
+                            else done();
+                        });
+                    });
+                });
+            });
+        });
+    }];
+}
+
+// A .dot file as its picture, then beside its source, edited from the
+// picture: a label retyped, two nodes connected by a drag, and a fill
+// color from the right click's menu, the source following each time.
+static void SceneGraphviz(MCDemo *d) {
+    if (!MCGraphvizDotPath() && !MCGraphvizJsPath()) {
+        d.skipReason = @"Graphviz (dot) is not installed";
+        return;
+    }
+    [d pause:0.6];
+    [d label:@"A Graphviz file opens as its picture"];
+    [d clickFile:@"pipeline.dot"];
+    [d hidePointer];
+    [d waitFor:^BOOL(MCDemo *m) {
+        MCGraphvizPage *full = [[m ui:@"viewers"] valueForKey:@"graph"];
+        return full.shown > 0 && ![full matched].empty();
+    } timeout:20 recorded:NO];
+    [d pause:1.6];
+    [d label:@"Its source, with the picture beside it"];
+    [d key:@"cmd+b" caption:@"⌘B  Hide the file tree"];
+    [d pause:0.6];
+    [d key:@"shift+cmd+v" caption:@"⇧⌘V  The source"];
+    [d pause:0.8];
+    [d key:@"ctrl+cmd+v" caption:@"⌃⌘V  Picture to the side"];
+    [d waitFor:^BOOL(MCDemo *m) {
+        MCGraphvizPage *p = SideGraph(m);
+        return p && p.shown > 0 && ![p matched].empty();
+    } timeout:20 recorded:YES];
+    [d pause:1.2];
+    MeasureGraph(d);
+
+    [d label:@"Double-click a label in the picture to retype it"];
+    [d doubleClickAt:^NSPoint { return GraphNode(d, @"Review"); }];
+    [d hidePointer];
+    [d waitFor:^BOOL(MCDemo *m) { return SideGraph(m).field != nil; } timeout:10 recorded:YES];
+    [d pause:0.6];
+    GraphBeforeEdit(d);
+    [d type:@"Code review"];
+    [d pause:0.3];
+    [d key:@"return" caption:@"⏎  Apply"];
+    WaitForGraph(d, @"label=\"Code review\"");
+    [d poster];
+    [d pause:1.8];
+    MeasureGraph(d);
+
+    [d label:@"Drag from one node to another to connect them"];
+    GraphBeforeEdit(d);
+    [d dragFrom:^NSPoint { return GraphNode(d, @"Lint"); }
+             to:^NSPoint { return GraphNode(d, @"Review"); }];
+    [d hidePointer];
+    WaitForGraph(d, @"Lint -> Review");
+    [d pause:1.8];
+    MeasureGraph(d);
+
+    [d label:@"Right-click a node to style it"];
+    GraphBeforeEdit(d);
+    GraphStyleMenu(d, @"Release", @"Fill Color", @"gold");
+    WaitForGraph(d, @"fillcolor=gold");
+    [d label:@"Every edit went into the source"];
+    [d pause:2.6];
+}
+
 typedef void (*MCSceneBuilder)(MCDemo *d);
 static const struct { const char *name; MCSceneBuilder build; } kScenes[] = {
     {"tour", SceneTour},
@@ -1521,6 +1806,7 @@ static const struct { const char *name; MCSceneBuilder build; } kScenes[] = {
     {"links", SceneLinks},
     {"git", SceneGit},
     {"markdown", SceneMarkdown},
+    {"graphviz", SceneGraphviz},
     {"agents", SceneAgents},
 };
 
@@ -1548,6 +1834,8 @@ void MCDemoStart(EditorController *controller) {
         fprintf(stderr, "mutible demo: set MUTIBLE_DEMO_FRAMES to a folder\n");
         exit(2);
     }
+    Method pressed = class_getClassMethod(NSEvent.class, @selector(pressedMouseButtons));
+    gRealPressedMouseButtons = method_setImplementation(pressed, (IMP)DemoPressedMouseButtons);
     static MCDemo *demo;   // lives until the app quits
     demo = [[MCDemo alloc] initWithController:controller];
     build(demo);

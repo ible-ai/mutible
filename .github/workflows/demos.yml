@@ -33,7 +33,7 @@ jobs:
   mac:
     name: Record the macOS scenes
     runs-on: macos-latest
-    # A scene takes under a minute and there are eleven; the installs and
+    # A scene takes under a minute and there are twelve; the installs and
     # the build take about five.
     timeout-minutes: 45
     steps:
@@ -41,11 +41,12 @@ jobs:
 
       # What the scenes show: clangd comes with Xcode; basedpyright is the
       # Python server the README suggests, tectonic the LaTeX preview's
-      # engine, vim the vim scene's editor.
-      - name: Install the language server and tectonic
+      # engine, Graphviz's dot the graphviz scene's drawer, vim the vim
+      # scene's editor.
+      - name: Install the language server, tectonic, and Graphviz
         run: |
-          brew install basedpyright tectonic
-          command -v basedpyright-langserver tectonic vim
+          brew install basedpyright tectonic graphviz
+          command -v basedpyright-langserver tectonic dot vim
 
       # tectonic fetches its bundle on the first document; doing that here
       # keeps the download out of the latex scene's time limit.

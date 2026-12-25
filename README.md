@@ -53,13 +53,17 @@ Pressing <kbd>⌃&#96;</kbd> opens your own zsh, with your prompt, completion, a
 
 Pressing <kbd>⇧⌘B</kbd> opens a browser with tabs to the right of the editor, the terminal across the bottom under both. URLs printed in the terminal open there, and so do the local pages that Vite and Claude Code open. Bookmarks are .url files in a folder, and `mutible https://example.com` opens the browser in a window of its own.
 
-### Markdown and LaTeX, edited on the page
+### Markdown, LaTeX, and Graphviz, edited on the page
 
 ![Editing a quote by double clicking it in the Markdown page beside its source](docs/demos/markdown.gif)
 
 ![Editing a list entry by double clicking it in the typeset page](docs/demos/latex.gif)
 
 Markdown renders as GitHub renders it, with tables, task lists, footnotes, math, and Mermaid diagrams, beside its source or in its place. A .tex file is typeset by tectonic as you type and shown as its PDF. In either, double click a paragraph, a heading, a table cell, or an equation, and a small editor opens on the source behind it.
+
+![Retyping a node's label, connecting two nodes by dragging, and filling a node from its menu, in a Graphviz picture beside its source](docs/demos/graphviz.gif)
+
+A .dot file shows as its picture, and the picture edits the source: retype a label in place, add, connect, and delete nodes, and set styles, layout options, and hidden nodes from a right click.
 
 ### Everything else opens in place
 

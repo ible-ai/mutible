@@ -68,6 +68,7 @@ prepare_project() {
         commit "Add a small vector type for the LSP demo" vec
         commit "Add the app icon" images
         commit "Add a table of cities" data
+        commit "Draw the build pipeline" pipeline.dot
         # The git scene commits from the app, whose git has no global config.
         git config user.name "Mutible"
         git config user.email "demo@example.com"

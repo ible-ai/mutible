@@ -23,7 +23,7 @@ unasked: it puts windows on the screen. The GTK scenes are underscore suites
 in `linux/tests/gui/DemoSuite.cpp`, recorded with ffmpeg's x11grab on the
 harness's Xvfb and written to `docs/demos/linux/` (one palette a GIF).
 
-`scripts/demos.sh` builds `/private/tmp/mutible-demo` (a 7-commit copy of
+`scripts/demos.sh` builds `/private/tmp/mutible-demo` (an 8-commit copy of
 `demo/` with fixed dates and a local git identity, a fresh HOME, ZDOTDIR and
 CFFIXED_USER_HOME per scene with a short zsh prompt and a `.vimrc`,
 `tools/demo-settings.conf` (the grid terminal), two made-up Claude Code
@@ -61,6 +61,26 @@ it left unsaved never holds it on the quit question.
   kept Shift as held. On the runner a posted Cmd+P opened the command palette
   rather than Go to File, and Shift+Cmd+A never reached the menu (the agents
   scene falls back to the menu's action); neither has been seen by hand.
+- **The graphviz scene** (2026-12-24) edits `demo/pipeline.dot` from its
+  picture beside the source: a double-click on a label retyped, a drag
+  from Lint to Review (`dragFrom:to:`), and Fill Color > gold from the
+  right click's menu. It needs dot (the workflow installs Graphviz with
+  Homebrew; without dot or viz.js it skips, exit 3) and hides the file
+  tree (Command+B) so the picture fits beside the source at its own size;
+  keep the graph about 285 by 345 points, or it scrolls. Nodes are found
+  by asking the page for each `g.node`'s client rect (`MeasureGraph`,
+  again after each edit, as the layout moves). Three things only a web
+  view and a menu needed: WebKit takes the held buttons from `+[NSEvent
+  pressedMouseButtons]`, not the event, so a posted drag had no button
+  down and the page dropped it (`gDemoButtons`, swizzled in while a scene
+  plays); the page pops its menu at the real pointer, so the scene builds
+  the same menu (`menuForTarget:`) and pops it at the posted point; and
+  that menu is opened from a run loop timer, not a main-queue block, so
+  the scene's next steps (main-queue blocks) still run while it tracks,
+  and walked with posted arrow keys until `highlightedItem` is the one
+  wanted (else it is chosen directly, and the log says so). The recorder
+  also captures windows of the app that AppKit does not list (a menu's),
+  from the window server's list.
 
 ## Memory benchmark (`make membench-mac`, `make membench-linux`)
 

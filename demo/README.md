@@ -8,6 +8,7 @@ paper, a table of cities, and this page.
 - `sample.cpp` and `vec/`, for trying clangd
 - `paper/notes.tex`, typeset beside its source
 - `data/cities.csv`, which opens as a table
+- `pipeline.dot`, a Graphviz graph edited from its picture
 
 ## To do
 - [x] Draw the icon
