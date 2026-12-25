@@ -233,9 +233,9 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.6.47</string>
+	<string>1.6.48</string>
 	<key>CFBundleVersion</key>
-	<string>1.6.47</string>
+	<string>1.6.48</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>11.0</string>
 	<key>NSAppleEventsUsageDescription</key>
@@ -244,10 +244,10 @@
 	<string>Programs you run in mutible's terminal use the camera through mutible.</string>
 	<key>NSDesktopFolderUsageDescription</key>
 	<string>mutible shows and edits the files in the folders you open, and programs in its terminal work there.</string>
-	<key>NSDocumentsFolderUsageDescription</key>
-	<string>mutible shows and edits the files in the folders you open, and programs in its terminal work there.</string>
 	<key>NSDockTilePlugIn</key>
 	<string>MutibleDockTile.docktileplugin</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>mutible shows and edits the files in the folders you open, and programs in its terminal work there.</string>
 	<key>NSDownloadsFolderUsageDescription</key>
 	<string>mutible shows and edits the files in the folders you open, and programs in its terminal work there.</string>
 	<key>NSHighResolutionCapable</key>
