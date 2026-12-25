@@ -101,8 +101,11 @@ static NSString *const kPageScript =
     @"    texts.forEach(x => { const q = x.getBoundingClientRect(); l = Math.min(l, q.left); t = Math.min(t, q.top);\n"
     @"      r = Math.max(r, q.right); b = Math.max(b, q.bottom); });\n"
     @"    if (texts.length) {\n"
-    @"      const m = texts[0].getScreenCTM();\n"
-    @"      font = (parseFloat(texts[0].getAttribute('font-size')) || 14) * (m ? m.a : 1);\n"
+    // The drawn size against the SVG's own (getBBox): in CSS pixels, as
+    // the box is. The screen CTM counts the view's magnification too,
+    // which pageRectOf: applies again.
+    @"      const bb = texts[0].getBBox(), q = texts[0].getBoundingClientRect();\n"
+    @"      font = (parseFloat(texts[0].getAttribute('font-size')) || 14) * (bb.height > 0 ? q.height / bb.height : 1);\n"
     @"    } else {\n"
     @"      const q = (id ? e : box().querySelector('svg')).getBoundingClientRect();\n"
     @"      l = q.left; t = q.top; r = q.right; b = q.bottom;\n"

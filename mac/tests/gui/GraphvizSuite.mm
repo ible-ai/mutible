@@ -16,7 +16,9 @@
 // matched too.
 // Editing from the picture (GraphvizPage+Editing.mm), each change checked
 // against the core's own plan for it and undone as one named step: a
-// double-click on a label opens its field (two lines, Return applies); a
+// double-click on a label opens its field over it, as wide as its text
+// (the label's, then what is typed, a line at a time; zoomed in too, its
+// font the label's drawn size), two lines, Return applies; a
 // double-click on the canvas adds a node, drawn with its label field open;
 // a drag from a to b through the page's mouse handlers connects them (the
 // rubber band and the drop target marked on the way), and a drop on the
@@ -148,6 +150,58 @@ void Mouse(MCGraphvizPage *page, NSString *elementId, NSString *type, void (^don
         if (error) MCGuiNote(@"the %@: %@", type, error);
         done();
     }];
+}
+
+// The box of an element's label as drawn (its text), in the page's points,
+// as the label field is placed by it.
+NSRect gLabelBox;
+void LabelBox(MCGraphvizPage *page, NSString *elementId, void (^done)(void)) {
+    NSString *js = [NSString stringWithFormat:
+        @"(() => { const g = document.getElementById('%@'); const t = g && g.querySelector(':scope > text');"
+        @" if (!t) return null; const r = t.getBoundingClientRect(); const v = window.visualViewport;"
+        @" return [r.left, r.top, r.width, r.height, v ? v.offsetLeft : 0, v ? v.offsetTop : 0, v ? v.scale : 1]; })()",
+        elementId];
+    [page.webView evaluateJavaScript:js inFrame:nil inContentWorld:WKContentWorld.pageWorld
+                   completionHandler:^(id result, NSError *error) {
+        NSArray *r = [result isKindOfClass:NSArray.class] ? result : nil;
+        GCHECK(r.count == 7);
+        if (error) MCGuiNote(@"the label's box: %@", error);
+        if (r.count == 7) {
+            WKWebView *web = page.webView;
+            double scale = [r[6] doubleValue];
+            if (fabs(scale - 1) < 0.01) scale = web.magnification;
+            NSRect box = NSMakeRect(([r[0] doubleValue] - [r[4] doubleValue]) * scale,
+                                    ([r[1] doubleValue] - [r[5] doubleValue]) * scale,
+                                    [r[2] doubleValue] * scale, [r[3] doubleValue] * scale);
+            if (!web.isFlipped) box.origin.y = NSHeight(web.bounds) - NSMaxY(box);
+            gLabelBox = [page convertRect:box fromView:web];
+        }
+        done();
+    }];
+}
+
+// The widest line of the field's text, as its font draws it.
+CGFloat FieldTextWidth(NSTextView *f) {
+    CGFloat w = 0;
+    for (NSString *line in [f.string componentsSeparatedByString:@"\n"])
+        w = MAX(w, [line sizeWithAttributes:@{NSFontAttributeName: f.font}].width);
+    return w;
+}
+
+// The field over a label: centred on it, about as wide as its text (the
+// label's when it opens, never under a small minimum), not the page.
+void CheckFieldFits(MCGraphvizPage *page, NSString *what) {
+    NSTextView *f = page.field;
+    const NSRect fr = f.frame, label = gLabelBox;
+    const CGFloat text = FieldTextWidth(f);
+    MCGuiNote(@"%@: field %@, label %@, text %.1f, page %.0f wide, zoom %.2f, font %.1f", what,
+              NSStringFromRect(fr), NSStringFromRect(label), text, NSWidth(page.bounds),
+              page.pageZoom, f.font.pointSize);
+    GCHECK(NSWidth(fr) < NSWidth(page.bounds) / 2);
+    GCHECK(NSWidth(fr) >= text + 8);
+    GCHECK(NSWidth(fr) <= MAX(MAX(text, NSWidth(label)) + 40, 80));
+    GCHECK(fabs(NSMidX(fr) - NSMidX(label)) < 3);
+    GCHECK(fabs(NSMidY(fr) - NSMidY(label)) < NSHeight(fr) / 2 + 3);
 }
 
 // A drag from one node's middle to another's: press, two moves with the
@@ -410,6 +464,23 @@ MC_GUI_SUITE(graphviz) {
         MCGraphvizPage *page = FullPage(MCGuiController());
         return page.field && !page.fieldRenames && [page.field.string isEqualToString:@"a"];
     });
+    MCGuiAsync(@"a's label as drawn", 10, ^(MCGuiDone done) {
+        LabelBox(FullPage(MCGuiController()), @"node1", done);
+    });
+    MCGuiStep(@"the field fits the label, and grows with the text, a line at a time", ^{
+        MCGraphvizPage *page = FullPage(MCGuiController());
+        NSTextView *f = page.field;
+        CheckFieldFits(page, @"opened");
+        const CGFloat w0 = NSWidth(f.frame), h0 = NSHeight(f.frame);
+        [f insertText:@"Alpha beta gamma" replacementRange:NSMakeRange(0, f.string.length)];
+        CheckFieldFits(page, @"typed");
+        GCHECK(NSWidth(f.frame) > w0);
+        GCHECK(fabs(NSHeight(f.frame) - h0) < 1);
+        [f doCommandBySelector:@selector(insertNewlineIgnoringFieldEditor:)];
+        [f insertText:@"One" replacementRange:f.selectedRange];
+        CheckFieldFits(page, @"two lines");
+        GCHECK(NSHeight(f.frame) > h0 + f.font.pointSize * 0.8);
+    });
     MCGuiStep(@"two lines typed, Return applies them", ^{
         MCGraphvizPage *page = FullPage(MCGuiController());
         NSTextView *f = page.field;
@@ -438,6 +509,39 @@ MC_GUI_SUITE(graphviz) {
         GCHECK([c.sourceText isEqualToString:kSource]);
     });
     MCGuiWait(@"the picture of the text undone", 15, ^BOOL { return Drawn(FullPage(MCGuiController()), kSource); });
+
+    // Zoomed in, the field fits the label as it is drawn now.
+    MCGuiStep(@"the picture zoomed in", ^{
+        MCGraphvizPage *page = FullPage(MCGuiController());
+        [page pageZoomStep:1];
+        [page pageZoomStep:1];
+        [page pageZoomStep:1];
+        MCGuiNote(@"zoom %.2f", page.pageZoom);
+        GCHECK(page.pageZoom > 1.4);
+    });
+    MCGuiAsync(@"a double-click on a's label, zoomed", 10, ^(MCGuiDone done) {
+        Mouse(FullPage(MCGuiController()), @"node1", @"dblclick", done);
+    });
+    MCGuiWait(@"its field, zoomed", 5, ^BOOL {
+        MCGraphvizPage *page = FullPage(MCGuiController());
+        return page.field && [page.field.string isEqualToString:@"a"];
+    });
+    MCGuiAsync(@"a's label as drawn, zoomed", 10, ^(MCGuiDone done) {
+        LabelBox(FullPage(MCGuiController()), @"node1", done);
+    });
+    MCGuiStep(@"zoomed: the field fits the label, its text as large as the label's", ^{
+        MCGraphvizPage *page = FullPage(MCGuiController());
+        NSTextView *f = page.field;
+        CheckFieldFits(page, @"zoomed");
+        // dot's 14-point label, at CSS's 4/3 pixels a point, zoomed.
+        GCHECK(fabs(f.font.pointSize - 14 * 4.0 / 3 * page.pageZoom) < 2);
+        [f insertText:@"Alpha beta gamma" replacementRange:NSMakeRange(0, f.string.length)];
+        CheckFieldFits(page, @"zoomed, typed");
+        [page cancelField];
+        GCHECK(page.field == nil);
+        [page pageZoomStep:0];
+        GCHECK(fabs(page.pageZoom - 1) < 0.01);
+    });
 
     // A node added by a double-click on the canvas: the picture with it
     // drawn (the stand-in prints one with n1 now), its label field open.
