@@ -1,28 +1,27 @@
-// How a change goes from a branch to a release.
+// A change, from a branch to a release.
 digraph pipeline {
-    fontname="Helvetica"; labeljust=l; ranksep=0.25;
-    node [shape=box, style=rounded, height=0.4,
-          fontname="Helvetica", fontsize=12];
-    edge [fontname="Helvetica", fontsize=10];
+    fontname=Helvetica; labeljust=l;
+    ranksep=0.25;
+    node [shape=box, style=rounded,
+          height=0.4, fontsize=12,
+          fontname=Helvetica];
+    edge [fontname=Helvetica, fontsize=10];
 
-    subgraph cluster_build {
-        label="Build";
-        {rank=same; Checkout; Compile}
+    subgraph cluster_build { label=Build;
         Checkout [label="Check out"];
+        {rank=same; Checkout; Compile}
         Checkout -> Compile;
     }
-    subgraph cluster_test {
-        label="Test";
+    subgraph cluster_test { label=Test;
         Unit [label="Unit tests"];
         Lint;
         GUI [label="GUI tests"];
     }
-    subgraph cluster_ship {
-        label="Ship";
+    subgraph cluster_ship { label=Ship;
         Review [shape=diamond];
         Release [shape=doubleoctagon];
     }
     Compile -> {Unit Lint GUI};
     {Unit GUI} -> Review;
-    Review -> Release [label="approved"];
+    Review -> Release [label=approved];
 }

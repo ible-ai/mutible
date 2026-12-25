@@ -13,8 +13,8 @@
 //
 // While a scene plays, a background thread runs `screencapture -l` on the
 // window about ten times a second, plus any of the app's windows in front of
-// it (a popover, the color panel, a menu), and logs each frame's time and
-// offsets to manifest.txt. tools/makegif.m assembles the GIF from that.
+// it (a popover, the color panel), and logs each frame's time and offsets to
+// manifest.txt. tools/makegif.m assembles the GIF from that.
 //
 // Adding a scene: write a function that calls the builder methods on MCDemo
 // (see the scenes at the bottom) and add it to kScenes.
@@ -38,7 +38,6 @@
 #include <sys/wait.h>
 #include <mach/mach_time.h>
 #include <objc/runtime.h>
-#include <unistd.h>
 
 #include "ProcessEnv.h"
 
@@ -252,29 +251,6 @@ static int WaitFor(pid_t pid) {
                                @(f.size.width), @(f.size.height)] atIndex:0];
     }
     [list addObjectsFromArray:extras];   // back to front after the main window
-    // A menu (a right click's) is a window AppKit does not list; the window
-    // server's list has it, in front of ours and of this process. Windows
-    // AppKit lists were dealt with above.
-    NSMutableArray *menus = [NSMutableArray array];
-    CFArrayRef info = CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenAboveWindow |
-                                                     kCGWindowListExcludeDesktopElements,
-                                                 (CGWindowID)w.windowNumber);
-    const CGFloat top = NSMaxY(NSScreen.screens.firstObject.frame);
-    for (NSDictionary *d in (__bridge NSArray *)info) {
-        if ([d[(id)kCGWindowOwnerPID] intValue] != getpid() ||
-            [d[(id)kCGWindowAlpha] doubleValue] <= 0 ||
-            [NSApp windowWithWindowNumber:[d[(id)kCGWindowNumber] integerValue]]) continue;
-        CGRect b;
-        if (!CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)d[(id)kCGWindowBounds], &b))
-            continue;
-        NSRect f = NSMakeRect(b.origin.x, top - NSMaxY(b), b.size.width, b.size.height);
-        if (!NSIntersectsRect(f, mf)) continue;
-        [menus insertObject:@[d[(id)kCGWindowNumber], @(f.origin.x - mf.origin.x),
-                              @(NSMaxY(mf) - NSMaxY(f)), @(f.size.width), @(f.size.height)]
-                    atIndex:0];
-    }
-    if (info) CFRelease(info);
-    [list addObjectsFromArray:menus];
     @synchronized(self) { _snapshot = list; }
 }
 
@@ -1687,7 +1663,12 @@ static void GraphStyleMenu(MCDemo *d, NSString *name, NSString *item, NSString *
             [page highlightTarget:GraphNodeTarget(name)];
             NSMenu *menu = [page menuForTarget:GraphNodeTarget(name)];
             gGraphMenu = menu;
-            NSPoint at = [page convertPoint:p fromView:nil];
+            // The capture takes the menu in with the window and keeps only
+            // the window's part: the menu, and its submenu to the right,
+            // must fit inside it.
+            NSPoint corner = NSMakePoint(MIN(p.x, NSWidth(m.window.contentView.bounds) - menu.size.width - 130),
+                                         MAX(p.y, menu.size.height + 30));
+            NSPoint at = [page convertPoint:corner fromView:nil];
             // From a run loop timer, not a block on the main queue: the menu
             // tracks in a run loop of its own, which serves the main queue
             // (where the scene's next steps wait) only outside its blocks.
@@ -1788,7 +1769,8 @@ static void SceneGraphviz(MCDemo *d) {
 
     [d label:@"Right-click a node to style it"];
     GraphBeforeEdit(d);
-    GraphStyleMenu(d, @"Release", @"Fill Color", @"gold");
+    // A node near the top, so the menu opens downward inside the window.
+    GraphStyleMenu(d, @"Checkout", @"Fill Color", @"gold");
     WaitForGraph(d, @"fillcolor=gold");
     [d label:@"Every edit went into the source"];
     [d pause:2.6];
