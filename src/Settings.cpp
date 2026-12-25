@@ -1011,6 +1011,7 @@ const std::vector<Settings::KeyRule>& Settings::keyTable() {
                    return false;
                }
                return true;),
+        MC_KEY("graphviz.show-hidden", Word, false, return boolValue(v, s.graphvizShowHidden_, e);),
         MC_KEY("markdown.max-width", Word, false,
                const std::string w = lower(v);
                if (w == "off" || w == "none" || w == "false" || w == "0") {
@@ -2391,6 +2392,11 @@ const char* Settings::defaultFileText() {
 # Graphviz the page offers to download once (about 1.3 MB, checked against
 # its pinned checksum). dot or wasm uses only that one.
 # graphviz.engine = auto
+# Invisible nodes and edges (style=invis, which bend a layout without
+# showing) drawn ghosted on the picture, so they can be selected, connected
+# and deleted; the file is not changed. View > Show Hidden Nodes and Edges
+# flips it until mutible quits.
+# graphviz.show-hidden = false
 
 # Language servers, for completion, go to definition and error underlines
 # (macOS only for now). Mutible only talks to them, so install the ones you

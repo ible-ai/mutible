@@ -19,7 +19,8 @@ goes here first, with tests; the GUI only displays it.
   (the Markdown math batch), `MermaidDiagram` (```mermaid blocks for mmdc),
   `DotGraph` (a tolerant DOT parser with ranges, and the picture's objects
   matched to the source), `DotEdits` (edits to a graph's source, planned as
-  byte replacements), `GraphvizRender` (who draws a graph, the pinned
+  byte replacements, and the picture's style menu, label fields, option
+  menus, hidden nodes and rank groups), `GraphvizRender` (who draws a graph, the pinned
   viz.js, dot's complaints, the dark theme's SVG, ```dot blocks),
   `LatexDoc` (editable ranges of LaTeX source), `LatexScratch` (the
   preview's output folders and sibling records), `LatexLog` (tectonic's
@@ -349,7 +350,12 @@ goes here first, with tests; the GUI only displays it.
   `HtmlPage`, `CompareView`, `MarkdownSidePreview` (Markdown's page beside
   its source), `PageSidePane` (the split for a LaTeX, HTML or Graphviz page
   beside its source), `GraphvizPage` (a graph's picture, as a viewer and
-  beside its source) and `GraphvizDraw` (dot or the downloaded viz.js
+  beside its source; `GraphvizPage+Editing` edits the source from it: the
+  label field, adding, connecting, deleting, renaming, the style menu, its
+  keys; `GraphvizPage+Options` the Layout, Node Options and Edge Options
+  menus with their value field, hidden nodes and Show Hidden, and ranks;
+  `GraphvizPageIvars.h` the three files' ivars and the web view, field,
+  menu and value box classes) and `GraphvizDraw` (dot or the downloaded viz.js
   drawing SVG, the download, SVG to PDF).
 - `EditorMirror` (the split editor's group without the keyboard).
 - `Browser` (with `MCKeyboardWindow`), `BrowserReload` (the pane's pages
@@ -451,7 +457,9 @@ Test at Cursor), LineHistory (Show Line History's host), Markdown and
 MarkdownRender, LatexInputs (a LaTeX document's \input files, as its
 preview edits them), PageSide (Open Preview to the Side for LaTeX, HTML
 and Graphviz files, over `PageSidePane`), and Graphviz (a graph's picture
-and its source: the caret's target, a click's jump, Markdown's download). Rules, so it
+and its source: the caret's target, a click's jump, the picture's edits
+put into the tab's text, Edit > Graphviz from elsewhere, Markdown's
+download). Rules, so it
 stays warning-free:
 
 - `EditorController+Private.h` holds the class extension (ivars in its ivar

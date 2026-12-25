@@ -502,6 +502,245 @@ static void testDotEdits() {
         CHECK(!rename(base, dotEdge(0), "x").ok());
     }
 
+    GROUP("dot:edits-picture");
+    {
+        // Two strings to one edit, never inside a character.
+        std::vector<TextEdit> d = editsBetween("abcXdef", "abcYYdef");
+        CHECK(d.size() == 1 && d[0].begin == 3 && d[0].end == 4 && d[0].text == "YY");
+        CHECK(editsBetween("same", "same").empty());
+        CHECK(applyEdits("aaa", editsBetween("aaa", "aaaa")) == "aaaa");
+        d = editsBetween("x\xC3\xA9y", "x\xC3\xA8y");   // é to è: the whole character
+        CHECK(d.size() == 1 && d[0].begin == 1 && d[0].end == 3 && d[0].text == "\xC3\xA8");
+        // A node and the edge to it, one step.
+        Plan nf = addNodeFrom(base, "a");
+        CHECK(nf.ok() && nf.id == "n1" && nf.edits.size() == 1);
+        CHECK(dotAfter(base, nf) ==
+              "digraph G {\n    rankdir=LR;\n    a [label=\"A\"];\n    a -> b -> c [color=red];\n"
+              "    subgraph cluster_x { label=\"X\"; d; c -> d }\n    n1;\n    a -> n1;\n}\n");
+        CHECK(dotAfter(base, addNodeFrom(base, "d", "cluster_x"))
+                  .find("{ label=\"X\"; d; c -> d; n1; }\n    d -> n1;\n") != std::string::npos);
+        CHECK(!addNodeFrom(base, "zz").ok());
+        // A refusal in a chain refuses the lot.
+        CHECK(!chain(base, {[](const std::string &s) { return addNode(s, "q"); },
+                            [](const std::string &s) { return addNode(s, "q"); }}).ok());
+        // What a label field opens with.
+        const Graph g = parse("digraph { a [label=\"A\\nB\"]; b; c [label=\"\\N\"]; h [label=<<b>H</b>>];"
+                              " a -> b [label=e]; b -> c; subgraph cluster_k { label=K; c } }");
+        bool html = true;
+        CHECK(labelForEditing(g, dotNode("a"), &html) == "A\nB" && !html);
+        CHECK(labelForEditing(g, dotNode("b")) == "b");
+        CHECK(labelForEditing(g, dotNode("c")) == "c");
+        CHECK(labelForEditing(g, dotNode("h"), &html) == "<b>H</b>" && html);
+        CHECK(labelForEditing(g, dotEdge(0)) == "e" && labelForEditing(g, dotEdge(1)).empty());
+        CHECK(labelForEditing(g, dotCluster("cluster_k")) == "K");
+        // Unchanged writes nothing; a node's own name as its label too.
+        const std::string lab = "digraph {\n  a -> b\n}\n";
+        CHECK(editLabel(lab, dotNode("a"), "a").ok() && editLabel(lab, dotNode("a"), "a").edits.empty());
+        CHECK(dotAfter(lab, editLabel(lab, dotNode("a"), "Start\nhere")) ==
+              "digraph {\n  a -> b\n  a [label=\"Start\\nhere\"]\n}\n");
+        CHECK(dotAfter(lab, editLabel(lab, dotEdge(0), "go")) == "digraph {\n  a -> b [label=\"go\"]\n}\n");
+        // Style words.
+        CHECK(styleWith("", "filled", true) == "filled");
+        CHECK(styleWith("filled, dashed", "dotted", true) == "filled,dotted");
+        CHECK(styleWith("filled,dashed", "solid", true) == "filled");
+        CHECK(styleWith("filled,rounded", "filled", false) == "rounded");
+        CHECK(styleWith("setlinewidth(2),bold", "bold", false) == "setlinewidth(2)");
+        CHECK(styleHas("filled,dashed", "dashed") && !styleHas("filled,dashed", "solid") &&
+              styleHas("filled", "solid") && !styleHas("filled", "bold"));
+        const std::string st = "digraph {\n  a [style=filled]\n  a -> b\n}\n";
+        CHECK(dotAfter(st, toggleStyle(st, dotNode("a"), "rounded")) ==
+              "digraph {\n  a [style=\"filled,rounded\"]\n  a -> b\n}\n");
+        CHECK(dotAfter(st, toggleStyle(st, dotNode("a"), "filled")) == "digraph {\n  a\n  a -> b\n}\n");
+        CHECK(dotAfter(st, toggleStyle(st, dotEdge(0), "dashed")) ==
+              "digraph {\n  a [style=filled]\n  a -> b [style=dashed]\n}\n");
+        CHECK(toggleStyle(st, dotNode("b"), "solid").edits.empty());
+        // A fill color fills.
+        CHECK(dotAfter(lab, setFillColor(lab, dotNode("b"), "#FFCC00")) ==
+              "digraph {\n  a -> b\n  b [fillcolor=\"#FFCC00\", style=filled]\n}\n");
+        CHECK(dotAfter(st, setFillColor(st, dotNode("a"), "pink")) ==
+              "digraph {\n  a [style=filled, fillcolor=pink]\n  a -> b\n}\n");
+        // Remove Style takes what the menu writes and nothing else.
+        const std::string styled = "digraph {\n  a [shape=box, label=A, color=red, style=filled]\n"
+                                   "  a -> b [arrowhead=vee, label=x]\n}\n";
+        CHECK(dotAfter(styled, removeStyle(styled, dotNode("a"))) ==
+              "digraph {\n  a [label=A]\n  a -> b [arrowhead=vee, label=x]\n}\n");
+        CHECK(dotAfter(styled, removeStyle(styled, dotEdge(0))) ==
+              "digraph {\n  a [shape=box, label=A, color=red, style=filled]\n  a -> b [label=x]\n}\n");
+        CHECK(dotAfter(base, removeStyle(base, dotGraphTarget())).find("rankdir") == std::string::npos);
+        CHECK(!removeStyle(base, Target()).ok());
+        CHECK(styleAttributes(Target::Kind::Edge).size() == 3 && menuStyles(Target::Kind::Edge).size() == 4);
+        // The palette's names are Graphviz's, each once.
+        std::set<std::string> names;
+        for (const NamedColor &c : menuColors()) names.insert(c.name);
+        CHECK(names.size() == menuColors().size() && names.count("lightblue"));
+        CHECK(std::find(menuShapes().begin(), menuShapes().end(), "cylinder") != menuShapes().end());
+    }
+
+    GROUP("dot:edits-options");
+    {
+        const std::string b = "digraph G {\n    a -> b;\n    b -> c;\n    subgraph cluster_x { label=X; d; e }\n}\n";
+        // A layout option is a graph attribute at the body's top, and goes again.
+        const std::string ns = dotAfter(b, setOption(b, {dotGraphTarget()}, "nodesep", "0.5"));
+        CHECK(ns == "digraph G {\n    nodesep=0.5;\n    a -> b;\n    b -> c;\n    subgraph cluster_x { label=X; d; e }\n}\n");
+        CHECK(dotAfter(ns, setOption(ns, {dotGraphTarget()}, "nodesep", "")) == b);
+        // Numbers are checked; margin takes two, ranksep "equally".
+        Plan bad = setOption(b, {dotGraphTarget()}, "nodesep", "wide");
+        CHECK(!bad.ok() && bad.error == "nodesep takes a number, such as 0.5");
+        CHECK(!setOption(b, {dotGraphTarget()}, "ranksep", "-1").ok());
+        CHECK(dotAfter(b, setOption(b, {dotGraphTarget()}, "margin", "0.2,0.4")).find("margin=\"0.2,0.4\";") !=
+              std::string::npos);
+        CHECK(dotAfter(b, setOption(b, {dotGraphTarget()}, "ranksep", "1.2 equally"))
+                  .find("ranksep=\"1.2 equally\";") != std::string::npos);
+        const Option *pack = findOption(Target::Kind::Graph, "pack");
+        CHECK(pack && pack->custom && checkOptionValue(*pack, "true").empty() && !checkOptionValue(*pack, " ").empty());
+        // Several edges at once, one plan; Doesn't Affect Ranking writes false.
+        const Option *con = findOption(Target::Kind::Edge, "constraint");
+        CHECK(con && con->kind == Option::Kind::Toggle && con->title == "Doesn't Affect Ranking");
+        CHECK(optionIsOn(*con, "false") && !optionIsOn(*con, "") && !optionIsOn(*con, "true"));
+        const Option *conc = findOption(Target::Kind::Graph, "concentrate");
+        CHECK(conc && optionIsOn(*conc, "true") && optionIsOn(*conc, "yes") && !optionIsOn(*conc, "false"));
+        Plan both = setOption(b, {dotEdge(0), dotEdge(1)}, con->attr, con->on);
+        CHECK(both.ok() && both.edits.size() == 1);
+        CHECK(dotAfter(b, both) == "digraph G {\n    a -> b [constraint=false];\n    b -> c [constraint=false];\n"
+                                   "    subgraph cluster_x { label=X; d; e }\n}\n");
+        // lhead brings compound=true along, once.
+        const std::string lh = dotAfter(b, setOption(b, {dotEdge(0)}, "lhead", "cluster_x"));
+        CHECK(lh.find("    compound=true;\n    a -> b [lhead=cluster_x];") != std::string::npos);
+        CHECK(dotAfter(lh, setOption(lh, {dotEdge(1)}, "ltail", "cluster_x")).find("compound") ==
+              lh.find("compound"));
+        // A font with a space is quoted; a missing node refuses the lot.
+        CHECK(dotAfter(b, setOption(b, {dotNode("a"), dotNode("b")}, "fontname", "Helvetica Neue"))
+                  .find("a [fontname=\"Helvetica Neue\"]") != std::string::npos);
+        CHECK(!setOption(b, {dotNode("a"), dotNode("zz")}, "width", "1").ok());
+        CHECK(!setOption(b, {}, "width", "1").ok());
+        // Head and tail labels edit as labels do; emptied, they go.
+        CHECK(labelForEditing(parse(b), dotEdge(0), nullptr, "headlabel").empty());
+        const std::string hl = dotAfter(b, editLabel(b, dotEdge(0), "1..n", "headlabel"));
+        CHECK(hl.find("a -> b [headlabel=\"1..n\"];") != std::string::npos);
+        CHECK(labelForEditing(parse(hl), dotEdge(0), nullptr, "headlabel") == "1..n");
+        CHECK(dotAfter(hl, editLabel(hl, dotEdge(0), "", "headlabel")) == b);
+        // The menus' lists: every attribute once per kind, titles naming it.
+        for (Target::Kind k : {Target::Kind::Graph, Target::Kind::Node, Target::Kind::Edge}) {
+            std::set<std::string> attrs;
+            for (const Option &o : optionsFor(k)) {
+                attrs.insert(o.attr);
+                CHECK(!o.title.empty());
+                CHECK(o.kind != Option::Kind::Toggle || !o.on.empty());
+                CHECK(o.kind != Option::Kind::Number || !o.values.empty());
+            }
+            CHECK(attrs.size() == optionsFor(k).size());
+        }
+        for (const char *a : {"layout", "splines", "rankdir", "nodesep", "ranksep", "pack", "packmode", "concentrate",
+                              "newrank", "compound", "ordering", "overlap", "ratio", "margin", "fontname", "fontsize"})
+            CHECK(findOption(Target::Kind::Graph, a) != nullptr);
+        for (const char *a : {"width", "height", "fixedsize", "fontname", "fontsize", "fontcolor", "penwidth",
+                              "peripheries", "margin", "group"})
+            CHECK(findOption(Target::Kind::Node, a) != nullptr);
+        for (const char *a : {"constraint", "weight", "minlen", "dir", "arrowtail", "penwidth", "tailport",
+                              "headport", "headlabel", "taillabel", "lhead", "ltail"})
+            CHECK(findOption(Target::Kind::Edge, a) != nullptr);
+        CHECK(optionsFor(Target::Kind::Cluster).empty() && findOption(Target::Kind::Edge, "nodesep") == nullptr);
+        CHECK(optionTitle(*findOption(Target::Kind::Graph, "nodesep")) == "Node Spacing (nodesep)");
+        CHECK(optionTitle(*findOption(Target::Kind::Graph, "margin")) == "Margin");
+        CHECK(findOption(Target::Kind::Graph, "layout")->values.size() == 8);
+        // Several deleted as one step: edges last first, then nodes.
+        CHECK(dotAfter(b, deleteTargets(b, {dotNode("a"), dotEdge(1), dotEdge(0)})) ==
+              "digraph G {\n    b;\n    c;\n    subgraph cluster_x { label=X; d; e }\n}\n");
+        CHECK(!deleteTargets(b, {dotNode("a"), dotCluster("cluster_x")}).ok());
+        CHECK(!deleteTargets(b, {}).ok());
+        // onEach: one plan for all.
+        Plan styled = onEach(b, {dotNode("d"), dotNode("e")}, [](const std::string &s, const Target &t) {
+            return setStyleWord(s, t, "bold", true);
+        });
+        CHECK(dotAfter(b, styled).find("d [style=bold]; e [style=bold]") != std::string::npos);
+    }
+
+    GROUP("dot:edits-hidden");
+    {
+        const std::string b = "digraph G {\n    a -> b;\n    b -> c;\n    subgraph cluster_x { label=X; d; e }\n}\n";
+        // An invisible node: a point that takes no room, hidden1, ...
+        Plan inv = addInvisibleNode(b);
+        CHECK(inv.ok() && inv.id == "hidden1");
+        CHECK(dotAfter(b, inv).find("    hidden1 [style=invis, shape=point, width=0, height=0, label=\"\"];\n}") !=
+              std::string::npos);
+        CHECK(dotAfter(b, addInvisibleNode(b, "cluster_x")).find("e; hidden1 [style=invis") != std::string::npos);
+        const std::string two = dotAfter(b, inv);
+        CHECK(addInvisibleNode(two).id == "hidden2");
+        CHECK(invisibleNodeAttrs().size() == 5);
+        // Make Invisible and back, the other style words kept.
+        const std::string hid = dotAfter(b, setInvisible(b, {dotEdge(0), dotNode("a")}, true));
+        CHECK(hid == "digraph G {\n    a -> b [style=invis];\n    a [style=invis];\n    b -> c;\n"
+                     "    subgraph cluster_x { label=X; d; e }\n}\n");
+        const Graph hg = parse(hid);
+        CHECK(isInvisible(hg, dotEdge(0)) && isInvisible(hg, dotNode("a")) && !isInvisible(hg, dotNode("b")));
+        CHECK(dotAfter(hid, setInvisible(hid, {dotEdge(0)}, false)).find("a -> b;") != std::string::npos);
+        const std::string bf = "digraph { a [style=\"filled,dashed\"] }";
+        CHECK(dotAfter(bf, setInvisible(bf, {dotNode("a")}, true)) == "digraph { a [style=\"filled,invis\"] }");
+        CHECK(dotAfter("digraph { a [style=\"filled,invis\"] }",
+                       setInvisible("digraph { a [style=\"filled,invis\"] }", {dotNode("a")}, false)) ==
+              "digraph { a [style=filled] }");
+        // Shown: drawn dashed with the class, nothing else moved.
+        CHECK(withHiddenShown(hid) == "digraph G {\n    a -> b [style=dashed class=mchidden];\n"
+                                      "    a [style=dashed class=mchidden];\n    b -> c;\n"
+                                      "    subgraph cluster_x { label=X; d; e }\n}\n");
+        CHECK(withHiddenShown(b) == b);
+        const std::string d2 = "digraph { node [style=invis]; a; b [style=\"filled,invis\"]; "
+                               "subgraph cluster_q { style=invis; c } a -> b [label=\"style=invis\"] }";
+        CHECK(withHiddenShown(d2) == "digraph { node [style=dashed class=mchidden]; a; "
+                                     "b [style=\"filled,dashed\" class=mchidden]; subgraph cluster_q "
+                                     "{ style=dashed class=mchidden; c } a -> b [label=\"style=invis\"] }");
+        const Graph sg = parse(withHiddenShown(d2)), og = parse(d2);
+        CHECK(sg.errors.empty() && sg.nodes.size() == og.nodes.size() && sg.edges.size() == og.edges.size());
+        // An edge known by its number: an invisible duplicate left out of
+        // the picture does not shift the visible one.
+        const Graph dup = parse("digraph { a -> b [style=invis]; a -> b }");
+        SvgItem it;
+        it.kind = Target::Kind::Edge;
+        it.title = "a->b";
+        it.number = 2;
+        std::vector<Target> m = match(dup, {it});
+        CHECK(m.size() == 1 && m[0].kind == Target::Kind::Edge && m[0].edge == 1);
+        it.number = 0;
+        CHECK(match(dup, {it})[0].edge == 0);
+        it.number = 9;   // out of range: by title
+        CHECK(match(dup, {it})[0].edge == 0);
+    }
+
+    GROUP("dot:edits-rank");
+    {
+        const std::string b = "digraph G {\n    a -> b;\n    b -> c;\n    subgraph cluster_x { label=X; d; e }\n}\n";
+        CHECK(dotAfter(b, setRank(b, {"a", "c"}, "same")) ==
+              "digraph G {\n    a -> b;\n    b -> c;\n    subgraph cluster_x { label=X; d; e }\n"
+              "    {rank=same; a; c};\n}\n");
+        // In the cluster holding them all.
+        CHECK(dotAfter(b, setRank(b, {"d", "e"}, "same")).find("{ label=X; d; e; {rank=same; d; e}; }") !=
+              std::string::npos);
+        CHECK(!setRank(b, {"a"}, "same").ok() && !setRank(b, {"a", "zz"}, "same").ok());
+        CHECK(!setRank(b, {"a", "b"}, "middle").ok());
+        const std::string r = "digraph {\n    a -> b -> c -> d;\n    {rank=same; a; b}\n}\n";
+        Graph rg = parse(r);
+        CHECK(rankGroupOf(rg, "a") >= 0 && rankOf(rg, rankGroupOf(rg, "a")) == "same" && rankGroupOf(rg, "c") < 0);
+        // An existing group holding one of them takes the other.
+        CHECK(dotAfter(r, setRank(r, {"b", "c"}, "same")) == "digraph {\n    a -> b -> c -> d;\n    {rank=same; a; b; c;}\n}\n");
+        CHECK(!setRank(r, {"c"}, "same").ok() && setRank(r, {"a"}, "same").edits.empty());
+        // One rank group a node: min takes a out of the same group.
+        CHECK(dotAfter(r, setRank(r, {"a"}, "min")) ==
+              "digraph {\n    a -> b -> c -> d;\n    {rank=same; b}\n    {rank=min; a};\n}\n");
+        // Out of a group; one left with no node goes.
+        CHECK(dotAfter(r, removeFromRank(r, {"a"})) == "digraph {\n    a -> b -> c -> d;\n    {rank=same; b}\n}\n");
+        CHECK(dotAfter(r, removeFromRank(r, {"a", "b"})) == "digraph {\n    a -> b -> c -> d;\n}\n");
+        CHECK(removeFromRank(r, {"c"}).error == "c is in no rank group");
+        // A node only the group named, or one with attributes there, keeps its statement.
+        const std::string r1 = "digraph { a -> b; {rank=same; x [color=red]; y; a} }";
+        CHECK(dotAfter(r1, removeFromRank(r1, {"x", "y", "a"})) == "digraph { a -> b; x [color=red]; y }");
+        CHECK(dotAfter(r1, removeFromRank(r1, {"y"})) == "digraph { a -> b; {rank=same; x [color=red]; a}; y; }");
+        // An edge inside a group is the source's to change.
+        CHECK(!removeFromRank("digraph { {rank=same; a -> b} }", {"a"}).ok());
+        // A cluster's rank is not a rank group.
+        CHECK(rankGroupOf(parse("digraph { subgraph cluster_a { rank=same; p; q } }"), "p") < 0);
+        CHECK(menuRanks().size() == 4);
+    }
+
     GROUP("dot:round-trip");
     {
         // Every edit on every target of a richer graph re-parses without
@@ -612,6 +851,12 @@ static void testGraphvizRender() {
         CHECK(std::string(kVizJsSha256).size() == 64 && kVizJsBytes > 1000000);
         CHECK(std::string(kVizJsUrl).find(kVizJsVersion) != std::string::npos);
         CHECK(dotArguments() == std::vector<std::string>{"-Tsvg"});
+        CHECK(dotArguments("dot") == std::vector<std::string>{"-Tsvg"});
+        CHECK((dotArguments("neato") == std::vector<std::string>{"-Tsvg", "-Kneato"}));
+        CHECK(layoutEngine("digraph { layout=Neato; a }") == "neato");
+        CHECK(layoutEngine("digraph { graph [layout=\"circo\"] a }") == "circo");
+        CHECK(layoutEngine("digraph { layout=nonesuch }") == "dot" && layoutEngine("digraph { a }") == "dot");
+        CHECK(layoutEngine("digraph { subgraph s { layout=fdp } }") == "dot");
         const std::string k = key("digraph{a}", kDrawerDot);
         CHECK(k.size() == 40 && k == key("digraph{a}", kDrawerDot));
         CHECK(k != key("digraph{a}", kDrawerVizJs) && k != key("digraph{b}", kDrawerDot) &&
@@ -722,13 +967,15 @@ static void testDotFuzz() {
             "  subgraph cluster_x { label=\"X\"; d; c -> d }\n  c -> { e f } -> g\n}\n",
             "graph { a -- b; b -- c; \"q \\\" r\" -- a [w=1.5]; /* c */ # x\n}\n",
             "digraph { a; subgraph s { b } a -> subgraph s; \"a\" + \"b\" -> c }",
+            "digraph { node [style=invis]; a -> b [style=\"invis,bold\"]; {rank=same; a; b} "
+            "subgraph cluster_c { style=invis; {rank=min; c [color=red]; d} } }",
         };
         const std::string alphabet = "{}[]=;,:+-><\"\\/#*\n abcgdnoe0.";
         FuzzRng r(20261224);
         const int rounds = 1500 * kFuzzScale;
         int planned = 0;
         for (int i = 0; i < rounds; i++) {
-            std::string s = seeds[r.below(3)];
+            std::string s = seeds[r.below(4)];
             if (r.chance(2)) s = s.substr(0, r.below(s.size() + 1));
             else s = fuzzMutate(r, s, alphabet);
             Dot::Graph g = Dot::parse(s);
@@ -748,11 +995,26 @@ static void testDotFuzz() {
                 plans.push_back(Dot::setLabel(s, dotNode(n), "x"));
                 plans.push_back(Dot::deleteNode(s, n));
                 plans.push_back(Dot::rename(s, dotNode(n), "zz9"));
+                const std::string &m = g.nodes[r.below(g.nodes.size())].name;
+                plans.push_back(Dot::setRank(s, {n, m}, r.chance(2) ? "same" : "min"));
+                plans.push_back(Dot::removeFromRank(s, {n}));
+                plans.push_back(Dot::setInvisible(s, {dotNode(n)}, r.chance(2)));
+                plans.push_back(Dot::deleteTargets(s, {dotNode(n), dotNode(m)}));
+            }
+            {
+                const std::string shown = Dot::withHiddenShown(s);
+                const Dot::Graph sg = Dot::parse(shown);
+                // The copy keeps every node and edge, in order, whatever was parsed.
+                bool same = sg.nodes.size() == g.nodes.size() && sg.edges.size() == g.edges.size();
+                for (size_t k = 0; same && k < g.nodes.size(); k++) same = sg.nodes[k].name == g.nodes[k].name;
+                CHECK(same);
+                if (!same) { std::fprintf(stderr, "  withHiddenShown changed the graph of: %s\n", s.c_str()); break; }
             }
             if (!g.edges.empty()) {
                 const int e = (int)r.below(g.edges.size());
                 plans.push_back(Dot::setAttribute(s, dotEdge(e), "color", "red"));
                 plans.push_back(Dot::deleteEdge(s, e));
+                plans.push_back(Dot::setOption(s, {dotEdge(e)}, "lhead", "cluster_c"));
             }
             plans.push_back(Dot::addNode(s));
             plans.push_back(Dot::setLabel(s, dotGraphTarget(), "t"));

@@ -43,14 +43,20 @@ enum class Engine { Auto, Dot, Wasm };
 // or "" for none.
 std::string drawer(Engine engine, bool haveDot, bool haveVizJs);
 
-// dot's arguments after the program: the graph on stdin, SVG on stdout.
-std::vector<std::string> dotArguments();
+// The layout engine the graph asks for: its layout attribute when that
+// names one of Graphviz's (dot, neato, fdp, sfdp, circo, twopi, osage,
+// patchwork), else "dot". dot reads the attribute itself; it is passed to
+// both drawers anyway (dot's -K, viz.js's engine), so they always agree.
+std::string layoutEngine(const std::string &source);
+// dot's arguments after the program: the graph on stdin, SVG on stdout,
+// and -K<engine> for an engine other than dot.
+std::vector<std::string> dotArguments(const std::string &engine = "dot");
 // The seconds a dot run may take before it is stopped (a graph that lays
 // out forever must not hold up the next).
 extern const int kDotSeconds;
 
 // The body of the async function the web view runs for one graph, given
-// `source` (and `engine`, "dot"): it makes viz.js's instance once, renders
+// `source` (and `engine`, layoutEngine's): it makes viz.js's instance once, renders
 // SVG, and returns {ok, svg, errors}, errors one line each ("Error: ...",
 // "Warning: ...").
 std::string vizScript();

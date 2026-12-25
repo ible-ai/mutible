@@ -1,6 +1,7 @@
 // main.mm — application bootstrap and menu bar. Objective-C++.
 #import <Cocoa/Cocoa.h>
 #import "EditorController.h"
+#import "GraphvizPage.h"
 #import "SessionBrowser.h"
 #import "SessionLink.h"
 #import "SessionStore.h"
@@ -117,6 +118,9 @@ NSURL * (^MCDockFolderChooser)(void) = nil;
         // The shortcut hints' search box takes typing while they show,
         // before any command or view sees it (HintsSearchBox.h).
         if ([owner hintsPanelTakesKeyDown:e]) return nil;
+        // The Graphviz picture's own keys (Delete, Return, Tab, Esc on what
+        // is selected in it) while it has the keyboard (GraphvizPage.h).
+        if (MCGraphvizPageTakesKeyDown(e)) return nil;
         return MCKeymapHandleKeyDown(e) ? nil : e;
     }];
 
@@ -2057,6 +2061,26 @@ static void BuildMenu(void) {
     [markdownMenu addItemWithTitle:@"Toggle Bold" action:@selector(toggleBold:) keyEquivalent:@""];
     [markdownMenu addItemWithTitle:@"Toggle Italic" action:@selector(toggleItalic:)
                      keyEquivalent:@""];
+    // A Graphviz graph's picture (GraphvizPage.h), on what is selected in
+    // it. Their keys are the picture's own while it has the keyboard
+    // (Command+Return, F2 and Command+Delete are the registry's page keys;
+    // Return and Delete the picture's), so the editor keeps those keys.
+    NSMenu *graphvizMenu = MCAddSubmenu(editMenu, @"Graphviz");
+    [graphvizMenu addItemWithTitle:@"Add Node" action:@selector(graphvizAddNode:) keyEquivalent:@""];
+    [graphvizMenu addItemWithTitle:@"Edit Label" action:@selector(graphvizEditLabel:) keyEquivalent:@""];
+    [graphvizMenu addItemWithTitle:@"Rename Node…" action:@selector(graphvizRename:) keyEquivalent:@""];
+    [graphvizMenu addItemWithTitle:@"Delete Node or Edge" action:@selector(graphvizDelete:) keyEquivalent:@""];
+    [graphvizMenu addItemWithTitle:@"Show in Source" action:@selector(graphvizShowSelectionInSource:)
+                     keyEquivalent:@""];
+    [graphvizMenu addItem:[NSMenuItem separatorItem]];
+    [graphvizMenu addItemWithTitle:@"Add Invisible Node" action:@selector(graphvizAddInvisibleNode:)
+                     keyEquivalent:@""];
+    // "Make Visible" while what is selected is invisible.
+    [graphvizMenu addItemWithTitle:@"Make Invisible" action:@selector(graphvizToggleInvisible:)
+                     keyEquivalent:@""];
+    [graphvizMenu addItemWithTitle:@"Same Rank" action:@selector(graphvizSameRank:) keyEquivalent:@""];
+    [graphvizMenu addItemWithTitle:@"Remove from Same Rank" action:@selector(graphvizRemoveFromRank:)
+                     keyEquivalent:@""];
     editItem.submenu = editMenu;
 
     // View menu: the palette and the hints, the session in a browser, the
@@ -2217,6 +2241,10 @@ static void BuildMenu(void) {
     // resting on a line number shows it for that line either way. No key:
     // VS Code's git blame toggle has none.
     [viewMenu addItemWithTitle:@"Show Line History" action:@selector(toggleLineHistory:)
+                 keyEquivalent:@""];
+    // A Graphviz picture's invisible nodes and edges drawn ghosted, to
+    // select and connect (graphviz.show-hidden; GraphvizPage.h). No key.
+    [viewMenu addItemWithTitle:@"Show Hidden Nodes and Edges" action:@selector(toggleGraphvizHidden:)
                  keyEquivalent:@""];
     [viewMenu addItem:[NSMenuItem separatorItem]];
 

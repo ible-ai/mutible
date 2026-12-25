@@ -123,6 +123,11 @@ static inline NSString *FromU16(const std::u16string &u) {
 }
 
 // Link value marking a clickable color in the settings file.
+// `edit` as one undo step of its own when no group is open (an edit made
+// outside an event: a block on the main queue, a page's script message),
+// else as part of the open group (EditorController+Persistence.mm).
+BOOL MCUndoStepOfItsOwn(NSUndoManager *um, BOOL (^edit)(void));
+
 static NSString *const kColorLink = @"mutible-color";
 static NSString *const kOpacityLink = @"mutible-opacity";
 // On rendered Markdown: the 0-based source line a stretch of text came from.
@@ -1363,6 +1368,11 @@ NSDictionary *MCLineColumn(NSString *s, NSUInteger index, MCLineGutter *gutter);
 @interface EditorController (Graphviz)
 - (Dot::Target)graphvizTargetAtCaret;
 - (void)graphvizShowInSource:(Dot::Target)target;
+- (void)graphvizRevealInSource:(Dot::Target)target;
+- (void)graphvizWirePage:(MCGraphvizPage *)page;
+- (MCGraphvizPage *)graphvizPageOnShow;
+- (void)toggleGraphvizHidden:(id)sender;
+- (BOOL)validateGraphvizItem:(NSMenuItem *)item enabled:(BOOL *)enabled;
 - (BOOL)graphvizOpensAsPicture;
 - (void)downloadGraphvizForPreview;
 @end

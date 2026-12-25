@@ -440,6 +440,10 @@ static char kPdfOpensAtTop;
         _viewers.onGraphJump = ^(Dot::Target target) {
             [weakSelf graphvizShowInSource:target];
         };
+        // Editing from it: the tab's text, one undo step an edit.
+        _viewers.onGraphMade = ^(MCGraphvizPage *page) {
+            [weakSelf graphvizWirePage:page];
+        };
     }
     return _viewers;
 }

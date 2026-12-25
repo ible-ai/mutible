@@ -1,12 +1,13 @@
 // GraphvizRender.cpp — see GraphvizRender.h.
 #include "GraphvizRender.h"
+#include "DotGraph.h"
 #include "IdeLink.h"   // sha1, toHex
 #include <cctype>
 #include <cstdlib>
 
 namespace Graphviz {
 
-const int kVersion = 1;
+const int kVersion = 2;   // 2: the layout attribute picks the engine for viz.js too
 const int kDotSeconds = 20;
 
 const char *const kDrawerDot = "dot";
@@ -25,7 +26,20 @@ std::string drawer(Engine engine, bool haveDot, bool haveVizJs) {
     }
 }
 
-std::vector<std::string> dotArguments() { return {"-Tsvg"}; }
+std::string layoutEngine(const std::string &source) {
+    Dot::Target g;
+    g.kind = Dot::Target::Kind::Graph;
+    std::string e = Dot::parse(source).attribute(g, "layout").text;
+    for (char &c : e) c = (char)std::tolower((unsigned char)c);
+    for (const char *known : {"dot", "neato", "fdp", "sfdp", "circo", "twopi", "osage", "patchwork"})
+        if (e == known) return e;
+    return "dot";
+}
+
+std::vector<std::string> dotArguments(const std::string &engine) {
+    if (engine.empty() || engine == "dot") return {"-Tsvg"};
+    return {"-Tsvg", "-K" + engine};
+}
 
 std::string vizScript() {
     return

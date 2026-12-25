@@ -1844,6 +1844,27 @@ These may run in parallel.
   outline, the viz.js download, and ```dot blocks in the Markdown
   preview. linux/Makefile and meson.build do not build the three core
   files yet; add them with the port (`linux:build-lists`).
+  Editing from the picture (the Mac's second part, 2026-12-24,
+  `mac/src/GraphvizPage+Editing.mm`): a double-click on a label opens a
+  field over it (Return applies, Shift+Return a new line, Tab the next
+  node's, Esc cancels), a double-click on the canvas adds a node (in the
+  cluster whose box it is in), a drag from a node to another connects them
+  (to the canvas: a new node), Delete and F2 on the selection, and a right
+  click's style menu (shape, colors, style, arrowhead, direction,
+  background, Remove Style), each one undo step of the text. The plans are
+  the core's (`DotEdits`: `editLabel`, `labelForEditing`, `addNodeFrom`,
+  `chain`, `toggleStyle`, `setFillColor`, `removeStyle`, the menus'
+  lists; `dot:edits-picture`); the port needs the picture's events (the
+  page script's messages) and a GTK field and menu.
+  The third part (2026-12-24, `mac/src/GraphvizPage+Options.mm`): the
+  Layout, Node Options and Edge Options menus with presets and a value
+  field (`Dot::optionsFor`, `checkOptionValue`, `setOption`;
+  `dot:edits-options`), the layout engine passed to the drawer
+  (`Graphviz::layoutEngine`, `dotArguments(engine)`), invisible nodes and
+  Show Hidden (`addInvisibleNode`, `setInvisible`, `withHiddenShown`,
+  graphviz.show-hidden; `dot:edits-hidden`), several selected
+  (Ctrl-click), and Same Rank (`setRank`, `removeFromRank`;
+  `dot:edits-rank`).
 
 ## Reported by the owner
 

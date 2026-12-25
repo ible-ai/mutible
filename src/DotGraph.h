@@ -250,10 +250,14 @@ Graph parse(const std::string &src);
 // sorted by their edgeN id) and `match` names the model's object behind
 // each, by name for nodes and clusters and, for edges, the first edge not
 // yet matched whose ends and direction make that title: duplicates match in
-// the order they were made.
+// the order they were made. An edge whose group id gives its number (edgeN,
+// counting from 1 in the order Graphviz made them, invisible ones included
+// though it draws no group for them) is that edge when its title fits, so
+// an invisible edge left out of the picture does not shift its duplicates.
 struct SvgItem {
     Target::Kind kind = Target::Kind::None;   // Node, Edge or Cluster
     std::string title;
+    int number = 0;   // N of an edge's "edgeN" id, 0 when unknown
 };
 std::vector<Target> match(const Graph &g, const std::vector<SvgItem> &items);
 // Whether an SVG edge title names an edge from `tail` to `head`.

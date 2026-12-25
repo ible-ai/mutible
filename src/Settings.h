@@ -309,6 +309,11 @@ public:
     // downloaded; dot and wasm use only that one.
     enum class GraphvizEngine { Auto, Dot, Wasm };
     GraphvizEngine graphvizEngine() const { return graphvizEngine_; }
+    // graphviz.show-hidden: whether a Graphviz picture draws its invisible
+    // nodes and edges (style=invis), ghosted, so they can be selected and
+    // connected (off, the default; View > Show Hidden Nodes and Edges
+    // flips it for the running app). The file is never changed for it.
+    bool graphvizShowHidden() const { return graphvizShowHidden_; }
     // markdown.max-width: the longest line of a rendered Markdown page, in
     // points of text at 100% zoom (kDefaultMarkdownMaxWidth, about GitHub's
     // article width at the preview's 15-point body); it grows with the
@@ -781,6 +786,7 @@ private:
     bool mermaid_ = true;
     bool graphvizPreview_ = true;
     GraphvizEngine graphvizEngine_ = GraphvizEngine::Auto;
+    bool graphvizShowHidden_ = false;
     int markdownMaxWidth_ = kDefaultMarkdownMaxWidth;
     bool ideLink_ = false;
     bool conversationSandbox_ = false;
