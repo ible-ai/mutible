@@ -321,7 +321,8 @@ NSString *MCGraphvizMissingNote(NSString **linkText) {
             return;
         }
         [me->_web callAsyncJavaScript:NSFromStd(Graphviz::vizScript())
-                            arguments:@{@"source": source, @"engine": @"dot"}
+                            arguments:@{@"source": source,
+                                        @"engine": NSFromStd(Graphviz::layoutEngine(source.UTF8String ?: ""))}
                               inFrame:nil
                        inContentWorld:WKContentWorld.pageWorld
                     completionHandler:^(id result, NSError *jsError) {
@@ -404,7 +405,7 @@ static NSString *MCRunDot(NSString *dot, NSString *source, NSString **errors) {
     NSString *in = [dir stringByAppendingPathComponent:@"graph.gv"];
     [source writeToFile:in atomically:NO encoding:NSUTF8StringEncoding error:nil];
     std::vector<std::string> args = {dot.fileSystemRepresentation};
-    for (const std::string &a : Graphviz::dotArguments()) args.push_back(a);
+    for (const std::string &a : Graphviz::dotArguments(Graphviz::layoutEngine(source.UTF8String ?: ""))) args.push_back(a);
     std::vector<char *> argv;
     for (std::string &a : args) argv.push_back(&a[0]);
     argv.push_back(nullptr);

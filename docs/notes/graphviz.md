@@ -68,11 +68,38 @@ edit planner below.
     nothing else); the menu's lists (`menuShapes`, `menuStyles`,
     `menuArrowheads`, `menuDirections`, `menuColors` with sRGB for the
     swatches).
+  - Part three (2026-12-24, the owner's ask after trying part two):
+    `onEach`/`deleteTargets` (several selected, one plan; edges deleted
+    last first so the others keep their numbers); the option menus'
+    table, `optionsFor(kind)` of `Option {attr, title, kind (Choice,
+    Number, Toggle, Text, Color, Compass, Cluster, Label), values,
+    custom, on}`, with `findOption`, `optionTitle` ("Node Spacing
+    (nodesep)"), `optionIsOn` (constraint's toggle is on for false),
+    `checkOptionValue` (numbers only, margin's two, ranksep's "equally")
+    and `setOption` (empty removes; lhead/ltail add compound=true);
+    `labelForEditing`/`editLabel`/`setLabel` take another label attribute
+    (headlabel, taillabel; emptied, removed); `setStyleWord`; hidden
+    nodes: `invisibleNodeAttrs` (style=invis, shape=point, width=0,
+    height=0, label=""), `addInvisibleNode` (hidden1, ...), `isInvisible`,
+    `setInvisible`, and `withHiddenShown` (the copy drawn while hidden
+    ones show: each style holding invis made dashed with
+    `class=mchidden`, nothing moved, so `match` still pairs it with the
+    real source); ranks: `rankOf` (a non-cluster subgraph's rank),
+    `rankGroupOf`, `menuRanks`, `setRank` (same: the group holding any of
+    them, else a new `{rank=same; a; b}` in the innermost cluster holding
+    them all; min/max/source/sink likewise per body; each node leaves its
+    other groups) and `removeFromRank` (empty groups go; a node the group
+    alone named, or one with attributes there, keeps its statement after
+    it). `SvgItem::number` (an edge's N from its `edgeN` id) makes
+    `match` exact: Graphviz numbers invisible edges but draws no group
+    for them, which shifted a visible duplicate before.
 - **`GraphvizRender.{h,cpp}`** (namespace `Graphviz`): the pinned viz.js
   (`kVizJsVersion` 3.32.0, `kVizJsUrl`, `kVizJsSha256`, `kVizJsBytes`,
   `kVizGraphvizVersion` 16.1.3), `drawer(engine, haveDot, haveVizJs)`,
-  `dotArguments()` (`-Tsvg`, the source on stdin), `vizScript()` (the
-  async body run in the web view), `key()` (the cache key: version,
+  `layoutEngine(source)` (the graph's layout attribute when it names an
+  engine, else dot), `dotArguments(engine)` (`-Tsvg`, and `-K<engine>`
+  for another, the source on stdin), `vizScript()` (the async body run
+  in the web view, given the same engine), `key()` (the cache key: version,
   drawer, theme, source), `problemFrom()` (dot's or viz.js's words to a
   line and a message: "Error: <stdin>: syntax error in line 3 near '--'"
   becomes line 3, "syntax error near '--'"), `themed()` (the white sheet
@@ -122,7 +149,7 @@ edit planner below.
   after typing stops, the caret followed after 0.1 s).
   EditorController+Graphviz.mm holds the controller's side:
   `graphvizTargetAtCaret` (an edge's whole stretch selected is that edge,
-  not its tail node), `graphvizShowInSource:` (Command-click: selects
+  not its tail node), `graphvizShowInSource:` (Option-click: selects
   `selectionFor(target)` with the keyboard, leaving the full picture
   first) and `graphvizRevealInSource:` (a plain click beside the source:
   the same selection, the picture keeping the keyboard).
@@ -134,10 +161,17 @@ edit planner below.
   following then outlines the same thing), the caret beside the source
   selects, and every edit acts on it. Part one's side click gave the
   source the keyboard; now the picture keeps it so Delete, F2 and Return
-  act on what was clicked (Command-click still gives the source the
-  keyboard).
+  act on what was clicked (Option-click gives the source the keyboard).
+  Since part three the selection can hold several: `_hlTarget` is the
+  one clicked last and `_extra` the rest (Command- or Shift-click,
+  `toggleSelected:`); `highlightTarget:` (the caret, a plain click)
+  makes it one again, and `apply:…keepAll:` keeps all of it across the
+  redraw. A right click on something unselected selects it alone, on
+  something selected keeps the selection (Finder's rule), and the menu's
+  actions take `actingOn:` the target: everything selected of its kind.
 - **The mouse** reaches the page as messages from the page script
-  (`pageMessage:`): `click` (with `meta`), `dblclick` (an object, or the
+  (`pageMessage:`): `click` (with `add` for Command or Shift and `jump`
+  for Option), `dblclick` (an object, or the
   canvas with the cluster whose box holds the point; a cluster's own
   double-click counts only on its label's text), `connect` (from, to, or
   to nothing and the cluster under the drop), `menu` and `scroll`. The
@@ -153,7 +187,10 @@ edit planner below.
   follows the pointer, and the node under it is outlined dashed
   (`mc-drop`). A drop on a node adds `tail -> head`; on the canvas,
   `addNodeFrom` (the new node's label field then opens); on the same node,
-  nothing. The click that follows the release is swallowed. Esc lets go.
+  nothing. The click that follows the release is swallowed (only that
+  one: the flag is cleared by a timer of 0, as the click comes in the
+  same task as the mouseup; a flag left set swallowed the checks' next
+  synthetic click, which has no mousedown). Esc lets go.
 - **Every edit** is planned on the source the picture was drawn from,
   which must be the buffer now (`currentSource`); otherwise the picture is
   drawn again and the edit refused with a status note, never planned on
@@ -166,7 +203,9 @@ edit planner below.
   `replaceRanges:withStrings:actionName:` beside the source (so the
   highlighter, folds, the server, the session host and backups see an
   edit as typing) and `setViewerText:actionName:reshow:` (the CSV
-  viewer's path) on the full picture. Undo names: Edit Label, Add Node,
+  viewer's path) on the full picture, each inside `MCUndoStepOfItsOwn`
+  (a drag's or a click's edit is a script message, outside any event).
+  Undo names: Edit Label, Add Node,
   Connect, Delete, Rename, Style, Remove Style.
 - **Command+Z with the picture's keyboard** goes to the tab's undo manager
   (`MCGraphvizWebView undo:`, which also draws the picture from the buffer
@@ -197,7 +236,40 @@ edit planner below.
   for the graph, or inside a cluster's box for that cluster) is built
   from the core's lists with the current values checked; a color is a
   Graphviz name, or Other… (the shared color panel, not continuous, its
-  color written as #RRGGBB when let go).
+  color written as #RRGGBB when let go). The menu is an `MCGraphvizMenu`
+  carrying its target; actions read it from their item (`targetOf:`,
+  walking up to the root menu), never from a page-wide variable, which
+  building a second menu overwrote (the first CI run's style steps acted
+  on the graph).
+
+## Options, hidden nodes and ranks (`GraphvizPage+Options.mm`)
+
+- **The option submenus** come from `Dot::optionsFor`: Layout on the
+  canvas, Node Options and Edge Options. A toggle is a checked item; a
+  label (headlabel, taillabel) opens the label field with that attribute
+  (`openFieldFor:rename:attr:`); the rest are submenus of presets (a
+  cluster's names for lhead and ltail, the graph's groups for group),
+  Custom… when the option takes any value, and Default (removes it,
+  enabled when set). Undo steps are named by the option's title.
+- **The value field** is an `MCGraphvizValueBox` over the page at the
+  right click (`_menuPoint`), not an NSPopover: a popover is a window of
+  its own, which the GUI harness counts as reaching the screen. Return
+  applies (`checkOptionValue` first: a refusal beeps, says why and keeps
+  the box), Esc cancels, leaving it cancels, and it gives the keyboard
+  back to the picture as the label field does.
+- **Show Hidden Nodes and Edges** is graphviz.show-hidden, flipped for
+  the running app by View's item, the canvas menu or the palette
+  (`MCGraphvizShowsHidden`, word wrap's pattern: a setting changed since
+  wins again), posting `MCGraphvizHiddenDidChangeNotification`, on which
+  every page draws again. `draw` gives the drawer
+  `Dot::withHiddenShown(source)` (`drawnInput`), and keeps `drawnSource`
+  the real source, which edits are planned on and the SVG is matched to.
+  The page ghosts `g.mchidden` (opacity, dashed in `--mc-dim`, the
+  theme's text color) and rings a hidden node (`circle.mc-ring`, at
+  least 7 units) so a zero-width point can be clicked and dragged from.
+- **Add Invisible Node** says, while hidden ones do not show, that View
+  > Show Hidden Nodes and Edges shows it. "Where clicked" is the cluster
+  clicked in: the layout engine places nodes, so a point cannot be kept.
 - **Zoom**: `MCGraphvizPage pageZoomStep:` (the web view's magnification
   by `MCZoomStep`); PageZoom's `PageViewFor` takes any view answering
   `pageZoomStep:`, and `zoomPage:` sends it.
@@ -215,12 +287,18 @@ edit planner below.
 - GUI suite `graphviz` (mac/tests/gui/GraphvizSuite.mm): a stand-in dot
   (`MUTIBLE_DOT`) printing a known SVG, the picture matched and themed,
   the error line with the picture kept, the side preview's click and
-  caret, the full page's Command-click, editing from the picture (a label
+  caret, the full page's Option-click, editing from the picture (a label
   by double-click with two lines, a node added on the canvas with its
   field opening once drawn, a drag connecting two nodes and a drop on the
   canvas, Delete through the key monitor, F2 with a name in use refused,
   the style menu, the selection kept across the redraw, the side page's
-  edit as the text view's step, each undone by name), graphviz.preview =
+  edit as the text view's step, each undone by name), the options (Layout
+  > Engine writing layout= and dot run with -K, Custom…'s value field
+  refusing a word, applying with Return, cancelling with Esc), Add
+  Invisible Node, Show Hidden (the copy drawn, the file unchanged, the
+  hidden node ringed, clicked and dragged from), Make Invisible on an
+  edge, a Shift-click selection of two outlined and Same Rank on them,
+  graphviz.preview =
   false, the download (a wrong checksum refused), a stand-in viz.js in the
   web view, ```dot blocks in Markdown, and a real dot when installed.
 
@@ -245,3 +323,22 @@ edit planner below.
   source draws nothing new.
 - A GUI step is one undo group: make each edit in its own step and undo
   in another.
+- A menu's actions must carry their own target (`MCGraphvizMenu`): a
+  page-wide "menu target" is overwritten by the next menu built, which a
+  check (or a submenu built late) does.
+- The drag's swallowed click: a flag only the next mousedown cleared
+  stayed set when no click followed (synthetic events), and swallowed the
+  next click. It is cleared by a 0 timer after the mouseup.
+- `menuForTarget:` reads `drawnSource`: right after an edit, before the
+  picture of the new text is drawn, it shows the old state. Check a
+  menu's state after waiting for the redraw.
+- An NSPopover is a window: the GUI harness fails on it. Fields over the
+  picture are subviews.
+- An edit registered outside an event (the page's script messages, a
+  menu item a check performs) opens the group NSUndoManager makes by
+  event, and nothing closes it until an undo: the next edits joined it and
+  one Command+Z took several back. `graphvizApplyRanges:` makes each edit
+  a step of its own (`MCUndoStepOfItsOwn`). The suite's `TogglePreview`
+  wraps the source-to-picture switch for the same reason: leaving the
+  source writes the text view's text into the buffer as an undo step
+  (`endTextSessionOfTab:`), which in the app is the menu event's.

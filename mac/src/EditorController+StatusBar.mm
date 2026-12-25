@@ -960,8 +960,10 @@ static std::vector<HintsSearch::Field> MCHintsFields(const MCHintEntry &e) {
         [self appendHintsRow:s key:[self hk:@"markdown.showPreview"] label:@"Picture or source"
                         key2:[self hk:@"markdown.showPreviewToSide"] label2:@"Picture to the side"
                        state:[self pageSideShowing] ? @"side" : self.previewMode ? @"picture" : @"source"];
-        [self appendHintsRow:s key:@"\u2318-click" label:@"Picture to its source"
+        [self appendHintsRow:s key:@"\u2325-click" label:@"Picture to its source"
                         key2:@"drag" label2:@"Connect two nodes" state:nil];
+        [self appendHintsRow:s key:@"\u2318-click" label:@"Add to the selection"
+                        key2:@"right-click" label2:@"Style, layout, ranks" state:nil];
         // Editing from the picture, while it has the keyboard (page keys).
         [self appendHintsRow:s key:[self hk:@"mutible.graphviz.addNode"] label:@"Add node (picture)"
                         key2:[self hk:@"mutible.graphviz.rename"] label2:@"Rename node (picture)" state:nil];

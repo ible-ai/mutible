@@ -106,6 +106,9 @@ NSImage *Swatch(NSColor *c) {
 
 @end
 
+@implementation MCGraphvizMenu
+@end
+
 @implementation MCGraphvizField
 - (BOOL)resignFirstResponder {
     const BOOL ok = [super resignFirstResponder];
@@ -174,6 +177,14 @@ BOOL MCGraphvizPageTakesKeyDown(NSEvent *event) {
 // One undo step: the plan made on `src`, the picture drawn from the result
 // with `keep` selected.
 - (BOOL)apply:(const Dot::Plan &)plan to:(const std::string &)src name:(NSString *)name keep:(Dot::Target)keep {
+    std::vector<Dot::Target> all;
+    if (keep.kind != Dot::Target::Kind::None) all.push_back(keep);
+    return [self apply:plan to:src name:name keepAll:all];
+}
+
+- (BOOL)apply:(const Dot::Plan &)plan to:(const std::string &)src name:(NSString *)name
+      keepAll:(const std::vector<Dot::Target> &)keepAll {
+    const Dot::Target keep = keepAll.empty() ? Dot::Target() : keepAll.back();
     if (!plan.ok()) {
         [self refuse:plan.error];
         return NO;
@@ -191,10 +202,26 @@ BOOL MCGraphvizPageTakesKeyDown(NSEvent *event) {
         NSBeep();
         return NO;
     }
-    _hlTarget = keep;
+    [self setSelectedTargets:keepAll];
     [self showSource:after];
     if (self.onSelect) self.onSelect(keep);
     return YES;
+}
+
+- (Dot::Target)targetOf:(id)sender {
+    NSMenu *m = [sender isKindOfClass:NSMenuItem.class] ? ((NSMenuItem *)sender).menu : nil;
+    while (m && ![m isKindOfClass:MCGraphvizMenu.class]) m = m.supermenu;
+    if (m) return ((MCGraphvizMenu *)m).target;
+    return _hlTarget;
+}
+
+- (std::vector<Dot::Target>)actingOn:(Dot::Target)t {
+    const std::vector<Dot::Target> sel = self.selectedTargets;
+    if (std::find(sel.begin(), sel.end(), t) == sel.end()) return {t};
+    std::vector<Dot::Target> out;
+    for (const Dot::Target &s : sel)
+        if (s.kind == t.kind) out.push_back(s);
+    return out;
 }
 
 - (void)selectTarget:(Dot::Target)t {
@@ -214,8 +241,12 @@ BOOL MCGraphvizPageTakesKeyDown(NSEvent *event) {
     }
     const Dot::Target t = [self targetForElement:str(@"id")];
     if ([type isEqualToString:@"click"]) {
-        if ([m[@"meta"] boolValue]) {
+        if ([m[@"jump"] boolValue]) {   // Option-click
             if (t.kind != Dot::Target::Kind::None && self.onJump) self.onJump(t);
+            return;
+        }
+        if ([m[@"add"] boolValue]) {    // Command- or Shift-click
+            [self toggleSelected:t];
             return;
         }
         [self selectTarget:t];
@@ -238,9 +269,14 @@ BOOL MCGraphvizPageTakesKeyDown(NSEvent *event) {
               cluster:in.kind == Dot::Target::Kind::Cluster ? NSFromStd(in.name) : nil];
     } else if ([type isEqualToString:@"menu"]) {
         const Dot::Target what = t.kind == Dot::Target::Kind::None ? GraphTarget() : t;
-        if (t.kind != Dot::Target::Kind::None) [self selectTarget:t];
+        // As in Finder: a right click on something selected keeps the
+        // selection, on anything else selects it alone.
+        const std::vector<Dot::Target> sel = self.selectedTargets;
+        if (t.kind != Dot::Target::Kind::None && std::find(sel.begin(), sel.end(), t) == sel.end())
+            [self selectTarget:t];
         NSMenu *menu = [self menuForTarget:what];
         NSPoint at = [self convertPoint:[self.window mouseLocationOutsideOfEventStream] fromView:nil];
+        _menuPoint = at;
         if (self.window) [menu popUpMenuPositioningItem:nil atLocation:at inView:self];
     }
 }
@@ -282,6 +318,7 @@ BOOL MCGraphvizPageTakesKeyDown(NSEvent *event) {
     [self apply:plan to:src name:@"Connect" keep:keep];
 }
 
+// The target, with the rest of the selection when it is among it.
 - (void)deleteTarget:(Dot::Target)t {
     if (t.kind == Dot::Target::Kind::None) {
         NSBeep();
@@ -289,7 +326,10 @@ BOOL MCGraphvizPageTakesKeyDown(NSEvent *event) {
     }
     std::string src;
     if (![self source:&src]) return;
-    [self apply:Dot::deleteTarget(src, t) to:src name:@"Delete" keep:Dot::Target()];
+    const std::vector<Dot::Target> sel = self.selectedTargets;
+    std::vector<Dot::Target> all = {t};
+    if (std::find(sel.begin(), sel.end(), t) != sel.end()) all = sel;
+    [self apply:Dot::deleteTargets(src, all) to:src name:@"Delete" keep:Dot::Target()];
 }
 
 - (void)editLabelOf:(Dot::Target)t {
@@ -297,7 +337,7 @@ BOOL MCGraphvizPageTakesKeyDown(NSEvent *event) {
         NSBeep();
         return;
     }
-    [self openFieldFor:t rename:NO];
+    [self openFieldFor:t rename:NO attr:"label"];
 }
 
 - (void)renameTarget:(Dot::Target)t {
@@ -306,25 +346,33 @@ BOOL MCGraphvizPageTakesKeyDown(NSEvent *event) {
                                                        : "select a node to rename"];
         return;
     }
-    [self openFieldFor:t rename:YES];
+    [self openFieldFor:t rename:YES attr:"label"];
 }
 
+// The style menu's: on the target and the rest of its kind selected. A
+// style word goes on for all when the target lacks it, else off for all.
 - (void)setAttribute:(const std::string &)name value:(const std::string &)value on:(Dot::Target)t {
     std::string src;
     if (![self source:&src]) return;
-    const Dot::Plan plan = name == "fillcolor" ? Dot::setFillColor(src, t, value)
-                         : name == "style"     ? Dot::toggleStyle(src, t, value)
-                                               : Dot::setAttribute(src, t, name, value);
-    [self apply:plan to:src name:@"Style" keep:t];
+    const std::vector<Dot::Target> all = [self actingOn:t];
+    const std::string now = Dot::parse(src).attribute(t, "style").text;
+    const bool line = value == "solid" || value == "dashed" || value == "dotted" || value == "invis";
+    const bool on = line || !Dot::styleHas(now, value);
+    const Dot::Plan plan = Dot::onEach(src, all, [&](const std::string &s, const Dot::Target &x) {
+        if (name == "fillcolor") return Dot::setFillColor(s, x, value);
+        if (name == "style") return Dot::setStyleWord(s, x, value, on);
+        return Dot::setAttribute(s, x, name, value);
+    });
+    [self apply:plan to:src name:@"Style" keepAll:self.selectedTargets];
 }
 
 // ------------------------------------------------------- the field
-- (void)openFieldFor:(Dot::Target)t rename:(BOOL)rename {
+- (void)openFieldFor:(Dot::Target)t rename:(BOOL)rename attr:(const std::string &)attr {
     if (![self commitField]) return;
     std::string src;
     if (![self source:&src]) return;
     const Dot::Graph g = Dot::parse(src);
-    NSString *text = rename ? NSFromStd(t.name) : NSFromStd(Dot::labelForEditing(g, t));
+    NSString *text = rename ? NSFromStd(t.name) : NSFromStd(Dot::labelForEditing(g, t, nullptr, attr));
     NSString *elementId = t.kind == Dot::Target::Kind::Graph ? @"" : [self elementForTarget:t];
     if (!elementId || !_pageReady) {
         NSBeep();
@@ -340,6 +388,7 @@ BOOL MCGraphvizPageTakesKeyDown(NSEvent *event) {
         if (!me || ![drawn isEqualToString:me->_drawnSource]) return;
         NSArray *r = [result isKindOfClass:NSArray.class] && [result count] >= 8 ? result : nil;
         [me showField:text for:t rename:rename box:r];
+        me->_fieldAttr = attr;
     }];
 }
 
@@ -484,7 +533,8 @@ BOOL MCGraphvizPageTakesKeyDown(NSEvent *event) {
     }
     std::string src;
     if (![self source:&src]) return NO;   // the field stays, with its text
-    const Dot::Plan plan = rename ? Dot::rename(src, t, Std(text)) : Dot::editLabel(src, t, Std(text));
+    const std::string attr = _fieldAttr.empty() ? std::string("label") : _fieldAttr;
+    const Dot::Plan plan = rename ? Dot::rename(src, t, Std(text)) : Dot::editLabel(src, t, Std(text), attr);
     if (!plan.ok()) {
         [self refuse:plan.error];   // a name in use: the field stays for another
         return NO;
@@ -492,7 +542,7 @@ BOOL MCGraphvizPageTakesKeyDown(NSEvent *event) {
     Dot::Target keep = t;
     if (rename) keep.name = Std(text);
     [self closeField];
-    [self apply:plan to:src name:rename ? @"Rename" : @"Edit Label" keep:keep];
+    [self apply:plan to:src name:rename ? @"Rename" : attr == "label" ? @"Edit Label" : @"Edit End Label" keep:keep];
     return YES;
 }
 
@@ -517,6 +567,7 @@ BOOL MCGraphvizPageTakesKeyDown(NSEvent *event) {
     at = at < 0 ? (step > 0 ? 0 : n - 1) : ((at + step) % n + n) % n;
     const Dot::Target next = NodeTarget(g.nodes[at].name);
     _hlTarget = next;
+    _extra.clear();
     if (self.onSelect) self.onSelect(next);
     if (_wanted && ![_wanted isEqualToString:_drawnSource]) {
         _pendingField = next;   // after the picture of the new text
@@ -524,7 +575,7 @@ BOOL MCGraphvizPageTakesKeyDown(NSEvent *event) {
         return;
     }
     [self applyHighlight];
-    [self openFieldFor:next rename:NO];
+    [self openFieldFor:next rename:NO attr:"label"];
 }
 
 - (void)pictureDidShow {
@@ -533,7 +584,7 @@ BOOL MCGraphvizPageTakesKeyDown(NSEvent *event) {
     const BOOL rename = _pendingRename;
     _pendingField = Dot::Target();
     if (![self elementForTarget:t]) return;   // not in this picture
-    [self openFieldFor:t rename:rename];
+    [self openFieldFor:t rename:rename attr:"label"];
 }
 
 // NSTextViewDelegate, for the field.
@@ -632,6 +683,9 @@ BOOL MCGraphvizPageTakesKeyDown(NSEvent *event) {
 - (void)graphvizDeleteInPicture:(id)sender { [self graphvizDelete:sender]; }
 
 - (BOOL)validateMenuItem:(NSMenuItem *)item {
+    BOOL handled = NO;
+    const BOOL ok = [self validateOptionsItem:item handled:&handled];
+    if (handled) return ok;
     const SEL a = item.action;
     const Dot::Target::Kind k = _hlTarget.kind;
     if (a == @selector(graphvizAddNode:) || a == @selector(graphvizAddNodeInPicture:) ||
@@ -667,8 +721,8 @@ BOOL MCGraphvizPageTakesKeyDown(NSEvent *event) {
 }
 
 - (NSMenu *)menuForTarget:(Dot::Target)t {
-    _menuTarget = t;
-    NSMenu *menu = [[NSMenu alloc] initWithTitle:@"Graph"];
+    MCGraphvizMenu *menu = [[MCGraphvizMenu alloc] initWithTitle:@"Graph"];
+    menu.target = t;
     menu.autoenablesItems = NO;
     const Dot::Graph g = Dot::parse(Std(_drawnSource ?: @""));
     auto now = [&](const char *name) { return g.attribute(t, name).text; };
@@ -676,23 +730,24 @@ BOOL MCGraphvizPageTakesKeyDown(NSEvent *event) {
         NSMenuItem *it = [menu addItemWithTitle:title action:nil keyEquivalent:@""];
         it.submenu = sub;
     };
-    auto choices = [&](NSString *title, const char *attr, const std::vector<std::string> &values,
-                       const std::vector<std::string> &words) {
+    auto choices = [&](NSString *title, const char *attr, const std::vector<std::string> &values) {
         NSMenu *sub = [[NSMenu alloc] initWithTitle:title];
         const std::string cur = now(attr);
-        for (size_t i = 0; i < values.size(); i++) {
-            NSString *word = NSFromStd(i < words.size() ? words[i] : values[i]);
-            NSMenuItem *it = [self item:word action:@selector(menuSetAttribute:)
-                                 object:@[@(attr), NSFromStd(values[i])] in:sub];
-            if (cur == values[i]) it.state = NSControlStateValueOn;
+        for (const std::string &v : values) {
+            NSMenuItem *it = [self item:NSFromStd(v) action:@selector(menuSetAttribute:)
+                                 object:@[@(attr), NSFromStd(v)] in:sub];
+            if (cur == v) it.state = NSControlStateValueOn;
         }
         submenu(title, sub);
     };
     const BOOL node = t.kind == Dot::Target::Kind::Node, edge = t.kind == Dot::Target::Kind::Edge;
     const BOOL cluster = t.kind == Dot::Target::Kind::Cluster, graph = t.kind == Dot::Target::Kind::Graph;
-    if (graph || cluster)
+    if (graph || cluster) {
         [self item:cluster ? @"Add Node Here" : @"Add Node" action:@selector(menuAddNode:)
             object:cluster ? NSFromStd(t.name) : @"" in:menu];
+        [self item:cluster ? @"Add Invisible Node Here" : @"Add Invisible Node"
+            action:@selector(menuAddInvisibleNode:) object:cluster ? NSFromStd(t.name) : @"" in:menu];
+    }
     NSMenuItem *label = [self item:graph ? @"Edit Graph Label" : @"Edit Label" action:@selector(menuEditLabel:)
                             object:nil in:menu];
     if (!graph) {
@@ -705,10 +760,7 @@ BOOL MCGraphvizPageTakesKeyDown(NSEvent *event) {
         rn.keyEquivalentModifierMask = 0;
     }
     [menu addItem:[NSMenuItem separatorItem]];
-    if (node) {
-        std::vector<std::string> shapes(Dot::menuShapes());
-        choices(@"Shape", "shape", shapes, {});
-    }
+    if (node) choices(@"Shape", "shape", Dot::menuShapes());
     if (!graph) submenu(@"Color", [self colorMenuFor:@"color" now:now("color")]);
     if (node || cluster) submenu(@"Fill Color", [self colorMenuFor:@"fillcolor" now:now("fillcolor")]);
     if (!graph) {
@@ -721,20 +773,13 @@ BOOL MCGraphvizPageTakesKeyDown(NSEvent *event) {
         }
         submenu(@"Style", sub);
     }
-    if (edge) choices(@"Arrowhead", "arrowhead", Dot::menuArrowheads(), {});
-    if (graph) {
-        std::vector<std::string> values, words;
-        for (const auto &d : Dot::menuDirections()) {
-            values.push_back(d.first);
-            words.push_back(d.second);
-        }
-        choices(@"Direction", "rankdir", values, words);
-        submenu(@"Background Color", [self colorMenuFor:@"bgcolor" now:now("bgcolor")]);
-    }
+    if (edge) choices(@"Arrowhead", "arrowhead", Dot::menuArrowheads());
+    if (graph) submenu(@"Background Color", [self colorMenuFor:@"bgcolor" now:now("bgcolor")]);
     NSMenuItem *remove = [self item:@"Remove Style" action:@selector(menuRemoveStyle:) object:nil in:menu];
     bool styled = false;
     for (const std::string &a : Dot::styleAttributes(t.kind)) styled = styled || g.attribute(t, a).present();
     remove.enabled = styled;
+    [self addOptionsTo:menu for:t graph:g];
     if (node || edge) {
         [menu addItem:[NSMenuItem separatorItem]];
         NSMenuItem *del = [self item:@"Delete" action:@selector(menuDelete:) object:nil in:menu];
@@ -752,27 +797,29 @@ BOOL MCGraphvizPageTakesKeyDown(NSEvent *event) {
     NSString *cluster = [sender.representedObject isKindOfClass:NSString.class] ? sender.representedObject : nil;
     [self addNodeInCluster:cluster.length ? cluster : nil];
 }
-- (void)menuEditLabel:(id)sender { [self editLabelOf:_menuTarget]; }
-- (void)menuRename:(id)sender { [self renameTarget:_menuTarget]; }
-- (void)menuDelete:(id)sender { [self deleteTarget:_menuTarget]; }
+- (void)menuEditLabel:(id)sender { [self editLabelOf:[self targetOf:sender]]; }
+- (void)menuRename:(id)sender { [self renameTarget:[self targetOf:sender]]; }
+- (void)menuDelete:(id)sender { [self deleteTarget:[self targetOf:sender]]; }
 - (void)menuShowInSource:(id)sender {
-    if (self.onJump) self.onJump(_menuTarget);
+    if (self.onJump) self.onJump([self targetOf:sender]);
 }
 - (void)menuRemoveStyle:(id)sender {
     std::string src;
     if (![self source:&src]) return;
-    [self apply:Dot::removeStyle(src, _menuTarget) to:src name:@"Remove Style" keep:_menuTarget];
+    const Dot::Plan plan = Dot::onEach(src, [self actingOn:[self targetOf:sender]], Dot::removeStyle);
+    [self apply:plan to:src name:@"Remove Style" keepAll:self.selectedTargets];
 }
 - (void)menuSetAttribute:(NSMenuItem *)sender {
     NSArray *pair = sender.representedObject;
     if (![pair isKindOfClass:NSArray.class] || pair.count != 2) return;
-    [self setAttribute:Std(pair[0]) value:Std(pair[1]) on:_menuTarget];
+    [self setAttribute:Std(pair[0]) value:Std(pair[1]) on:[self targetOf:sender]];
 }
 
 // Other…: the system's color panel, its color written as #RRGGBB when the
 // user lets go of it.
 - (void)menuOtherColor:(NSMenuItem *)sender {
     _colorAttr = [sender.representedObject copy];
+    _colorTargets = [self actingOn:[self targetOf:sender]];
     NSColorPanel *panel = NSColorPanel.sharedColorPanel;
     panel.continuous = NO;
     panel.showsAlpha = NO;
@@ -782,12 +829,18 @@ BOOL MCGraphvizPageTakesKeyDown(NSEvent *event) {
 }
 
 - (void)colorPanelChanged:(NSColorPanel *)panel {
-    if (!_colorAttr) return;
+    if (!_colorAttr || _colorTargets.empty()) return;
     NSColor *c = [panel.color colorUsingColorSpace:NSColorSpace.sRGBColorSpace];
     if (!c) return;
     NSString *hex = [NSString stringWithFormat:@"#%02X%02X%02X", (int)lround(c.redComponent * 255),
                                                (int)lround(c.greenComponent * 255), (int)lround(c.blueComponent * 255)];
-    [self setAttribute:Std(_colorAttr) value:Std(hex) on:_menuTarget];
+    std::string src;
+    if (![self source:&src]) return;
+    const std::string attr = Std(_colorAttr), value = Std(hex);
+    const Dot::Plan plan = Dot::onEach(src, _colorTargets, [&](const std::string &s, const Dot::Target &x) {
+        return attr == "fillcolor" ? Dot::setFillColor(s, x, value) : Dot::setAttribute(s, x, attr, value);
+    });
+    [self apply:plan to:src name:@"Style" keepAll:self.selectedTargets];
 }
 
 @end

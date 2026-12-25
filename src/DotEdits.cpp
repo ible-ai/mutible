@@ -1,6 +1,7 @@
 // DotEdits.cpp — see DotEdits.h.
 #include "DotEdits.h"
 #include <algorithm>
+#include <cctype>
 #include <map>
 #include <set>
 
@@ -577,11 +578,11 @@ Plan removeAttribute(const std::string &src, const Target &t, const std::string 
     return removeOn(src, t, name, "");
 }
 
-Plan setLabel(const std::string &src, const Target &t, const std::string &text) {
+Plan setLabel(const std::string &src, const Target &t, const std::string &text, const std::string &attr) {
     const Graph g = parse(src);
-    const Id now = g.attribute(t, "label");
+    const Id now = g.attribute(t, attr);
     const std::string value = now.kind == Id::Kind::Html ? "<" + text + ">" : labelSource(text);
-    return setAttributeRaw(src, t, "label", value);
+    return setAttributeRaw(src, t, attr, value);
 }
 
 // ------------------------------------------------------- add
@@ -973,24 +974,26 @@ Plan addNodeFrom(const std::string &src, const std::string &tail, const std::str
 }
 
 // -------------------------------------------------- labels in place
-std::string labelForEditing(const Graph &g, const Target &t, bool *html) {
+std::string labelForEditing(const Graph &g, const Target &t, bool *html, const std::string &attr) {
     if (html) *html = false;
-    const Id label = g.attribute(t, "label");
+    const bool main = attr == "label";
+    const Id label = g.attribute(t, attr);
     if (label.present()) {
         if (label.kind == Id::Kind::Html) {
             if (html) *html = true;
             return label.text;
         }
-        if (t.kind == Target::Kind::Node && label.text == "\\N") return t.name;
+        if (main && t.kind == Target::Kind::Node && label.text == "\\N") return t.name;
         return labelText(label);
     }
-    return t.kind == Target::Kind::Node ? t.name : std::string();
+    return main && t.kind == Target::Kind::Node ? t.name : std::string();
 }
 
-Plan editLabel(const std::string &src, const Target &t, const std::string &text) {
+Plan editLabel(const std::string &src, const Target &t, const std::string &text, const std::string &attr) {
     const Graph g = parse(src);
-    if (text == labelForEditing(g, t)) return Plan();
-    return setLabel(src, t, text);
+    if (text == labelForEditing(g, t, nullptr, attr)) return Plan();
+    if (text.empty() && attr != "label") return removeAttribute(src, t, attr);
+    return setLabel(src, t, text, attr);
 }
 
 // ------------------------------------------------- the style menu
@@ -1056,6 +1059,13 @@ Plan writeStyle(const std::string &src, const Target &t, const std::string &styl
 Plan toggleStyle(const std::string &src, const Target &t, const std::string &word) {
     const std::string now = parse(src).attribute(t, "style").text;
     const bool on = lineStyle(word) || !styleHas(now, word);
+    const std::string next = styleWith(now, word, on);
+    if (next == now) return Plan();
+    return writeStyle(src, t, next);
+}
+
+Plan setStyleWord(const std::string &src, const Target &t, const std::string &word, bool on) {
+    const std::string now = parse(src).attribute(t, "style").text;
     const std::string next = styleWith(now, word, on);
     if (next == now) return Plan();
     return writeStyle(src, t, next);
@@ -1127,6 +1137,475 @@ const std::vector<NamedColor> &menuColors() {
         {"pink", 0xFFC0CB},      {"white", 0xFFFFFF},
     };
     return colors;
+}
+
+// ------------------------------------------------ several selected
+Plan onEach(const std::string &src, const std::vector<Target> &targets, const TargetEdit &edit) {
+    if (targets.empty()) return refuse("nothing is chosen");
+    std::vector<Step> steps;
+    for (const Target &t : targets)
+        steps.push_back([&edit, t](const std::string &s) { return edit(s, t); });
+    return chain(src, steps);
+}
+
+Plan deleteTargets(const std::string &src, const std::vector<Target> &targets) {
+    if (targets.empty()) return refuse("nothing is chosen");
+    std::vector<int> edges;
+    std::vector<std::string> nodes;
+    for (const Target &t : targets) {
+        if (t.kind == Target::Kind::Edge) {
+            if (std::find(edges.begin(), edges.end(), t.edge) == edges.end()) edges.push_back(t.edge);
+        } else if (t.kind == Target::Kind::Node) {
+            if (std::find(nodes.begin(), nodes.end(), t.name) == nodes.end()) nodes.push_back(t.name);
+        } else {
+            return deleteTarget(src, t);   // its refusal
+        }
+    }
+    std::sort(edges.begin(), edges.end(), [](int a, int b) { return a > b; });
+    std::vector<Step> steps;
+    for (int e : edges) steps.push_back([e](const std::string &s) { return deleteEdge(s, e); });
+    for (const std::string &n : nodes) steps.push_back([n](const std::string &s) { return deleteNode(s, n); });
+    return chain(src, steps);
+}
+
+// ------------------------------------------------- the option menus
+namespace {
+
+using Values = std::vector<std::pair<std::string, std::string>>;
+
+Option opt(const char *attr, const char *title, Option::Kind kind, Values values = {}, bool custom = false,
+           const char *on = "") {
+    Option o;
+    o.attr = attr;
+    o.title = title;
+    o.kind = kind;
+    o.values = std::move(values);
+    o.custom = custom;
+    o.on = on;
+    return o;
+}
+
+const Values &fontNames() {
+    static const Values v = {{"Helvetica", ""}, {"Times-Roman", ""}, {"Courier", ""},
+                             {"Arial", ""},     {"Menlo", ""},       {"Helvetica Neue", ""}};
+    return v;
+}
+
+const Values &fontSizes() {
+    static const Values v = {{"8", ""}, {"10", ""}, {"12", ""}, {"14", "14 (default)"}, {"18", ""}, {"24", ""}};
+    return v;
+}
+
+const Values &penWidths() {
+    static const Values v = {{"0.5", ""}, {"1", "1 (default)"}, {"2", ""}, {"3", ""}, {"4", ""}};
+    return v;
+}
+
+Values compass() {
+    return {{"n", "North (n)"}, {"ne", "Northeast (ne)"}, {"e", "East (e)"}, {"se", "Southeast (se)"},
+            {"s", "South (s)"}, {"sw", "Southwest (sw)"}, {"w", "West (w)"}, {"nw", "Northwest (nw)"},
+            {"c", "Center (c)"}};
+}
+
+Values arrowValues() {
+    Values v;
+    for (const std::string &a : menuArrowheads()) v.push_back({a, ""});
+    return v;
+}
+
+bool isNumber(std::string w) {
+    size_t b = w.find_first_not_of(" \t"), e = w.find_last_not_of(" \t");
+    if (b == std::string::npos) return false;
+    w = w.substr(b, e - b + 1);
+    bool digit = false, dot = false;
+    for (char c : w) {
+        if (c >= '0' && c <= '9') digit = true;
+        else if (c == '.' && !dot) dot = true;
+        else return false;
+    }
+    return digit;
+}
+
+}  // namespace
+
+const std::vector<Option> &optionsFor(Target::Kind kind) {
+    using K = Option::Kind;
+    static const std::vector<Option> graph = [] {
+        Values dirs;
+        for (const auto &d : menuDirections()) dirs.push_back(d);
+        return std::vector<Option>{
+            opt("layout", "Engine", K::Choice,
+                {{"dot", "Hierarchical (dot)"}, {"neato", "Spring (neato)"}, {"fdp", "Force-Directed (fdp)"},
+                 {"sfdp", "Large Force-Directed (sfdp)"}, {"circo", "Circular (circo)"},
+                 {"twopi", "Radial (twopi)"}, {"osage", "Clustered (osage)"},
+                 {"patchwork", "Treemap (patchwork)"}}),
+            opt("rankdir", "Direction", K::Choice, dirs),
+            opt("splines", "Edges", K::Choice,
+                {{"spline", "Curved Around Nodes (spline)"}, {"ortho", "Right Angles (ortho)"},
+                 {"polyline", "Straight Segments (polyline)"}, {"curved", "Arcs (curved)"},
+                 {"line", "Straight Lines (line)"}, {"none", "None"}}),
+            opt("nodesep", "Node Spacing", K::Number,
+                {{"0.1", ""}, {"0.25", "0.25 (default)"}, {"0.5", ""}, {"1", ""}}, true),
+            opt("ranksep", "Rank Spacing", K::Number,
+                {{"0.25", ""}, {"0.5", "0.5 (default)"}, {"1", ""}, {"2", ""}}, true),
+            opt("pack", "Pack", K::Choice, {{"true", "On"}, {"false", "Off"}, {"8", "8 points apart"},
+                                            {"16", "16 points apart"}, {"32", "32 points apart"}}, true),
+            opt("packmode", "Pack Mode", K::Choice,
+                {{"node", "By Node (node)"}, {"clust", "By Cluster (clust)"}, {"graph", "By Graph (graph)"},
+                 {"array", "In Rows (array)"}}, true),
+            opt("concentrate", "Merge Parallel Edges", K::Toggle, {}, false, "true"),
+            opt("newrank", "Rank Across Clusters", K::Toggle, {}, false, "true"),
+            opt("compound", "Edges Clip at Clusters", K::Toggle, {}, false, "true"),
+            opt("ordering", "Edge Order", K::Choice, {{"out", "Out-Edges as Written (out)"},
+                                                      {"in", "In-Edges as Written (in)"}}),
+            opt("overlap", "Overlap", K::Choice,
+                {{"false", "Remove (false)"}, {"scale", "Scale Apart (scale)"}, {"prism", "Prism (prism)"},
+                 {"compress", "Compress (compress)"}, {"vpsc", "Minimal Moves (vpsc)"},
+                 {"ortho", "Orthogonal (ortho)"}, {"true", "Allow (true)"}}, true),
+            opt("ratio", "Aspect Ratio", K::Choice,
+                {{"fill", ""}, {"compress", ""}, {"expand", ""}, {"auto", ""}, {"1", "Square (1)"},
+                 {"0.5", "Wide (0.5)"}, {"2", "Tall (2)"}}, true),
+            opt("margin", "Margin", K::Number, {{"0", ""}, {"0.25", ""}, {"0.5", ""}, {"1", ""}}, true),
+            opt("fontname", "Font", K::Text, fontNames(), true),
+            opt("fontsize", "Font Size", K::Number, fontSizes(), true),
+        };
+    }();
+    static const std::vector<Option> node = {
+        opt("width", "Width", K::Number, {{"0.25", ""}, {"0.5", ""}, {"0.75", "0.75 (default)"}, {"1", ""}, {"2", ""}}, true),
+        opt("height", "Height", K::Number, {{"0.25", ""}, {"0.5", "0.5 (default)"}, {"1", ""}, {"2", ""}}, true),
+        opt("fixedsize", "Fixed Size", K::Toggle, {}, false, "true"),
+        opt("fontname", "Font", K::Text, fontNames(), true),
+        opt("fontsize", "Font Size", K::Number, fontSizes(), true),
+        opt("fontcolor", "Font Color", K::Color),
+        opt("penwidth", "Line Width", K::Number, penWidths(), true),
+        opt("peripheries", "Outlines", K::Number, {{"0", ""}, {"1", "1 (default)"}, {"2", ""}, {"3", ""}}, true),
+        opt("margin", "Margin", K::Number, {{"0", ""}, {"0.05", ""}, {"0.11", "0.11 (default)"}, {"0.2", ""}, {"0.4", ""}}, true),
+        opt("group", "Group", K::Text, {}, true),
+    };
+    static const std::vector<Option> edge = {
+        opt("constraint", "Doesn't Affect Ranking", K::Toggle, {}, false, "false"),
+        opt("weight", "Weight", K::Number, {{"0", ""}, {"1", "1 (default)"}, {"2", ""}, {"5", ""}, {"10", ""}, {"100", ""}}, true),
+        opt("minlen", "Minimum Length", K::Number, {{"0", ""}, {"1", "1 (default)"}, {"2", ""}, {"3", ""}}, true),
+        opt("dir", "Arrows", K::Choice, {{"forward", "Forward"}, {"back", "Back"}, {"both", "Both"}, {"none", "None"}}),
+        opt("arrowtail", "Arrowtail", K::Choice, arrowValues()),
+        opt("penwidth", "Line Width", K::Number, penWidths(), true),
+        opt("tailport", "Tail Port", K::Compass, compass()),
+        opt("headport", "Head Port", K::Compass, compass()),
+        opt("taillabel", "Tail Label", K::Label),
+        opt("headlabel", "Head Label", K::Label),
+        opt("ltail", "Tail Clips at Cluster", K::Cluster),
+        opt("lhead", "Head Clips at Cluster", K::Cluster),
+    };
+    static const std::vector<Option> none;
+    switch (kind) {
+    case Target::Kind::Graph: return graph;
+    case Target::Kind::Node: return node;
+    case Target::Kind::Edge: return edge;
+    default: return none;
+    }
+}
+
+const Option *findOption(Target::Kind kind, const std::string &attr) {
+    for (const Option &o : optionsFor(kind))
+        if (o.attr == attr) return &o;
+    return nullptr;
+}
+
+std::string optionTitle(const Option &o) {
+    std::string a = o.attr, t = o.title;
+    for (char &c : a) c = (char)std::tolower((unsigned char)c);
+    for (char &c : t) c = (char)std::tolower((unsigned char)c);
+    return a == t ? o.title : o.title + " (" + o.attr + ")";
+}
+
+bool optionIsOn(const Option &o, const std::string &value) {
+    std::string v = value;
+    for (char &c : v) c = (char)std::tolower((unsigned char)c);
+    if (v.empty()) return false;
+    if (o.on == "true") return v == "true" || v == "yes" || (isNumber(v) && std::stod(v) != 0);
+    if (o.on == "false") return v == "false" || v == "no" || v == "0";
+    return v == o.on;
+}
+
+std::string checkOptionValue(const Option &o, const std::string &value) {
+    std::string v = value;
+    size_t b = v.find_first_not_of(" \t\r\n"), e = v.find_last_not_of(" \t\r\n");
+    v = b == std::string::npos ? "" : v.substr(b, e - b + 1);
+    if (v.empty()) return o.title + " needs a value";
+    if (o.kind != Option::Kind::Number) return "";
+    const std::string example = o.values.empty() ? "1" : o.values[o.values.size() / 2].first;
+    const std::string why = o.attr + " takes a number, such as " + example;
+    if (o.attr == "ranksep" && v.size() > 8 && v.compare(v.size() - 8, 8, " equally") == 0) v.resize(v.size() - 8);
+    const size_t comma = v.find(',');
+    if (comma == std::string::npos) return isNumber(v) ? "" : why;
+    if (o.attr != "margin" || !isNumber(v.substr(0, comma)) || !isNumber(v.substr(comma + 1))) return why;
+    return "";
+}
+
+Plan setOption(const std::string &src, const std::vector<Target> &targets, const std::string &attr,
+               const std::string &value) {
+    if (targets.empty()) return refuse("nothing is chosen");
+    if (value.empty())
+        return onEach(src, targets,
+                      [&attr](const std::string &s, const Target &t) { return removeAttribute(s, t, attr); });
+    if (const Option *o = findOption(targets[0].kind, attr)) {
+        const std::string why = checkOptionValue(*o, value);
+        if (!why.empty()) return refuse(why);
+    }
+    std::vector<Step> steps;
+    for (const Target &t : targets)
+        steps.push_back([t, &attr, &value](const std::string &s) { return setAttribute(s, t, attr, value); });
+    if (attr == "lhead" || attr == "ltail") {
+        steps.push_back([](const std::string &s) {
+            Target g;
+            g.kind = Target::Kind::Graph;
+            const Option *c = findOption(Target::Kind::Graph, "compound");
+            if (c && optionIsOn(*c, parse(s).attribute(g, "compound").text)) return Plan();
+            return setAttribute(s, g, "compound", "true");
+        });
+    }
+    return chain(src, steps);
+}
+
+// ----------------------------------------- hidden nodes and edges
+const char *const kHiddenClass = "mchidden";
+
+const Attrs &invisibleNodeAttrs() {
+    static const Attrs a = {{"style", "invis"}, {"shape", "point"}, {"width", "0"}, {"height", "0"}, {"label", ""}};
+    return a;
+}
+
+Plan addInvisibleNode(const std::string &src, const std::string &cluster) {
+    return addNode(src, nextFreeId(parse(src), "hidden"), invisibleNodeAttrs(), cluster);
+}
+
+bool isInvisible(const Graph &g, const Target &t) {
+    return styleHas(g.attribute(t, "style").text, "invis");
+}
+
+Plan setInvisible(const std::string &src, const std::vector<Target> &targets, bool invisible) {
+    return onEach(src, targets, [invisible](const std::string &s, const Target &t) {
+        return setStyleWord(s, t, "invis", invisible);
+    });
+}
+
+std::string withHiddenShown(const std::string &src) {
+    const Graph g = parse(src);
+    std::vector<TextEdit> edits;
+    auto fix = [&](const Attr &a) {
+        if (a.name.text != "style" || !a.value.present() || a.value.kind == Id::Kind::Html) return;
+        if (!styleHas(a.value.text, "invis")) return;
+        edits.push_back({a.value.range.begin, a.value.range.end,
+                         formatId(styleWith(a.value.text, "dashed", true)) + " class=" + kHiddenClass});
+    };
+    for (const Stmt &st : g.stmts) {
+        for (const AttrList &l : st.lists)
+            for (const Attr &a : l.attrs) fix(a);
+        if (st.kind == Stmt::Kind::Assign) fix(st.assign);
+    }
+    if (edits.empty()) return src;
+    std::sort(edits.begin(), edits.end(), [](const TextEdit &a, const TextEdit &b) { return a.begin < b.begin; });
+    return applyEdits(src, edits);
+}
+
+// --------------------------------------------------------- ranks
+std::string rankOf(const Graph &g, int sub) {
+    if (sub < 0 || sub >= (int)g.subgraphs.size()) return "";
+    const Subgraph &sg = g.subgraphs[sub];
+    if (!sg.hasBody || sg.isCluster()) return "";
+    std::string rank;
+    for (int si : sg.stmts) {
+        const Stmt &st = g.stmts[si];
+        if (st.kind == Stmt::Kind::Assign && st.assign.name.text == "rank" && st.assign.value.present())
+            rank = st.assign.value.text;
+        else if (st.kind == Stmt::Kind::Attr && st.target == Stmt::Target::Graph)
+            for (const AttrList &l : st.lists)
+                for (const Attr &a : l.attrs)
+                    if (a.name.text == "rank" && a.value.present()) rank = a.value.text;
+    }
+    return rank;
+}
+
+namespace {
+
+// Whether the subgraph's body names the node in a node statement of its own.
+bool holdsNode(const Graph &g, int sub, const std::string &node) {
+    for (int si : g.subgraphs[sub].stmts) {
+        const Stmt &st = g.stmts[si];
+        if (st.kind == Stmt::Kind::Node && st.node.id.text == node) return true;
+    }
+    return false;
+}
+
+// Whether an edge statement directly in the body names the node.
+bool edgeHolds(const Graph &g, int sub, const std::string &node) {
+    for (int si : g.subgraphs[sub].stmts) {
+        const Stmt &st = g.stmts[si];
+        if (st.kind != Stmt::Kind::Edge) continue;
+        for (const Stmt::Operand &o : st.operands)
+            if (o.subgraph < 0 && o.node.id.text == node) return true;
+    }
+    return false;
+}
+
+bool among(const std::vector<std::string> &names, const std::string &n) {
+    return std::find(names.begin(), names.end(), n) != names.end();
+}
+
+// The innermost cluster holding every node's first statement, -1 for the
+// graph.
+int homeOf(const Graph &g, const std::vector<std::string> &nodes) {
+    std::vector<int> common;
+    bool first = true;
+    for (const std::string &n : nodes) {
+        Target t;
+        t.kind = Target::Kind::Node;
+        t.name = n;
+        std::vector<int> chainOf;
+        const int si = g.stmtFor(t);
+        for (int sub = si >= 0 ? g.stmts[si].parent : -1; sub >= 0; sub = g.subgraphs[sub].parent)
+            if (g.subgraphs[sub].isCluster() && g.subgraphs[sub].hasBody) chainOf.insert(chainOf.begin(), sub);
+        if (first) {
+            common = chainOf;
+            first = false;
+            continue;
+        }
+        size_t k = 0;
+        while (k < common.size() && k < chainOf.size() && common[k] == chainOf[k]) k++;
+        common.resize(k);
+    }
+    return common.empty() ? -1 : common.back();
+}
+
+// The nodes taken out of every rank group but `except`: their statements
+// there deleted (a group left with no member goes), and those that set
+// attributes, or that alone named their node, written again after the
+// group. `*moved` says whether any was in a group.
+Plan leaveGroups(const std::string &src, const std::vector<std::string> &nodes, int except, bool *moved) {
+    Ctx c(src);
+    const Graph &g = c.g;
+    std::vector<TextEdit> edits;
+    if (moved) *moved = false;
+    for (int k = 0; k < (int)g.subgraphs.size(); k++) {
+        if (k == except || rankOf(g, k).empty()) continue;
+        const Subgraph &sg = g.subgraphs[k];
+        std::vector<int> victims;
+        int others = 0;
+        for (int si : sg.stmts) {
+            const Stmt &st = g.stmts[si];
+            if (st.kind == Stmt::Kind::Node && among(nodes, st.node.id.text)) victims.push_back(si);
+            else if (st.kind == Stmt::Kind::Node || st.kind == Stmt::Kind::Edge || st.kind == Stmt::Kind::Subgraph)
+                others++;
+        }
+        for (const std::string &n : nodes)
+            if (edgeHolds(g, k, n))
+                return refuse(n + " is in an edge inside its rank group; edit that group in the source");
+        if (victims.empty()) continue;
+        if (moved) *moved = true;
+        const int owner = sg.stmt;
+        if (owner < 0 || g.stmts[owner].kind != Stmt::Kind::Subgraph)
+            return refuse("the rank group holding " + g.stmts[victims[0]].node.id.text +
+                          " is part of an edge; edit it in the source");
+        std::vector<std::string> keep;
+        for (int si : victims) {
+            const Stmt &st = g.stmts[si];
+            if (!st.lists.empty() || mentionsOutside(g, st.node.id.text, sg.range) == 0)
+                keep.push_back(text(src, st.range));
+        }
+        std::string kept;
+        for (const std::string &k2 : keep) kept += (kept.empty() ? "" : "; ") + k2;
+        const Stmt &os = g.stmts[owner];
+        if (others == 0) {
+            if (kept.empty()) {
+                const Range within = os.parent >= 0 ? g.subgraphs[os.parent].body : Range{0, src.size()};
+                const Range r = deletionRange(src, os.full, within);
+                edits.push_back({r.begin, r.end, ""});
+            } else {
+                edits.push_back({os.range.begin, os.range.end, kept});
+            }
+            continue;
+        }
+        for (int si : victims) {
+            const Range r = deletionRange(src, g.stmts[si].full, sg.body);
+            edits.push_back({r.begin, r.end, ""});
+        }
+        if (!kept.empty()) edits.push_back(c.insertAfter(owner, kept));
+    }
+    return finish(edits);
+}
+
+}  // namespace
+
+int rankGroupOf(const Graph &g, const std::string &node) {
+    for (int k = 0; k < (int)g.subgraphs.size(); k++)
+        if (!rankOf(g, k).empty() && (holdsNode(g, k, node) || edgeHolds(g, k, node))) return k;
+    return -1;
+}
+
+const std::vector<std::pair<std::string, std::string>> &menuRanks() {
+    static const std::vector<std::pair<std::string, std::string>> ranks = {
+        {"min", "Top Rank (min)"}, {"max", "Bottom Rank (max)"},
+        {"source", "Alone at the Top (source)"}, {"sink", "Alone at the Bottom (sink)"},
+    };
+    return ranks;
+}
+
+Plan setRank(const std::string &src, const std::vector<std::string> &wanted, const std::string &rank) {
+    bool known = rank == "same";
+    for (const auto &r : menuRanks()) known = known || r.first == rank;
+    if (!known) return refuse("rank " + rank + " is not same, min, max, source or sink");
+    std::vector<std::string> nodes;
+    for (const std::string &n : wanted)
+        if (!among(nodes, n)) nodes.push_back(n);
+    if (nodes.empty()) return refuse("select the nodes to rank");
+    const Graph g = parse(src);
+    for (const std::string &n : nodes)
+        if (g.nodeIndex(n) < 0) return refuse("there is no node named " + n);
+    const int home = homeOf(g, nodes);
+    int target = -1;
+    for (int k = 0; k < (int)g.subgraphs.size() && target < 0; k++) {
+        if (rankOf(g, k) != rank || g.subgraphs[k].stmt < 0 ||
+            g.stmts[g.subgraphs[k].stmt].kind != Stmt::Kind::Subgraph)
+            continue;
+        if (rank == "same") {
+            for (const std::string &n : nodes)
+                if (holdsNode(g, k, n)) target = k;
+        } else if (g.subgraphs[k].parent == home) {
+            target = k;
+        }
+    }
+    if (rank == "same" && target < 0 && nodes.size() < 2) return refuse("select two or more nodes for the same rank");
+    return chain(src, {
+        [&](const std::string &s) {
+            Ctx c(s);
+            std::string names;
+            for (const std::string &n : nodes)
+                if (target < 0 || !holdsNode(c.g, target, n)) names += (names.empty() ? "" : "; ") + c.spelling(n);
+            if (names.empty()) return Plan();
+            if (target >= 0) return finish({c.appendToBody(target, names)});
+            return finish({c.appendToBody(home, "{rank=" + rank + "; " + names + "}")});
+        },
+        [&](const std::string &s) {
+            const Graph now = parse(s);
+            int keep = -1;
+            for (int k = 0; k < (int)now.subgraphs.size() && keep < 0; k++) {
+                if (rankOf(now, k) != rank) continue;
+                bool all = true;
+                for (const std::string &n : nodes) all = all && holdsNode(now, k, n);
+                if (all) keep = k;
+            }
+            return leaveGroups(s, nodes, keep, nullptr);
+        },
+    });
+}
+
+Plan removeFromRank(const std::string &src, const std::vector<std::string> &nodes) {
+    if (nodes.empty()) return refuse("select the nodes to take out of their rank");
+    bool moved = false;
+    Plan p = leaveGroups(src, nodes, -1, &moved);
+    if (p.ok() && !moved)
+        return refuse(nodes.size() == 1 ? nodes[0] + " is in no rank group" : "none of them is in a rank group");
+    return p;
 }
 
 }  // namespace Dot

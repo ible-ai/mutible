@@ -1201,7 +1201,7 @@ static const unsigned long long kFollowLiveBytes = 8ull * 1024 * 1024;
 // registration before an event ended, the user's keystroke after an
 // agent's write, raised "must begin a group before registering undo".
 // Inside a group already (an event's), the edit joins it.
-static BOOL MCUndoStepOfItsOwn(NSUndoManager *um, BOOL (^edit)(void)) {
+BOOL MCUndoStepOfItsOwn(NSUndoManager *um, BOOL (^edit)(void)) {
     if (!um.groupsByEvent || um.groupingLevel > 0) return edit();
     um.groupsByEvent = NO;
     [um beginUndoGrouping];

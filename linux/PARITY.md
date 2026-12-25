@@ -1856,6 +1856,15 @@ These may run in parallel.
   `chain`, `toggleStyle`, `setFillColor`, `removeStyle`, the menus'
   lists; `dot:edits-picture`); the port needs the picture's events (the
   page script's messages) and a GTK field and menu.
+  The third part (2026-12-24, `mac/src/GraphvizPage+Options.mm`): the
+  Layout, Node Options and Edge Options menus with presets and a value
+  field (`Dot::optionsFor`, `checkOptionValue`, `setOption`;
+  `dot:edits-options`), the layout engine passed to the drawer
+  (`Graphviz::layoutEngine`, `dotArguments(engine)`), invisible nodes and
+  Show Hidden (`addInvisibleNode`, `setInvisible`, `withHiddenShown`,
+  graphviz.show-hidden; `dot:edits-hidden`), several selected
+  (Ctrl-click), and Same Rank (`setRank`, `removeFromRank`;
+  `dot:edits-rank`).
 
 ## Reported by the owner
 

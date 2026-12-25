@@ -986,8 +986,16 @@ std::vector<Target> match(const Graph &g, const std::vector<SvgItem> &items) {
                 t.name = it.title;
             }
         } else if (it.kind == Target::Kind::Edge) {
-            // An exact title first (a name holding ':' or the op), then one
-            // with ports.
+            // Its number, when its title fits; else an exact title first (a
+            // name holding ':' or the op), then one with ports.
+            const int n = it.number - 1;
+            if (n >= 0 && n < (int)g.edges.size() && !used[n] &&
+                (it.title == g.edges[n].tail + (g.directed ? "->" : "--") + g.edges[n].head ||
+                 edgeTitleMatches(it.title, g.edges[n].tail, g.edges[n].head, g.directed))) {
+                used[n] = true;
+                t.kind = Target::Kind::Edge;
+                t.edge = n;
+            }
             for (int pass = 0; pass < 2 && t.kind == Target::Kind::None; pass++)
                 for (size_t e = 0; e < g.edges.size(); e++) {
                     if (used[e]) continue;

@@ -24,9 +24,18 @@
 //
 // A click on a node, edge or cluster selects it (outlined in the theme's
 // link color, and scrolled into view); beside the source the source follows
-// (`onSelect`). Command-click asks `onJump` to show its statement in the
+// (`onSelect`). Command-click or Shift-click adds it to the selection (or
+// takes it out), and the menus, Delete and Same Rank act on everything
+// selected. Option-click asks `onJump` to show its statement in the
 // source. Pinch, Command+= and Command+- zoom the picture (the web view's
 // magnification), Command+0 puts it back.
+//
+// Invisible nodes and edges (style=invis) draw nothing, so nothing could
+// click them. With View > Show Hidden Nodes and Edges (graphviz.show-hidden)
+// the drawer is given Dot::withHiddenShown's copy, which draws them dashed
+// with a class the page ghosts them by (a ring round a hidden point), and
+// they are selected, connected, renamed and deleted as anything else; the
+// file is not changed, and the picture is still matched to the file.
 //
 // The picture edits its source (GraphvizPage+Editing.mm, the planner is the
 // core's DotEdits.h): a double-click on a node, an edge or a cluster's label
@@ -37,8 +46,11 @@
 // pointer, and a drop on empty canvas makes a new node at the end of the
 // edge; Delete removes what is selected, F2 renames a node or cluster, and a
 // right click gives the style menu (shape, colors, style, arrowhead, the
-// graph's direction and background). Every change goes to `onEdit` as one
-// undo step of the tab's text.
+// graph's background) with Layout on the canvas, Node Options and Edge
+// Options (GraphvizPage+Options.mm: presets, and Custom... in a value field
+// at the click, Return applies, Esc cancels), Add Invisible Node, Make
+// Invisible or Visible, Same Rank and Remove from Same Rank. Every change
+// goes to `onEdit` as one undo step of the tab's text.
 #import <Cocoa/Cocoa.h>
 #import <WebKit/WebKit.h>
 #include "DotGraph.h"
@@ -61,7 +73,13 @@
 // scrolling it into view when it is out of it. The outlined object is the
 // selection the editing acts on.
 - (void)highlightTarget:(Dot::Target)target;
+// The one selected last (Kind::None for none), and everything selected,
+// that one last.
 @property(nonatomic, readonly) Dot::Target selection;
+@property(nonatomic, readonly) std::vector<Dot::Target> selectedTargets;
+// A Command- or Shift-click's: `target` added to the selection, or taken
+// out when it is in it.
+- (void)toggleSelected:(Dot::Target)target;
 
 // ---- editing (GraphvizPage+Editing.mm)
 // The buffer as it is now: an edit is planned on it (and refused for an
@@ -93,6 +111,9 @@
 // source by their ids ("node1" -> its target), what is outlined (an
 // element's id, nil for none), and how many pictures were put on show.
 @property(nonatomic, readonly, copy) NSString *drawnSource;
+// What the drawer was given for it: the source, or its copy with the
+// hidden shown.
+@property(nonatomic, readonly, copy) NSString *drawnInput;
 @property(nonatomic, readonly, copy) NSString *note;
 @property(nonatomic, readonly) NSTextView *noteView;
 @property(nonatomic, readonly, copy) NSString *highlighted;
@@ -137,6 +158,37 @@
 - (void)pictureDidShow;
 - (void)settleField;
 @end
+
+// The option menus, hidden nodes and edges, and ranks
+// (GraphvizPage+Options.mm), as the menus and the checks use them.
+@interface MCGraphvizPage (Options)
+// An option (Dot::Option's attribute) set on `targets` (removed for an
+// empty value), as one undo step named for it.
+- (void)setOption:(NSString *)attr value:(NSString *)value on:(const std::vector<Dot::Target> &)targets;
+// The value field for an option over the picture at `point` (the page's
+// points), opened with the value it has now. Return applies, Esc cancels.
+- (void)openValueFieldFor:(NSString *)attr on:(const std::vector<Dot::Target> &)targets at:(NSPoint)point;
+@property(nonatomic, readonly) NSTextField *valueField;   // nil when none shows
+- (BOOL)commitValueField;
+- (void)cancelValueField;
+- (void)addInvisibleNodeInCluster:(NSString *)cluster;
+- (void)setInvisible:(BOOL)invisible on:(const std::vector<Dot::Target> &)targets;
+- (void)sameRankOf:(const std::vector<Dot::Target> &)targets;
+- (void)removeFromRank:(const std::vector<Dot::Target> &)targets;
+// Edit > Graphviz's and the palette's, on the selection.
+- (void)graphvizAddInvisibleNode:(id)sender;
+- (void)graphvizToggleInvisible:(id)sender;
+- (void)graphvizSameRank:(id)sender;
+- (void)graphvizRemoveFromRank:(id)sender;
+- (BOOL)validateOptionsItem:(NSMenuItem *)item handled:(BOOL *)handled;
+@end
+
+// graphviz.show-hidden as it is now: the setting, or View > Show Hidden
+// Nodes and Edges's flip of it until the app quits (the setting changed
+// since wins again), which every page draws again for.
+BOOL MCGraphvizShowsHidden(void);
+void MCGraphvizToggleShowHidden(void);
+extern NSString *const MCGraphvizHiddenDidChangeNotification;
 
 // The app's key monitor, before the keymap: a key for the Graphviz picture
 // that has the keyboard (takeKeyDown:). YES when it was taken.

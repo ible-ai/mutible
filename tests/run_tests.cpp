@@ -4137,7 +4137,7 @@ void testSettings() {
     // and agent.antigravity-home, and agent.conversation-sandbox, and
     // agent.conversation-idle-minutes, and window.on-launch, and
     // search.quick-open-spotlight, and graphviz.preview and graphviz.engine.
-    CHECK(std::count(keys.begin(), keys.end(), '\n') == 177);
+    CHECK(std::count(keys.begin(), keys.end(), '\n') == 178);
     {
         GROUP("settings:key-table");
         // Every key of the table is documented in the default file (a new

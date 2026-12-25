@@ -2072,6 +2072,15 @@ static void BuildMenu(void) {
     [graphvizMenu addItemWithTitle:@"Delete Node or Edge" action:@selector(graphvizDelete:) keyEquivalent:@""];
     [graphvizMenu addItemWithTitle:@"Show in Source" action:@selector(graphvizShowSelectionInSource:)
                      keyEquivalent:@""];
+    [graphvizMenu addItem:[NSMenuItem separatorItem]];
+    [graphvizMenu addItemWithTitle:@"Add Invisible Node" action:@selector(graphvizAddInvisibleNode:)
+                     keyEquivalent:@""];
+    // "Make Visible" while what is selected is invisible.
+    [graphvizMenu addItemWithTitle:@"Make Invisible" action:@selector(graphvizToggleInvisible:)
+                     keyEquivalent:@""];
+    [graphvizMenu addItemWithTitle:@"Same Rank" action:@selector(graphvizSameRank:) keyEquivalent:@""];
+    [graphvizMenu addItemWithTitle:@"Remove from Same Rank" action:@selector(graphvizRemoveFromRank:)
+                     keyEquivalent:@""];
     editItem.submenu = editMenu;
 
     // View menu: the palette and the hints, the session in a browser, the
@@ -2232,6 +2241,10 @@ static void BuildMenu(void) {
     // resting on a line number shows it for that line either way. No key:
     // VS Code's git blame toggle has none.
     [viewMenu addItemWithTitle:@"Show Line History" action:@selector(toggleLineHistory:)
+                 keyEquivalent:@""];
+    // A Graphviz picture's invisible nodes and edges drawn ghosted, to
+    // select and connect (graphviz.show-hidden; GraphvizPage.h). No key.
+    [viewMenu addItemWithTitle:@"Show Hidden Nodes and Edges" action:@selector(toggleGraphvizHidden:)
                  keyEquivalent:@""];
     [viewMenu addItem:[NSMenuItem separatorItem]];
 

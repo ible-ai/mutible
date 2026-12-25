@@ -118,20 +118,27 @@
     return self.sourceText;
 }
 
-// One edit from the picture, as one undo step named `name`.
+// One edit from the picture, as one undo step named `name`. A drag or a
+// click arrives as the page's script message, outside any event: the group
+// NSUndoManager opens by event would then stay open, and the user's next
+// edit join it, undone together (MCUndoStepOfItsOwn).
 - (BOOL)graphvizApplyRanges:(NSArray<NSValue *> *)ranges strings:(NSArray<NSString *> *)strings
                      source:(NSString *)source actionName:(NSString *)name {
     if (self.viewerKind != MCViewerGraphviz) return NO;
     CodeTextView *tv = self.textView;
     if (!self.previewMode && tv.editable && !_activeTab.showingMessage) {
-        if (![tv replaceRanges:ranges withStrings:strings actionName:name]) return NO;
-        [tv.undoManager setActionName:name];   // the event's group too, which the menu names
-        if (![tv.string isEqualToString:source]) NSLog(@"graphviz: the edit left other text than planned");
-        return YES;
+        return MCUndoStepOfItsOwn(tv.undoManager, ^BOOL {
+            if (![tv replaceRanges:ranges withStrings:strings actionName:name]) return NO;
+            [tv.undoManager setActionName:name];   // the event's group too, which the menu names
+            if (![tv.string isEqualToString:source]) NSLog(@"graphviz: the edit left other text than planned");
+            return YES;
+        });
     }
     if (!self.previewMode) return NO;
-    [self setViewerText:source actionName:name reshow:NO];
-    return YES;
+    return MCUndoStepOfItsOwn(_activeTab.undoManager, ^BOOL {
+        [self setViewerText:source actionName:name reshow:NO];
+        return YES;
+    });
 }
 
 // The picture on show for this tab: the full one, or the one beside the
@@ -174,10 +181,47 @@
     else NSBeep();
 }
 
+- (void)graphvizAddInvisibleNode:(id)sender {
+    MCGraphvizPage *page = [self graphvizPageOnShow];
+    if (page) [page graphvizAddInvisibleNode:sender];
+    else NSBeep();
+}
+- (void)graphvizToggleInvisible:(id)sender {
+    MCGraphvizPage *page = [self graphvizPageOnShow];
+    if (page) [page graphvizToggleInvisible:sender];
+    else NSBeep();
+}
+- (void)graphvizSameRank:(id)sender {
+    MCGraphvizPage *page = [self graphvizPageOnShow];
+    if (page) [page graphvizSameRank:sender];
+    else NSBeep();
+}
+- (void)graphvizRemoveFromRank:(id)sender {
+    MCGraphvizPage *page = [self graphvizPageOnShow];
+    if (page) [page graphvizRemoveFromRank:sender];
+    else NSBeep();
+}
+
+// View > Show Hidden Nodes and Edges: every window's pictures, until the
+// app quits (graphviz.show-hidden is the default).
+- (void)toggleGraphvizHidden:(id)sender {
+    (void)sender;
+    MCGraphvizToggleShowHidden();
+    [self showStatusNote:MCGraphvizShowsHidden() ? @"Hidden nodes and edges show, ghosted"
+                                                 : @"Hidden nodes and edges are hidden"];
+}
+
 - (BOOL)validateGraphvizItem:(NSMenuItem *)item enabled:(BOOL *)enabled {
     const SEL a = item.action;
+    if (a == @selector(toggleGraphvizHidden:)) {
+        item.state = MCGraphvizShowsHidden() ? NSControlStateValueOn : NSControlStateValueOff;
+        *enabled = YES;
+        return YES;
+    }
     if (a != @selector(graphvizAddNode:) && a != @selector(graphvizEditLabel:) && a != @selector(graphvizRename:) &&
-        a != @selector(graphvizDelete:) && a != @selector(graphvizShowSelectionInSource:))
+        a != @selector(graphvizDelete:) && a != @selector(graphvizShowSelectionInSource:) &&
+        a != @selector(graphvizAddInvisibleNode:) && a != @selector(graphvizToggleInvisible:) &&
+        a != @selector(graphvizSameRank:) && a != @selector(graphvizRemoveFromRank:))
         return NO;
     MCGraphvizPage *page = [self graphvizPageOnShow];
     *enabled = page && [(id)page validateMenuItem:item];
