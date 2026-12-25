@@ -1682,8 +1682,13 @@ MC_GUI_SUITE(agents) {
         GCHECK(RowWith(Panel(a), @"Fix the build") >= 0);   // it ran in this window: it stays
         [agyTerm runCommand:[NSString stringWithFormat:@"%@ two none Unrecorded talk", agyBin]];
     });
+    // The row first carries the terminal's whole command line ("R running agy
+    // two none Unrecorded talk"), then the title alone once the terminal's
+    // title arrives: wait for the row the next step checks, not any row with
+    // the words (FLAKY on CI 2026-12-24).
     MCGuiWait(@"a row from the process and the terminal alone", 20, ^BOOL {
-        return RowWith(Panel(a), @"R ") >= 0 && RowWith(Panel(a), @"Unrecorded talk") >= 0;
+        NSInteger r = RowWith(Panel(a), @"R ");
+        return r >= 0 && [[Panel(a) rowDescriptions][(NSUInteger)r] hasPrefix:@"R running Unrecorded talk |"];
     });
     MCGuiStep(@"it says it runs in a terminal with no session found, and shows its terminal", ^{
         MCAgentsPanel *p = Panel(a);
