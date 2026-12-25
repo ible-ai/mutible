@@ -465,16 +465,27 @@ BOOL MCGraphvizPageTakesKeyDown(NSEvent *event) {
 }
 
 // As wide and tall as its text (within the page), centered on the label.
+// The width is the widest line as the font draws it: the layout's used
+// rect is no measure, since centred text fills the container's width, and
+// the field took the page's whole width after the first key.
 - (void)sizeField {
     if (!_field) return;
     NSLayoutManager *lm = _field.layoutManager;
     NSTextContainer *tc = _field.textContainer;
+    const NSSize inset = _field.textContainerInset;
     const CGFloat most = MAX(NSWidth(self.bounds) - 16, 80);
-    tc.size = NSMakeSize(most, CGFLOAT_MAX);
+    NSDictionary *attrs = @{NSFontAttributeName: _field.font ?: [NSFont systemFontOfSize:14]};
+    CGFloat text = 0;
+    for (NSString *line in [_field.string componentsSeparatedByCharactersInSet:NSCharacterSet.newlineCharacterSet])
+        text = MAX(text, ceil([line sizeWithAttributes:attrs].width));
+    // Room for the caret and the next character, so the field does not
+    // jump with every key.
+    const CGFloat w = MIN(MAX(text + 2 * inset.width + 14, _fieldMinWidth), most);
+    // Laid out at that width: more lines than typed only when the page is
+    // too narrow for the text.
+    tc.size = NSMakeSize(w - 2 * inset.width, CGFLOAT_MAX);
     [lm ensureLayoutForTextContainer:tc];
     const NSRect used = [lm usedRectForTextContainer:tc];
-    const NSSize inset = _field.textContainerInset;
-    const CGFloat w = MIN(MAX(ceil(NSWidth(used)) + 2 * inset.width + 14, _fieldMinWidth), most);
     const CGFloat lineH = [lm defaultLineHeightForFont:_field.font];
     const CGFloat h = ceil(MAX(NSHeight(used), lineH)) + 2 * inset.height;
     NSRect r = NSMakeRect(round(_fieldCenter.x - w / 2), round(_fieldCenter.y - h / 2), w, h);

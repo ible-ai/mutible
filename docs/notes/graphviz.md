@@ -288,7 +288,8 @@ edit planner below.
   (`MUTIBLE_DOT`) printing a known SVG, the picture matched and themed,
   the error line with the picture kept, the side preview's click and
   caret, the full page's Option-click, editing from the picture (a label
-  by double-click with two lines, a node added on the canvas with its
+  by double-click, its field centred on the label and as wide as its
+  text at zoom 1 and zoomed in, with two lines, a node added on the canvas with its
   field opening once drawn, a drag connecting two nodes and a drop on the
   canvas, Delete through the key monitor, F2 with a name in use refused,
   the style menu, the selection kept across the redraw, the side page's
@@ -337,6 +338,13 @@ The README's GIF is the `graphviz` demo scene, over `demo/pipeline.dot`
   menu's state after waiting for the redraw.
 - An NSPopover is a window: the GUI harness fails on it. Fields over the
   picture are subviews.
+- The label field's width is its widest line as its font draws it, not
+  the layout's used rect: with centred text the used rect is the
+  container's whole width, and the field spread across the page after the
+  first key (2026-12-24). Its font comes from the label's drawn height
+  against its SVG box (`mcRect`), since the screen CTM includes the view's
+  magnification, which `pageRectOf:` applies again (zoomed, the font was
+  doubly scaled).
 - An edit registered outside an event (the page's script messages, a
   menu item a check performs) opens the group NSUndoManager makes by
   event, and nothing closes it until an undo: the next edits joined it and
