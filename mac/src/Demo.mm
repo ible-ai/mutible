@@ -242,7 +242,10 @@ static int WaitFor(pid_t pid) {
         NSWindow *x = [NSApp windowWithWindowNumber:n.integerValue];
         if (!x || !x.isVisible || x.alphaValue <= 0 ||
             !NSIntersectsRect(x.frame, mf)) continue;
-        BOOL child = NO;
+        // A menu (a right click's) comes along in the main window's
+        // capture too; captured apart, it came out as the whole window.
+        BOOL child = x.level >= NSPopUpMenuWindowLevel ||
+                     [NSStringFromClass(x.class) containsString:@"Menu"];
         for (NSWindow *p = x.parentWindow; p; p = p.parentWindow)
             if (p == w) child = YES;
         NSRect f = x.frame;

@@ -82,9 +82,10 @@ it left unsaved never holds it on the quit question.
   wanted (else it is chosen directly, and the log says so). The menu
   comes along in the window's own capture, which makegif cuts back to the
   window, so the menu and its submenu must open inside the window: the
-  scene right-clicks a node near the top. Capturing the menu's windows
-  apart (from the window server's list) gave pictures of the whole
-  window, drawn small where the menu was.
+  scene right-clicks a node near the top. A menu's windows are recorded
+  as child windows (where they are, no picture of their own): captured
+  apart with `screencapture -l`, each came out as the whole window,
+  drawn small where the menu was.
 
 ## Memory benchmark (`make membench-mac`, `make membench-linux`)
 
