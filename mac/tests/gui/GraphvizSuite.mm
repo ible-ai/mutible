@@ -707,9 +707,18 @@ MC_GUI_SUITE(graphviz) {
         GCHECK([c.sourceText isEqualToString:After(before, Dot::setFillColor(before.UTF8String, NodeT("a"), "lightblue"))]);
         GCHECK([c.sourceText containsString:@"fillcolor=lightblue"] && [c.sourceText containsString:@"style=filled"]);
     });
+    // The page refuses an edit while the picture is being drawn again from
+    // the text ("try once more when it is"): on CI's slower Mac, Remove
+    // Style came before Fill Color's drawing and changed nothing
+    // (2026-12-24).
+    MCGuiWait(@"drawn again with the fill", 15, ^BOOL {
+        MCGraphvizPage *page = FullPage(MCGuiController());
+        return [page.drawnSource isEqualToString:MCGuiController().sourceText];
+    });
     MCGuiStep(@"Remove Style takes them away", ^{
         EditorController *c = MCGuiController();
         Choose([FullPage(c) menuForTarget:NodeT("a")], @"Remove Style");
+        MCGuiNote(@"after Remove Style: %@", c.sourceText);
         GCHECK(![c.sourceText containsString:@"shape"] && ![c.sourceText containsString:@"fill"]);
     });
     MCGuiStep(@"undone, three steps", ^{ [(id)FullPage(MCGuiController()).webView undo:nil]; });
